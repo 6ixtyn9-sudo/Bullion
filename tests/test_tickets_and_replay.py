@@ -665,14 +665,17 @@ def test_performance_render_tracks_bank_record_bet_days_and_held():
     assert "pending 1.000" in rows[2] and "bank* 100.900" in rows[2]
 
     held = text.split("HELD (not yet settled; stake counted as committed)")[1]
-    held = held.split("SETTLED (most recent")[0]
+    held = held.split("NOTES")[0]
     assert "ACCA #1 @3.800 stake 1.000 · receipt dec-held" in held
     assert "TIP-OFF Sat 2026-11-28 20:00 SAST" in held
     assert "@1.950" in held and "DraftKings" in held and "⏳ PENDING" in held
 
-    settled = text.split("SETTLED (most recent")[1]
-    assert "✅ WIN · net +0.900u" in settled
-    assert settled.count("✅ WIN") == 3  # the position and both legs
+    # The ledger is day-level: settled leg detail lives on the dated card only,
+    # so the rolling view must not dump the last few settled days again. (The
+    # RECORD line's ✅ WIN badge is a count, not a leg dump, and stays.)
+    assert "SETTLED" not in text
+    assert "· ✅ WIN · net +0.900u" not in text
+    assert "net +0.900u" not in text
 
     assert render_performance(report) == text, "rendering is deterministic"
 
@@ -683,7 +686,7 @@ def test_performance_render_is_empty_before_any_receipt():
     assert "RECORD   no settled paper positions yet" in text
     assert "BET-DAYS, oldest first (0)" in text
     assert "HELD (not yet settled; stake counted as committed)\n  None." in text
-    assert "SETTLED (most recent 0 of 0 bet-days)\n  None." in text
+    assert "SETTLED" not in text, "no settled-leg dump, even with nothing settled"
 
 
 def _three_way_pool(

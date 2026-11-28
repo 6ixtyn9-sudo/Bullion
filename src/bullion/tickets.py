@@ -1823,6 +1823,13 @@ def render_performance(
     Every figure is reconstructed from ``report['history']`` — the JSON stays
     the single source of truth, and this view never invents a number the
     receipt cannot back.
+
+    Day-level only: per-position and per-leg detail, including final scores,
+    lives on the dated card (``auto_tickets_YYYY-MM-DD.txt``). Printing the last
+    few settled days again here duplicated that card inside the ledger and made
+    the two disagree as soon as one was re-rendered and the other was not.
+    ``games_by_id`` is still accepted because the writer renders both views from
+    one signature; the ledger itself no longer needs the score lookup.
     """
     history = list(report.get("history") or [])
     bank, free, reserved = _bank_totals(report)
@@ -1930,35 +1937,6 @@ def render_performance(
                         f"{_selection_label(leg)} "
                         f"{'@n/a' if price is None else f'@{price:.3f}'} · {book} · "
                         f"{_grade_badge(leg.get('grade_status') or 'pending')}"
-                    )
-    settled_days = [day for day in history if any(
-        position.get("profit_units") is not None for position in day.get("positions") or []
-    )]
-    recent = settled_days[-5:]
-    lines.extend(["", f"SETTLED (most recent {len(recent)} of {len(settled_days)} bet-days)"])
-    if not recent:
-        lines.append("  None.")
-    else:
-        for day in recent:
-            indexes = {}
-            for position in day.get("positions") or []:
-                if position.get("profit_units") is None:
-                    continue
-                lines.append(
-                    f"  {day.get('date')} {_position_label(position, indexes)} "
-                    f"@{float(position['combined_decimal_odds']):.3f} "
-                    f"stake {_position_stake(position):.3f} · "
-                    f"{_grade_badge(position.get('grade_status'))} · "
-                    f"net {float(position['profit_units']):+.3f}u"
-                )
-                for leg in position.get("legs") or []:
-                    price = row_price(leg)
-                    lines.append(
-                        f"      {leg.get('home')} vs {leg.get('away')} · "
-                        f"{_selection_label(leg)} "
-                        f"{'@n/a' if price is None else f'@{price:.3f}'} · "
-                        f"{_grade_badge(leg.get('grade_status') or 'pending')}"
-                        f"{_leg_score(leg, games_by_id)}"
                     )
     lines.extend(
         [
