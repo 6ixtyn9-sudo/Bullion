@@ -1,11 +1,11 @@
 {
-  "generated_utc": "2026-11-28T14:16:24Z",
+  "generated_utc": "2026-11-28T15:16:34Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
-    "files": 15,
+    "files": 18,
     "restored": 0,
-    "rows": 332,
+    "rows": 572,
     "skipped": 0
   },
   "runs": [
@@ -157,7 +157,7 @@
       "candidate_pool": 234,
       "cutoff_utc": "2026-11-28T14:00:00Z",
       "day": "2026-11-28",
-      "eligible_legs": 15,
+      "eligible_legs": 17,
       "forecasts": 390,
       "games": 66,
       "gaps": [
@@ -265,11 +265,11 @@
       "tickets": 3
     },
     {
-      "candidate_pool": 21,
+      "candidate_pool": 7,
       "cutoff_utc": "2026-11-28T10:00:00Z",
       "day": "2026-11-28",
       "eligible_legs": 0,
-      "forecasts": 21,
+      "forecasts": 7,
       "games": 4,
       "gaps": [
         {
@@ -277,6 +277,12 @@
           "game_id": "401879225",
           "league": "eng.1",
           "reason": "no odds offers on event"
+        },
+        {
+          "field": "slate.tipped_before_freeze",
+          "game_id": "",
+          "league": "eng.1",
+          "reason": "2 of 3 day games tipped before freeze"
         }
       ],
       "lane": "eng.1",
@@ -292,11 +298,11 @@
       "tickets": 0
     },
     {
-      "candidate_pool": 21,
+      "candidate_pool": 14,
       "cutoff_utc": "2026-11-28T10:00:00Z",
       "day": "2026-11-28",
       "eligible_legs": 0,
-      "forecasts": 21,
+      "forecasts": 14,
       "games": 5,
       "gaps": [
         {
@@ -306,10 +312,16 @@
           "reason": "no odds offers on event"
         },
         {
+          "field": "pickcenter",
+          "game_id": "401882796",
+          "league": "esp.1",
+          "reason": "no odds offers on event"
+        },
+        {
           "field": "slate.tipped_before_freeze",
           "game_id": "",
           "league": "esp.1",
-          "reason": "1 of 4 day games tipped before freeze"
+          "reason": "2 of 4 day games tipped before freeze"
         }
       ],
       "lane": "esp.1",
@@ -325,11 +337,11 @@
       "tickets": 0
     },
     {
-      "candidate_pool": 28,
+      "candidate_pool": 7,
       "cutoff_utc": "2026-11-28T10:00:00Z",
       "day": "2026-11-28",
       "eligible_legs": 0,
-      "forecasts": 28,
+      "forecasts": 7,
       "games": 6,
       "gaps": [
         {
@@ -339,16 +351,10 @@
           "reason": "no odds offers on event"
         },
         {
-          "field": "odds.shape_unrecognised",
-          "game_id": "401884722",
+          "field": "slate.tipped_before_freeze",
+          "game_id": "",
           "league": "ger.1",
-          "reason": "no recognised price path in awayTeamOdds, bettingOdds, drawOdds, homeTeamOdds, links, provider"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401884722",
-          "league": "ger.1",
-          "reason": "no pre-tip quote for forecast"
+          "reason": "4 of 5 day games tipped before freeze"
         }
       ],
       "lane": "ger.1",
@@ -527,10 +533,10 @@
       "tickets": 0
     },
     {
-      "candidate_pool": 266,
+      "candidate_pool": 268,
       "cutoff_utc": "2026-11-28T15:00:00Z",
       "day": "2026-11-28",
-      "eligible_legs": 21,
+      "eligible_legs": 23,
       "forecasts": 450,
       "games": 131,
       "gaps": [
@@ -1025,13 +1031,19 @@
           "game_id": "401922024",
           "league": "ncaa_m",
           "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "slate.tipped_before_freeze",
+          "game_id": "",
+          "league": "ncaa_m",
+          "reason": "29 of 81 day games tipped before freeze"
         }
       ],
       "lane": "ncaa_m",
-      "reason": "decision cutoff 2026-11-28T15:00:00Z not reached; scan only",
-      "receipt_path": null,
+      "reason": "",
+      "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/ncaa_m/auto_tickets_2026-11-28_decision.json",
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_ticket",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -2714,7 +2726,7 @@
   "sast_day": "2026-11-28",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 7.07,
+    "fit_seconds": 0.0,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -2771,58 +2783,31 @@
         "rows": 0
       },
       "nba": {
-        "inserted": 3290,
+        "inserted": 0,
         "matchdays_below_min_history": 2,
-        "matchdays_scored": 259,
+        "matchdays_scored": 0,
         "refit_cadence_days": 7,
-        "refit_days_sample": [
-          "2025-10-26",
-          "2025-10-31",
-          "2025-11-07",
-          "2025-11-14",
-          "2025-11-21",
-          "2025-11-29",
-          "2025-12-06",
-          "2025-12-13"
-        ],
-        "refits": 38,
-        "rows": 3290
+        "refit_days_sample": [],
+        "refits": 0,
+        "rows": 0
       },
       "ncaa_m": {
-        "inserted": 15314,
+        "inserted": 0,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 173,
+        "matchdays_scored": 0,
         "refit_cadence_days": 7,
-        "refit_days_sample": [
-          "2025-11-04",
-          "2025-11-10",
-          "2025-11-17",
-          "2025-11-24",
-          "2025-12-01",
-          "2025-12-08",
-          "2025-12-15",
-          "2025-12-22"
-        ],
-        "refits": 25,
-        "rows": 15314
+        "refit_days_sample": [],
+        "refits": 0,
+        "rows": 0
       },
       "ncaa_w": {
-        "inserted": 14730,
+        "inserted": 0,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 172,
+        "matchdays_scored": 0,
         "refit_cadence_days": 7,
-        "refit_days_sample": [
-          "2025-11-04",
-          "2025-11-10",
-          "2025-11-17",
-          "2025-11-24",
-          "2025-12-01",
-          "2025-12-08",
-          "2025-12-15",
-          "2025-12-22"
-        ],
-        "refits": 25,
-        "rows": 14730
+        "refit_days_sample": [],
+        "refits": 0,
+        "rows": 0
       },
       "nfl": {
         "inserted": 0,
@@ -2843,24 +2828,15 @@
         "rows": 0
       },
       "wnba": {
-        "inserted": 712,
+        "inserted": 0,
         "matchdays_below_min_history": 8,
-        "matchdays_scored": 128,
+        "matchdays_scored": 0,
         "refit_cadence_days": 7,
-        "refit_days_sample": [
-          "2026-05-08",
-          "2026-05-15",
-          "2026-05-23",
-          "2026-05-31",
-          "2026-06-07",
-          "2026-06-14",
-          "2026-06-21",
-          "2026-06-28"
-        ],
-        "refits": 19,
-        "rows": 712
+        "refit_days_sample": [],
+        "refits": 0,
+        "rows": 0
       }
     },
-    "seconds": 7.81
+    "seconds": 0.43
   }
 }
