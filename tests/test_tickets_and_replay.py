@@ -6,7 +6,9 @@ import itertools
 import json
 import math
 import random
+import re
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -93,6 +95,7 @@ def _pool(
     league_key: str = "nhl",
     source: str = SOURCE,
     probabilities=None,
+    policy: Optional[GatePolicy] = None,
 ):
     league = LEAGUES[league_key]
     probability_at = (
@@ -131,8 +134,17 @@ def _pool(
         )
     if prior_roi is None:
         prior_roi = {"status": "positive", "n": 8, "roi": 0.05}
+    # These fixtures price 0.62 at @1.95 — a +21% claim the live 0.15 sanity cap
+    # now (rightly) refuses. The cap has its own tests; what the rest of this
+    # file exercises is the gate -> receipt -> settlement -> replay contract, so
+    # the cap is switched off here rather than weakened in production.
     scored = score_forecasts(
-        forecasts, quotes, league=league, reports=reports, prior_roi=prior_roi
+        forecasts,
+        quotes,
+        league=league,
+        reports=reports,
+        prior_roi=prior_roi,
+        policy=policy or GatePolicy(max_claimed_edge=None),
     )
     return league, [pick_row(forecast, DAY) for forecast in scored]
 
@@ -226,6 +238,8 @@ def _three_market_board(games: int = 67, league_key: str = "nhl"):
         league=league,
         reports=reports,
         prior_roi={"status": "positive", "n": 8, "roi": 0.05},
+        # See ``_pool``: a synthetic board prices edges the live cap refuses.
+        policy=GatePolicy(max_claimed_edge=None),
     )
     return league, [pick_row(forecast, DAY) for forecast in scored]
 
@@ -506,6 +520,93 @@ def test_daily_cap_limits_tickets_without_filler_legs(tmp_path):
     assert all(len(acca["legs"]) == 2 for acca in receipt["accas"])
 
 
+def test_two_tickets_never_share_a_fixture():
+    """Correlated tickets are one bet wearing two stakes.
+
+    Six fixtures, two markets each, all inside the band. Without the fixture
+    rule the second ticket happily re-uses a game the first one already bets on
+    (only its wager key is spent), so the card stakes one opinion twice.
+    """
+    rows = []
+    for game in range(6):
+        rows.append(_viable_row(f"g{game}", "moneyline", 1.95, 0.56))
+        rows.append(_viable_row(f"g{game}", "total", 1.95, 0.56, line=5.5, selection="over"))
+    tight = build_accas(rows, legs=2, limit=3, min_combined_odds=None, max_combined_odds=None)
+    assert len(tight) == 3
+    used = [leg["game_id"] for ticket in tight for leg in ticket["legs"]]
+    assert len(set(used)) == len(used) == 6, "three tickets, six distinct fixtures"
+    assert all(
+        ticket["ticket_fixture_policy"] == "no_cross_ticket_fixture_reuse" for ticket in tight
+    )
+
+    loose = build_accas(
+        rows,
+        legs=2,
+        limit=3,
+        min_combined_odds=None,
+        max_combined_odds=None,
+        require_disjoint_games=False,
+    )
+    assert len(loose) == 3
+    assert len({leg["game_id"] for ticket in loose for leg in ticket["legs"]}) < 6
+
+
+def test_the_combined_odds_floor_is_off_by_default_and_none_safe():
+    """``None`` means "no floor" everywhere a combined band is evaluated."""
+    from bullion.tickets import DEFAULT_MAX_COMBINED_ODDS, DEFAULT_MIN_COMBINED_ODDS
+
+    assert DEFAULT_MIN_COMBINED_ODDS is None
+    assert DEFAULT_MAX_COMBINED_ODDS == 5.00
+
+    rows = [
+        _leg_row(0, price=1.35, probability=0.78),
+        _leg_row(1, price=1.40, probability=0.76),
+    ]
+    # A pair at @1.89 was unrepresentable under the old 3.30 floor.
+    tickets = build_accas(rows, legs=2, limit=1, min_combined_odds=None, max_combined_odds=5.0)
+    assert len(tickets) == 1
+    assert tickets[0]["combined_decimal_odds"] == pytest.approx(1.89)
+    # No floor, no ceiling: still safe, still one ticket.
+    unbounded = build_accas(rows, legs=2, limit=1, min_combined_odds=None, max_combined_odds=None)
+    assert len(unbounded) == 1
+    # The ceiling is still a ceiling when it is set.
+    assert build_accas(rows, legs=2, limit=1, min_combined_odds=None, max_combined_odds=1.50) == []
+
+
+def test_performance_ledger_prints_one_model_vs_book_brier_line(tmp_path):
+    """One summary line for the model-vs-book Brier, never leg-level rows."""
+    league, rows = _pool(tmp_path, n=4)
+    _freeze(tmp_path, rows, league=league, limit=1)
+    report = settle_lane(tmp_path, league, _final_games([row["game_id"] for row in rows]))
+
+    assert report["selected_leg_n"] == 2
+    assert report["selected_leg_book_brier"] is not None
+    assert report["selected_leg_model_brier"] is not None
+    assert report["selected_leg_brier_delta"] == pytest.approx(
+        report["selected_leg_model_brier"] - report["selected_leg_book_brier"], abs=2e-6
+    )
+    stored = json.loads((tmp_path / "nhl" / "auto_tickets_performance.json").read_text())
+    assert stored["selected_leg_book_brier"] == report["selected_leg_book_brier"]
+
+    text = (tmp_path / "nhl" / "auto_tickets_performance.txt").read_text()
+    lines = [line for line in text.splitlines() if "vs book" in line]
+    assert len(lines) == 1, "exactly one Brier line, not one per leg"
+    assert re.search(r"Brier \d\.\d{4} vs book \d\.\d{4} \(±\d\.\d{4}\)", lines[0])
+    assert "SETTLED" not in text, "leg-level grade rows belong on the dated card"
+
+
+def test_a_one_sided_book_quote_is_never_paired_in_the_ledger(tmp_path):
+    """No fair price on both sides means nothing to compare against."""
+    league, rows = _pool(tmp_path, n=4)
+    for row in rows:
+        row["book"]["side_prices"] = {"home": row["book"]["side_prices"]["home"]}
+    _freeze(tmp_path, rows, league=league, limit=1)
+    report = settle_lane(tmp_path, league, _final_games([row["game_id"] for row in rows]))
+    assert "selected_leg_book_brier" not in report
+    text = (tmp_path / "nhl" / "auto_tickets_performance.txt").read_text()
+    assert "vs book" not in text
+
+
 def test_missing_legs_produce_no_ticket_and_no_flat_curve(tmp_path):
     league, rows = _pool(tmp_path, n=1)
     assert build_accas(eligible_rows(rows), legs=2) == []
@@ -518,14 +619,37 @@ def test_missing_legs_produce_no_ticket_and_no_flat_curve(tmp_path):
 
 
 def test_roi_band_requires_samples_and_recency():
-    assert roi_band([], as_of_day=DAY)["status"] == "cold_start"
-    few = [("2026-11-01", 1.9, "win")] * 4
+    empty = roi_band([], as_of_day=DAY)
+    assert empty["status"] == "cold_start"
+    # The one admission that spends no evidence says so out loud.
+    assert empty["flag"] == "prior_roi_cold_start_provisional"
+    assert empty["provisional"] is True
+    few = [("2026-11-01", 1.9, "win")] * 19
     assert roi_band(few, as_of_day=DAY)["status"] == "insufficient_sample"
-    wins = [("2026-11-01", 1.9, "win")] * 8
+    wins = [("2026-11-01", 1.9, "win")] * 20
     band = roi_band(wins, as_of_day=DAY)
     assert band["status"] == "positive"
-    losses = [("2026-11-01", 1.9, "loss")] * 8
+    losses = [("2026-11-01", 1.9, "loss")] * 20
     assert roi_band(losses, as_of_day=DAY)["status"] == "non_positive"
+
+
+def test_a_four_win_one_loss_run_at_short_prices_is_not_admitted():
+    """4W-1L @1.80 is +0.44 unshrunk — and still not evidence of an edge."""
+    run = [("2026-11-01", 1.80, "win")] * 4 + [("2026-11-01", 1.80, "loss")]
+    band = roi_band(run, as_of_day=DAY)
+    assert band["status"] == "insufficient_sample"
+    # Pad the count, keep the shape: now it has the samples, so it must clear
+    # BOTH floors. 15W-5L at @1.35 is +0.25 units over 20 stakes — the raw band
+    # is positive, and it still dies on the shrunk floor (+0.01 < +0.02).
+    padded = [("2026-11-01", 1.35, "win")] * 15 + [("2026-11-01", 1.35, "loss")] * 5
+    thin = roi_band(padded, as_of_day=DAY)
+    assert thin["status"] == "non_positive"
+    assert thin["unshrunk_profit"] > 0.0, "the raw band made money; the floor is what refused it"
+    assert thin["roi"] <= 0.02
+    assert thin["minimum_shrunk_roi"] == 0.02
+    # Twenty short-priced wins is a real band, and it clears both floors.
+    wins = [("2026-11-01", 1.80, "win")] * 20
+    assert roi_band(wins, as_of_day=DAY)["status"] == "positive"
 
 
 def test_card_renders_sast_and_paper_only_language(tmp_path):
@@ -747,6 +871,8 @@ def _three_way_pool(
         league=league,
         reports=reports,
         prior_roi={"status": "positive", "n": 8, "roi": 0.05},
+        # See ``_pool``: a synthetic board prices edges the live cap refuses.
+        policy=GatePolicy(max_claimed_edge=None),
     )
     return league, [pick_row(forecast, DAY) for forecast in scored]
 
@@ -961,7 +1087,7 @@ def test_prior_roi_escapes_insufficient_sample_through_no_bet_pools(tmp_path):
     """
     from bullion.tickets import settled_pick_history
 
-    league, rows = _pool(tmp_path, n=5)
+    league, rows = _pool(tmp_path, n=20)
     games = _final_games([row["game_id"] for row in rows])
     policy = {"min_leg_odds": 1.20, "max_leg_odds": 3.00}
 
@@ -970,27 +1096,27 @@ def test_prior_roi_escapes_insufficient_sample_through_no_bet_pools(tmp_path):
         league=league,
         day="2026-11-26",
         captured_utc="2026-11-26T15:00:00Z",
-        candidate_pool=rows[:3],
+        candidate_pool=rows[:12],
         accas=[],
         selection_policy=policy,
     )
     settle_lane(tmp_path, league, games)
     blocked = roi_band(settled_pick_history(tmp_path, league), as_of_day="2026-11-28")
     assert blocked["status"] == "insufficient_sample"
-    assert blocked["n"] == 3
+    assert blocked["n"] == 12
 
     freeze_receipt(
         tmp_path,
         league=league,
         day="2026-11-27",
         captured_utc="2026-11-27T15:00:00Z",
-        candidate_pool=rows[3:],
+        candidate_pool=rows[12:],
         accas=[],
         selection_policy=policy,
     )
     settle_lane(tmp_path, league, games)
     escaped = roi_band(settled_pick_history(tmp_path, league), as_of_day="2026-11-29")
-    assert escaped["n"] == 5
+    assert escaped["n"] == 20
     assert escaped["status"] in {"positive", "non_positive"}, escaped
 
 
@@ -1410,12 +1536,14 @@ def _brute_force_kelly(rows, *, min_legs, max_legs, limit, **bands):
     reference has to as well; this compares the *search*, not a different
     selection rule.
     """
-    remaining, used_wagers, used_sides, output = list(rows), set(), set(), []
+    remaining, used_wagers, used_sides, used_games, output = list(rows), set(), set(), set(), []
+    require_disjoint_games = bands.pop("require_disjoint_games", True)
     while len(output) < limit:
         pool = [
             row
             for row in remaining
             if _wager_key(row) not in used_wagers
+            and (not require_disjoint_games or row["game_id"] not in used_games)
             and (row["game_id"], row["market"], row["selection"]) not in used_sides
         ]
         best = _best_combo(pool, min_legs=min_legs, max_legs=max_legs, **bands)
@@ -1424,6 +1552,7 @@ def _brute_force_kelly(rows, *, min_legs, max_legs, limit, **bands):
         output.append(best)
         for row in best:
             used_wagers.add(_wager_key(row))
+            used_games.add(row["game_id"])
             used_sides.add((row["game_id"], row["market"], row["selection"]))
     return output
 
@@ -1732,34 +1861,35 @@ def test_default_build_accas_contract_is_still_two_leg_blend():
     assert all(ticket["kelly_fraction"] > 0.0 for ticket in tickets)
 
 
-def test_option_a_sanity_cap_blocks_broken_edges_only(tmp_path):
-    """+12%/+24% trade (24% tagged); +55% is refused as a broken input.
+def test_edge_tripwire_flags_at_ten_percent_and_refuses_above_fifteen(tmp_path):
+    """One number does not do both jobs: the cap rejects, the flag annotates.
 
     Calibration moves a raw 0.50 to 0.562 and a raw 0.61 to 0.618, so the
-    claimed edges here are the calibrated ones — the tripwire reads the number
+    claimed edges below are the calibrated ones — the tripwire reads the number
     the ticket is actually built on, not the model's raw output.
     """
-    honest = _pool(tmp_path, n=4, price=2.00, probability=0.50)
-    rows = honest[1]
+    quiet = _pool(tmp_path, n=4, price=2.00, probability=0.50, policy=GatePolicy())
+    rows = quiet[1]
     eligible = eligible_rows(rows, policy=GatePolicy())
     assert len(eligible) == 4
     assert all(
         row["eligibility"]["claimed_edge"] == pytest.approx(0.1247, abs=1e-4)
         for row in eligible
     )
+    assert all(row["eligibility"]["edge_implausible"] for row in eligible)
+    assert MAX_CLAIMED_EDGE == 0.15 and EDGE_FLAG_THRESHOLD == 0.10
+    # Up to the flag line nothing is tagged: a 0.618 claim at @1.70 is +5%.
+    tight = _pool(tmp_path, n=4, price=1.70, probability=0.61, policy=GatePolicy())
+    rows = tight[1]
+    eligible = eligible_rows(rows, policy=GatePolicy())
+    assert len(eligible) == 4, rows[0]["eligibility"]["reasons"]
+    assert all(0.0 < row["eligibility"]["claimed_edge"] < EDGE_FLAG_THRESHOLD for row in eligible)
     assert not any(row["eligibility"]["edge_implausible"] for row in eligible)
 
-    tagged = _pool(tmp_path, n=4, price=2.00, probability=0.61)
-    rows = tagged[1]
-    eligible = eligible_rows(rows, policy=GatePolicy())
-    assert len(eligible) == 4
-    assert all(
-        row["eligibility"]["claimed_edge"] == pytest.approx(0.2360, abs=1e-4)
-        for row in eligible
-    )
-    assert all(row["eligibility"]["edge_implausible"] for row in eligible)
+    # 12.5% is above the audit line and below the cap: it trades, tagged.
+    assert EDGE_FLAG_THRESHOLD < 0.1247 < MAX_CLAIMED_EDGE
 
-    broken = _pool(tmp_path, n=4, price=2.00, probability=0.775)
+    broken = _pool(tmp_path, n=4, price=2.00, probability=0.775, policy=GatePolicy())
     rows = broken[1]
     assert eligible_rows(rows, policy=GatePolicy()) == []
     assert all(
@@ -1831,8 +1961,19 @@ def test_ticket_and_card_carry_the_edge_audit_tag(tmp_path):
         decision_state={"status": "frozen", "planned_cutoff_utc": "2026-11-28T14:00:00Z"},
     )
     card = render_card(receipt)
-    assert card.count("[EDGE>15% AUDIT]") == 2
+    # The card prints the line the RECEIPT was frozen under, not today's.
+    assert card.count(f"[EDGE>{EDGE_FLAG_THRESHOLD * 100:g}% AUDIT]") == 2
     assert "kelly_log_growth" in card
+
+    # A receipt frozen before the key existed keeps the 15% line it was
+    # published under instead of being silently re-tagged at 10%.
+    legacy = dict(receipt)
+    legacy["selection_policy"] = {
+        key: value
+        for key, value in (receipt.get("selection_policy") or {}).items()
+        if key != "edge_flag_threshold"
+    }
+    assert render_card(legacy).count("[EDGE>15% AUDIT]") == 2
 
 
 def test_replay_legacy_receipt_defaults_to_the_old_policy(tmp_path):
@@ -2258,6 +2399,9 @@ def _scored_eligibility(
         reports={segment: report},
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
+        # These cases are about which ROI band applies, not about the sanity
+        # cap: 0.62 at @1.95 is a +21% claim the live cap refuses.
+        policy=GatePolicy(max_claimed_edge=None),
     )
     assert len(scored) == 1
     return pick_row(scored[0], DAY)["eligibility"]
@@ -2269,7 +2413,9 @@ def test_a_losing_uncalibrated_market_cannot_veto_a_profitable_one(tmp_path):
 
     league = LEAGUES["ncaa_m"]
     graded = []
-    for index in range(8):
+    # Twenty per market: the prior-ROI sample floor is 20 now, and the whole
+    # point of this case is that each market's own band is measurable.
+    for index in range(20):
         graded.append(
             (
                 _roi_row(f"ml{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"g{index}"),
@@ -2299,10 +2445,10 @@ def test_a_losing_uncalibrated_market_cannot_veto_a_profitable_one(tmp_path):
     # The old lane-wide band is exactly the bug: the losing market drags it under.
     pooled = roi_band(settled_pick_history(tmp_path, league), as_of_day=ROI_AS_OF)
     assert pooled["status"] == "non_positive"
-    assert pooled["n"] == 16
+    assert pooled["n"] == 40
     assert settled_pick_history(tmp_path, league, market="total") == [
         (ROI_DAY, pytest.approx(1.95), "loss")
-    ] * 8
+    ] * 20
 
 
 def test_a_profitable_market_is_admitted_while_the_lane_band_is_negative():

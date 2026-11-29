@@ -247,6 +247,10 @@ def policy_limits(day: DayEvidence, spec: ReplaySpec) -> Dict[str, Any]:
         if spec.max_combined_odds is not None
         else policy.get("max_combined_odds"),
         "forbid_conflicting": bool(policy.get("forbid_conflicting_game_sides", True)),
+        # Cross-ticket fixture exclusivity postdates most receipts: absent means
+        # the card was allowed to reuse a fixture, so replaying it under today's
+        # stricter rule would rebuild a card that never existed.
+        "require_disjoint_games": bool(policy.get("require_disjoint_games", False)),
     }
 
 
@@ -282,6 +286,7 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
         forbid_alt_line_reuse=limits["forbid_alt_line_reuse"],
         max_claimed_edge=limits["max_claimed_edge"],
         edge_flag_threshold=limits["edge_flag_threshold"],
+        require_disjoint_games=limits["require_disjoint_games"],
     )
 
 

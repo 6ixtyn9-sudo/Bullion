@@ -43,21 +43,28 @@ before 30 settled observations exist per segment.
   two are inside the noise band.
 * **No uncalibrated legs.** A leg needs ≥30 walk-forward settled observations in
   its segment (`league, market, period, source`), a Brier cap, positive calibrated
-  EV, a pre-tip named-book price, and a positive prior settled ROI band.
-* **No longshot chasing.** Leg prices are hard-bounded to `[1.20, 3.00]`, and a
-  ticket must combine into `[@3.30, @5.00]`: short enough to be a bet, long
-  enough to be worth freezing.
+  EV, a pre-tip named-book price, and a prior settled ROI band that clears two
+  floors at ≥20 settled picks: the unshrunk band made money **and** the shrunk
+  band still clears +2%. The segment must also beat the devigged book price on
+  the same fixtures (paired Brier) once 30 such fixtures exist.
+* **No longshot chasing.** Leg prices are hard-bounded to `[1.20, 3.00]` and a
+  ticket's combined price is capped at `@5.00` with **no lower bound**: the old
+  `@3.30` floor was a hand-fit to three settled bet-days and suppressed the
+  short-priced pairs that actually won.
 * **No 2→5 acca dilution.** Two- and three-leg accas compete in one pool and the
   best three win (`limit=3` per lane per day, disjoint legs) — no `#4/#5` filler.
+  Two tickets on one card never share a fixture: correlated tickets are one bet
+  wearing two stakes.
 * **Accas are ranked by exact log growth.** `kelly_log_growth` scores the whole
   ticket by the growth of its full-Kelly stake, `p·ln(pO) + (1−p)·ln(O(1−p)/(O−1))`,
   so at equal edge a shorter ticket outranks a longer one instead of being
   punished for a low price. `probability_price_blend` remains available, and is
   what replay uses for receipts frozen before this policy.
-* **Two-tier edge tripwire.** A claimed `p·O − 1` above 15% is tagged
-  `[EDGE>15% AUDIT]` on the card and counted per acca; above 40% the leg is
+* **Two-tier edge tripwire.** A claimed `p·O − 1` above 10% is tagged
+  `[EDGE>10% AUDIT]` on the card and counted per acca; above 15% the leg is
   refused outright (`edge_above_sanity_cap`). That magnitude is a broken input,
-  not a signal — and the cap never retro-filters a receipt frozen without it.
+  not a signal. A card prints the line its own receipt was frozen under, and the
+  cap never retro-filters a receipt frozen without it.
 * **No unfaithful history.** Every receipt freezes a decision-time
   `candidate_pool`; replay rebuilds tickets from that pool via the *same*
   `build_accas` the live runner uses, and `--parity` proves it.

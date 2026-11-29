@@ -20,8 +20,11 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .calibration import (
     DEFAULT_BRIER_CAP_2WAY,
     DEFAULT_BRIER_CAP_3WAY,
+    DEFAULT_MIN_BOOK_BRIER_GAMES,
     DEFAULT_MIN_SAMPLES,
     CalibrationReport,
+    brier_score,
+    devig_probability,
 )
 from .models import (
     BookQuote,
@@ -41,7 +44,14 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
 PRICE_WEIGHT = 0.15
-MIN_ROI_SAMPLES = 5
+#: Settled picks a lane must have before its prior ROI may gate anything. Five
+#: samples cannot separate a profitable band from a lucky week, and it let a
+#: 4W-1L run at @1.80 (ROI +0.44) admit a lane whose band was still unknown.
+MIN_ROI_SAMPLES = 20
+#: A shrunk ROI must clear this, not just zero. The 5-pseudo-unit prior pulls a
+#: small sample toward 0, so a band sitting at +0.01 is noise wearing a plus
+#: sign; +0.02 is the smallest edge worth acting on.
+MIN_SHRUNK_ROI = 0.02
 
 #: Ranking objectives. ``probability_price_blend`` is the original
 #: ``p**(1-w) * O**w`` score and is kept byte-for-byte for replaying receipts
@@ -54,16 +64,26 @@ VALID_RANKING_METRICS = (RANKING_METRIC_BLEND, RANKING_METRIC_KELLY)
 DEFAULT_MIN_LEGS = 2
 DEFAULT_MAX_LEGS = 3
 DEFAULT_ACCA_LIMIT = 3
-#: A two-leg acca priced below 3.30 cannot return the stake plus a full leg on a
-#: 1W-2L day, so the band starts at 3.30 rather than 3.00.
-DEFAULT_MIN_COMBINED_ODDS = 3.30
+#: No lower bound on a ticket's combined price by default. The old 3.30 floor
+#: was a hand-fit to three settled bet-days: it suppressed the short-priced
+#: 2-leg tickets that actually won, and it turned "the pool has no in-band pair"
+#: into a no-bet that taught calibration nothing. The upper bound stays, because
+#: a long-shot ticket really is a different bet. ``None`` means "no floor";
+#: a receiving receipt that froze a floor keeps it.
+DEFAULT_MIN_COMBINED_ODDS: Optional[float] = None
 DEFAULT_MAX_COMBINED_ODDS = 5.00
 
 #: Two-tier edge tripwire. A claimed edge above ``EDGE_FLAG_THRESHOLD`` is
 #: published with an audit tag but stays eligible; above ``MAX_CLAIMED_EDGE`` it
-#: is treated as a broken input and blocked outright.
-EDGE_FLAG_THRESHOLD = 0.15
-MAX_CLAIMED_EDGE = 0.40
+#: is treated as a broken input and blocked outright. The cap sits exactly where
+#: the audit line used to: a probability that says "+15% on a priced market" is
+#: already a broken input, not a signal worth trading.
+EDGE_FLAG_THRESHOLD = 0.10
+MAX_CLAIMED_EDGE = 0.15
+#: The line a receipt frozen BEFORE ``edge_flag_threshold`` was recorded was
+#: published under. Cards are views of frozen evidence, so a legacy card must
+#: still print ``[EDGE>15% AUDIT]`` rather than today's tighter 10%.
+LEGACY_EDGE_FLAG_THRESHOLD = 0.15
 RECEIPT_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_decision\.json$")
 NO_BET_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_no_bet\.json$")
 
@@ -345,6 +365,13 @@ class GatePolicy:
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE
     #: Non-blocking audit threshold for ``p*O - 1``. ``None`` disables tagging.
     edge_flag_threshold: Optional[float] = EDGE_FLAG_THRESHOLD
+    #: A model that cannot beat the devigged book price on the same fixtures is
+    #: not calibrated, it is overconfident, so the paired Brier gates the lane.
+    require_model_beats_book_brier: bool = True
+    min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES
+    #: Two tickets on one card must not share a fixture: correlated tickets are
+    #: one bet wearing two stakes, and the bankroll treats them as independent.
+    require_disjoint_games: bool = True
 
     def brier_cap(self, league: League, market: str = "moneyline") -> float:
         """Brier capacity for one market: 3-way only where a draw is priced.
@@ -366,6 +393,9 @@ class GatePolicy:
             "require_named_book": self.require_named_book,
             "max_claimed_edge": self.max_claimed_edge,
             "edge_flag_threshold": self.edge_flag_threshold,
+            "require_model_beats_book_brier": self.require_model_beats_book_brier,
+            "min_book_brier_games": self.min_book_brier_games,
+            "require_disjoint_games": self.require_disjoint_games,
         }
 
 
@@ -383,7 +413,10 @@ def gate_forecast(
     (``cold_start_no_settled_history``); every other missing gate fails closed.
     """
     price = forecast.decimal_price
-    probability = report.calibrate(forecast.raw_probability)
+    # The intercept is selection-specific: a 2-way market's away side is the
+    # mirror of its home side, so calibrating both with one pooled offset was
+    # quietly mis-pricing one of them.
+    probability = report.calibrate(forecast.raw_probability, forecast.selection)
     forecast.calibrated_probability = probability
     forecast.calibration = report.to_dict()
     reasons: List[str] = []
@@ -433,6 +466,7 @@ def gate_forecast(
         "model_brier": report.brier,
         "claimed_edge": None if edge is None else round(edge, 6),
         "edge_implausible": flagged,
+        "prior_roi_cold_start_provisional": cold_start,
     }
     forecast.eligibility = eligibility
     return eligibility
@@ -491,7 +525,14 @@ def _market_prior_roi(
     scoped = prior_roi_by_market.get(str(forecast.market))
     if scoped is not None:
         return scoped
-    return {"status": "cold_start", "n": 0, "roi": None, "weight": 0.0}
+    return {
+        "status": "cold_start",
+        "n": 0,
+        "roi": None,
+        "weight": 0.0,
+        "provisional": True,
+        "flag": "prior_roi_cold_start_provisional",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -509,11 +550,15 @@ def roi_band(
     """Recency-weighted, shrunk ROI of prior settled individual picks.
 
     ``settled`` is ``(result_day, decimal_price, outcome)``. Only strictly
-    earlier result days count. Zero settled picks in the whole lane is an
-    explicit ``cold_start``; a positive-but-tiny sample is
-    ``insufficient_sample`` and blocks. Pushes are dropped before weighting:
-    a pushed stake returns exactly its own unit, so counting it as a
-    zero-profit row drags ``shrunk`` ROI toward 0 and fakes a
+    earlier result days count. Exactly zero settled picks is the ONLY
+    ``cold_start`` — and it is flagged ``prior_roi_cold_start_provisional`` so
+    the card says out loud that the lane was admitted on no evidence. Anything
+    else must clear both bars: unshrunk weighted profit above zero (the band
+    actually made money) AND shrunk ROI above ``MIN_SHRUNK_ROI`` (it made enough
+    that the prior does not explain it away). A 4W-1L run at @1.80 clears
+    neither once it is weighed against a shrinking prior. Pushes are dropped
+    before weighting: a pushed stake returns exactly its own unit, so counting
+    it as a zero-profit row drags ``shrunk`` ROI toward 0 and fakes a
     ``prior_roi_not_positive`` lockout.
     """
     rows = [
@@ -522,7 +567,14 @@ def roi_band(
         if outcome in {"win", "loss"} and day < as_of_day
     ]
     if not rows:
-        return {"status": "cold_start", "n": 0, "roi": None, "weight": 0.0}
+        return {
+            "status": "cold_start",
+            "n": 0,
+            "roi": None,
+            "weight": 0.0,
+            "provisional": True,
+            "flag": "prior_roi_cold_start_provisional",
+        }
     weighted_profit = 0.0
     weight_sum = 0.0
     for day, price, outcome in rows:
@@ -544,12 +596,21 @@ def roi_band(
             "weight": round(weight_sum, 6),
         }
     shrunk = weighted_profit / (weight_sum + 5.0)  # 5 pseudo-units of prior at ROI 0
+    # Two bars, one verdict: the band must have made money at all (unshrunk),
+    # and it must still make money after the prior shrinks it (>= +2%). Either
+    # one alone can be manufactured by a handful of short-priced wins.
+    profitable = weighted_profit > 0.0 and shrunk > MIN_SHRUNK_ROI
     return {
-        "status": "positive" if shrunk > 0 else "non_positive",
+        "status": "positive" if profitable else "non_positive",
         "n": len(rows),
         "roi": round(shrunk, 6),
         "weight": round(weight_sum, 6),
-        "method": "recency_weighted_shrunk_roi",
+        "unshrunk_profit": round(weighted_profit, 6),
+        "unshrunk_roi": (
+            round(weighted_profit / weight_sum, 6) if weight_sum > 0 else None
+        ),
+        "minimum_shrunk_roi": MIN_SHRUNK_ROI,
+        "method": "recency_weighted_shrunk_roi_dual_floor",
     }
 
 
@@ -668,6 +729,7 @@ def build_accas(
     forbid_alt_line_reuse: bool = False,
     max_claimed_edge: Optional[float] = None,
     edge_flag_threshold: Optional[float] = None,
+    require_disjoint_games: bool = True,
 ) -> List[Dict[str, Any]]:
     """Return the best-ranked accas over already-eligible rows.
 
@@ -681,6 +743,11 @@ def build_accas(
     ``legs`` fixes both ends of the leg-count range (the pre-Option-1 contract,
     so ``build_accas(rows)`` still means "two-leg accas"). Pass ``min_legs`` /
     ``max_legs`` instead to let 2- and 3-leg tickets compete in one pool.
+
+    ``require_disjoint_games`` keeps a card's tickets mutually exclusive by
+    FIXTURE, not merely by wager: two tickets on one game are one opinion bought
+    twice, and a bankroll that stakes them separately is double-counting a
+    single correlated outcome.
     """
     if legs < 2 or legs > 6:
         raise ValueError("acca legs must be between two and six")
@@ -1092,12 +1159,14 @@ def build_accas(
     remaining = list(rows)
     used_wagers = set()
     used_sides = set()
+    used_games: set[str] = set()
     output: List[Dict[str, Any]] = []
     while len(output) < limit:
         pool = [
             row
             for row in remaining
             if _wager_key(row) not in used_wagers
+            and (not require_disjoint_games or str(row.get("game_id")) not in used_games)
             and (
                 not block_sides
                 or (row.get("game_id"), row.get("market"), row.get("selection")) not in used_sides
@@ -1109,9 +1178,13 @@ def build_accas(
         ticket = best[0]
         ticket["rank"] = len(output) + 1
         ticket["ticket_leg_reuse_policy"] = reuse_policy
+        if require_disjoint_games:
+            ticket["ticket_fixture_policy"] = "no_cross_ticket_fixture_reuse"
         output.append(ticket)
         for leg in ticket["legs"]:
             used_wagers.add(_wager_key(leg))
+            if require_disjoint_games:
+                used_games.add(str(leg.get("game_id")))
             if block_sides:
                 used_sides.add((leg.get("game_id"), leg.get("market"), leg.get("selection")))
     return output
@@ -1483,6 +1556,11 @@ def settle_lane(
         ),
         "history": history,
     }
+    # The card-level Brier lives in the JSON too, so the ledger's one line can
+    # never be the only place a number exists.
+    leg_brier = _selected_leg_brier(report)
+    if leg_brier is not None:
+        report.update(leg_brier)
     lane_dir.mkdir(parents=True, exist_ok=True)
     (lane_dir / "auto_tickets_performance.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -1525,7 +1603,12 @@ def _receipt_edge_cap(
     """
     if max_claimed_edge is None:
         return None
-    frozen = receipt_policy.get("max_claimed_edge", max_claimed_edge)
+    if "max_claimed_edge" not in receipt_policy:
+        # Frozen before the cap existed. Replaying it under today's (tighter)
+        # cap would retro-filter evidence that was already graded, which is the
+        # same bug as re-tagging a legacy card with the new audit line.
+        return None
+    frozen = receipt_policy.get("max_claimed_edge")
     if frozen is None:
         return None
     try:
@@ -1765,7 +1848,9 @@ def _edge_audit_tag(leg: Dict[str, Any], threshold: Optional[float]) -> str:
     if not flagged:
         return ""
     if threshold is None:
-        threshold = EDGE_FLAG_THRESHOLD
+        # A receipt frozen before the key existed was published under the old
+        # 15% line; printing today's 10% on it would relabel frozen evidence.
+        threshold = LEGACY_EDGE_FLAG_THRESHOLD
     return f" [EDGE>{float(threshold) * 100:g}% AUDIT]"
 
 
@@ -1922,6 +2007,74 @@ def render_card(
     return "\n".join(lines)
 
 
+def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Model-vs-book Brier over the legs this card actually BOUGHT.
+
+    The calibration gate measures the model on everything it priced; this line
+    measures it on the tickets a reader could have held, which is the only
+    sample the paper ledger is allowed to speak for. Pushes and voids are
+    dropped (a push is a refund, not a forecast), a wager frozen on two
+    consecutive days is counted once, and only legs whose snapshot lets us
+    devig the book's own price are paired — a one-sided quote has no fair price
+    to compare against. Returns ``None`` when nothing can be paired.
+    """
+    seen: set[Tuple[Any, ...]] = set()
+    model_pairs: List[Tuple[float, int]] = []
+    book_pairs: List[Tuple[float, int]] = []
+    for day in report.get("history") or []:
+        for position in day.get("positions") or []:
+            for leg in position.get("legs") or []:
+                outcome = leg.get("outcome")
+                if outcome not in {"win", "loss"}:
+                    continue
+                marker = _wager_key(leg)
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                probability = leg.get("calibrated_probability")
+                if not isinstance(probability, (int, float)) or isinstance(probability, bool):
+                    probability = leg.get("raw_probability")
+                if not isinstance(probability, (int, float)) or isinstance(probability, bool):
+                    continue
+                book = leg.get("book") or {}
+                book_probability = devig_probability(
+                    book.get("side_prices") or {},
+                    str(leg.get("selection")),
+                    book.get("selected_decimal_price"),
+                )
+                if book_probability is None:
+                    continue
+                result = 1 if outcome == "win" else 0
+                model_pairs.append((float(probability), result))
+                book_pairs.append((book_probability, result))
+    if not model_pairs:
+        return None
+    model = brier_score(model_pairs)
+    bench = brier_score(book_pairs)
+    if model is None or bench is None:
+        return None
+    return {
+        "selected_leg_n": len(model_pairs),
+        "selected_leg_model_brier": round(model, 6),
+        "selected_leg_book_brier": round(bench, 6),
+        "selected_leg_brier_delta": round(model - bench, 6),
+    }
+
+
+def _book_brier_line(report: Dict[str, Any]) -> str:
+    """The one-line ``Brier x vs book y (±z)`` verdict, or nothing."""
+    model = report.get("selected_leg_model_brier")
+    bench = report.get("selected_leg_book_brier")
+    delta = report.get("selected_leg_brier_delta")
+    if model is None or bench is None or delta is None:
+        return "BRIER    n/a (no settled leg with a two-sided book price yet)"
+    return (
+        f"BRIER    Brier {float(model):.4f} vs book {float(bench):.4f} "
+        f"(\u00b1{abs(float(delta)):.4f}) over "
+        f"{int(report.get('selected_leg_n') or 0)} settled legs"
+    )
+
+
 def render_performance(
     report: Dict[str, Any], *, games_by_id: Optional[Dict[str, Any]] = None
 ) -> str:
@@ -1997,6 +2150,10 @@ def render_performance(
             f"{len(settled_positions)} settled positions",
         ]
     )
+    # Exactly ONE summary line: the leg-level grade rows this used to print were
+    # the dated card's job, and duplicating them here made the two disagree.
+    if report.get("selected_leg_book_brier") is not None:
+        lines.append(_book_brier_line(report))
     if report.get("low_sample_flag"):
         lines.append(
             "SAMPLE   " + str(report.get("low_sample_note") or "[LOW SAMPLE: n < 30]")

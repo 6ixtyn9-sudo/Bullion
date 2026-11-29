@@ -921,6 +921,7 @@ def seed_walk_forward_ml(
                     away_score=float(row["away_score"]),
                     day=day,  # already the schedule day (ET for US sports)
                     scheduled_utc=to_utc_z(row["scheduled_utc"]),
+                    neutral_site=bool(row["neutral_site"]),
                 )
                 prior_results.append(settled)
                 if lane in BASKETBALL_SEED_LANES:

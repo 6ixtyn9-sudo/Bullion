@@ -16,7 +16,17 @@ CALIBRATION_VERSION = "platt-walkforward"
 DEFAULT_MIN_SAMPLES = 30
 DEFAULT_BRIER_CAP_2WAY = 0.25
 DEFAULT_BRIER_CAP_3WAY = 0.22
+#: Fixtures with a pre-tip book price needed before the paired book Brier may
+#: gate anything. Below this the comparison is noise, not evidence.
+DEFAULT_MIN_BOOK_BRIER_GAMES = 30
 _EPS = 1e-6
+
+#: Two-way complementary markets are mirror images: the away side of a 2-way
+#: moneyline is exactly ``1 - p_home`` and ``under`` is exactly ``1 - p_over``.
+#: Fitting one intercept per side on such a market is unidentifiable (the two
+#: pull in opposite directions and cancel to ~0), so ONE signed intercept is fit
+#: instead and applied with the sign below.
+_SELECTION_SIGNS = {"home": 1.0, "over": 1.0, "away": -1.0, "under": -1.0}
 
 
 def logit(probability: float) -> float:
@@ -104,6 +114,88 @@ def fit_platt(
     return a, b
 
 
+def devig_probability(
+    side_prices: Dict[str, float],
+    selection: str,
+    selected_price: Optional[float] = None,
+) -> Optional[float]:
+    """Book's fair probability for ``selection``: multiplicative vig removal.
+
+    ``side_prices`` is ONE snapshot's full quote (``{"home": 1.91, ...}``), so
+    normalizing ``1 / price`` across it removes that book's margin and nothing
+    else. Only finite prices above 1.0 take part: a suspended/absent side is
+    missing evidence, not a 0% or 100% chance.
+
+    ``selected_price`` is the price the record actually used for this wager. If
+    the snapshot disagrees with it by more than 1e-6 the quote is stale (or from
+    a different book), and normalizing across a stale quote would import another
+    snapshot's vig — so the raw implied ``1 / selected_price`` is returned
+    instead. Returns ``None`` rather than anything outside ``(0, 1)``.
+    """
+    prices: Dict[str, float] = {}
+    for side, price in (side_prices or {}).items():
+        try:
+            value = float(price)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value > 1.0:
+            prices[str(side)] = value
+    price = prices.get(selection)
+    if price is None:
+        return None
+    if selected_price is not None:
+        try:
+            recorded = float(selected_price)
+        except (TypeError, ValueError):
+            recorded = None
+        if recorded is None or abs(recorded - price) > 1e-6:
+            implied = 1.0 / recorded if recorded and recorded > 1.0 else None
+            return implied if implied is not None and 0.0 < implied < 1.0 else None
+    implied_probabilities = {side: 1.0 / value for side, value in prices.items()}
+    total = sum(implied_probabilities.values())
+    if total <= 0.0:
+        return None
+    probability = implied_probabilities[selection] / total
+    return probability if 0.0 < probability < 1.0 else None
+
+
+def _fit_platt_grouped(
+    samples: Sequence[Tuple[float, int, float, str, float]],
+    *,
+    prior_strength: float,
+    iterations: int,
+    learning_rate: float,
+) -> Tuple[float, Dict[str, float]]:
+    """Fit a shared slope plus one intercept per group, signed per row.
+
+    A row is ``(x, outcome, weight, group, sign)`` and predicts
+    ``sigmoid(a * x + sign * b[group])``. Two-way complementary markets use ONE
+    group with ``sign = +1`` for home/over and ``-1`` for away/under: the fit
+    then measures a real one-sided bias instead of averaging it away. A 3-way
+    market uses one group per selection with ``sign = +1``, so each class keeps
+    its own intercept. Same deterministic descent and L2 pull to identity as
+    :func:`fit_platt`.
+    """
+    groups = sorted({sample[3] for sample in samples})
+    total_weight = sum(sample[2] for sample in samples) or float(len(samples))
+    denominator = total_weight + prior_strength
+    a = 1.0
+    b = {group: 0.0 for group in groups}
+    for _ in range(iterations):
+        grad_a = prior_strength * (a - 1.0)
+        grad_b = {group: prior_strength * b[group] for group in groups}
+        for x, outcome, weight, group, sign in samples:
+            error = weight * (sigmoid(a * x + sign * b[group]) - outcome)
+            grad_a += error * x
+            grad_b[group] += error * sign
+        a -= learning_rate * grad_a / denominator
+        a = min(max(a, 0.05), 5.0)
+        for group in groups:
+            b[group] -= learning_rate * grad_b[group] / denominator
+            b[group] = min(max(b[group], -3.0), 3.0)
+    return a, b
+
+
 @dataclass
 class Observation:
     segment: Tuple[str, str, str, str]
@@ -112,6 +204,11 @@ class Observation:
     result_day: str  # SAST day the result became known
     game_id: str = ""  # fixture the row came from, for per-game weighting
     selection: str = ""  # row's class ("home"/"draw"/"away", "over"/"under", ...)
+    #: Devigged probability the book quoted for this same wager, when a pre-tip
+    #: quote exists. Paired with ``probability`` it measures the model against
+    #: the market on exactly the fixtures both priced; rows without it are
+    #: skipped by the book comparison instead of being scored against nothing.
+    book_probability: Optional[float] = None
 
 
 def _class_frequency_baseline(
@@ -145,6 +242,60 @@ def _class_frequency_baseline(
     return brier_score(baseline_pairs, weights)
 
 
+def _selection_mode(rows: Sequence[Observation]) -> str:
+    """Which intercept structure a segment's history supports.
+
+    ``directional``: every row is labelled and the labels form a two-way
+    complementary pair (``{home, away}`` or ``{over, under}``).
+    ``per_class``: every row is labelled otherwise (a 3-way home/draw/away).
+    ``pooled``: unlabelled rows (legacy callers, tests) — one shared intercept.
+    """
+    labels = {row.selection for row in rows}
+    if not rows or any(not row.selection for row in rows):
+        return "pooled"
+    if labels <= _SELECTION_SIGNS.keys() and (
+        {"home", "away"} <= labels or {"over", "under"} <= labels
+    ):
+        return "directional"
+    return "per_class"
+
+
+def _fit_report(
+    report: CalibrationReport,
+    rows: Sequence[Observation],
+    pairs: Sequence[Tuple[float, int]],
+    weights: Sequence[float],
+) -> None:
+    """Fit the intercept structure the segment's history supports."""
+    mode = _selection_mode(rows)
+    if mode == "pooled":
+        # Byte-for-byte the pre-existing fit: one shared slope and intercept.
+        report.a, report.b = fit_platt(pairs, weights=weights)
+        return
+    if mode == "directional":
+        samples = [
+            (logit(row.probability), int(row.outcome), weight, "dir", _SELECTION_SIGNS[row.selection])
+            for row, weight in zip(rows, weights)
+        ]
+        report.a, fitted = _fit_platt_grouped(
+            samples, prior_strength=10.0, iterations=400, learning_rate=0.08
+        )
+        report.b_dir = fitted["dir"]
+        report.directional = True
+        report.b = 0.0
+        return
+    samples = [
+        (logit(row.probability), int(row.outcome), weight, row.selection, 1.0)
+        for row, weight in zip(rows, weights)
+    ]
+    report.a, fitted = _fit_platt_grouped(
+        samples, prior_strength=10.0, iterations=400, learning_rate=0.08
+    )
+    report.b_by_class = dict(fitted)
+    report.per_class = True
+    report.b = 0.0
+
+
 @dataclass
 class CalibrationReport:
     segment: Tuple[str, str, str, str]
@@ -157,6 +308,21 @@ class CalibrationReport:
     brier_cap: float = DEFAULT_BRIER_CAP_2WAY
     min_samples: int = DEFAULT_MIN_SAMPLES
     n_games: int = 0
+    #: Signed intercept for a two-way complementary market (``{home, away}`` or
+    #: ``{over, under}``), applied with ``+1`` on home/over and ``-1`` on
+    #: away/under. ``b`` stays 0.0 in that mode: a pooled intercept across
+    #: mirrored rows is unidentifiable and fits to ~0 by construction.
+    b_dir: float = 0.0
+    directional: bool = False
+    #: Per-selection intercepts for a 3-way market (home/draw/away).
+    b_by_class: Dict[str, float] = field(default_factory=dict)
+    per_class: bool = False
+    #: Paired model-vs-book Brier over fixtures where BOTH a model and a devigged
+    #: book probability exist. Same per-fixture weighting as ``brier``.
+    book_brier: Optional[float] = None
+    paired_model_brier: Optional[float] = None
+    n_book_games: int = 0
+    min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES
     reasons: List[str] = field(default_factory=list)
 
     @property
@@ -165,10 +331,35 @@ class CalibrationReport:
             return None
         return 1.0 - self.brier / self.baseline_brier
 
-    def calibrate(self, probability: float) -> float:
+    @property
+    def platt_b(self) -> float:
+        """Backward-compatible intercept: the signed one where it exists."""
+        return self.b_dir if self.directional else self.b
+
+    @property
+    def brier_delta(self) -> Optional[float]:
+        """Model minus book Brier: positive means the book was sharper."""
+        if self.book_brier is None or self.paired_model_brier is None:
+            return None
+        return self.paired_model_brier - self.book_brier
+
+    def calibrate(self, probability: float, selection: str = "") -> float:
+        """Calibrated probability for one selection of this segment.
+
+        Two-way complementary markets apply the signed intercept so the two
+        sides stay exactly complementary (``p_home + p_away == 1``). Three-way
+        markets use the selection's own intercept. An unlabelled call — legacy
+        callers and tests — falls back to the shared intercept, which is 0.0
+        whenever the fit was class-aware.
+        """
         if not self.sufficient:
             return probability
-        return min(max(sigmoid(self.a * logit(probability) + self.b), _EPS), 1.0 - _EPS)
+        offset = self.b
+        if self.directional:
+            offset = _SELECTION_SIGNS.get(selection, 0.0) * self.b_dir
+        elif self.per_class and selection:
+            offset = self.b_by_class.get(selection, 0.0)
+        return min(max(sigmoid(self.a * logit(probability) + offset), _EPS), 1.0 - _EPS)
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -190,7 +381,26 @@ class CalibrationReport:
                 None if self.baseline_brier is None else round(self.baseline_brier, 6)
             ),
             "skill_vs_base_rate": None if self.skill is None else round(self.skill, 6),
-            "platt": {"a": round(self.a, 6), "b": round(self.b, 6)},
+            "platt": {
+                "a": round(self.a, 6),
+                "b": round(self.platt_b, 6),
+                "directional": self.directional,
+                "per_class": self.per_class,
+                "b_dir": round(self.b_dir, 6) if self.directional else None,
+                "b_by_class": (
+                    {key: round(value, 6) for key, value in sorted(self.b_by_class.items())}
+                    if self.per_class
+                    else {}
+                ),
+            },
+            "book_brier": None if self.book_brier is None else round(self.book_brier, 6),
+            "paired_model_brier": (
+                None if self.paired_model_brier is None else round(self.paired_model_brier, 6)
+            ),
+            "n_book_games": self.n_book_games,
+            "brier_delta_vs_book": (
+                None if self.brier_delta is None else round(self.brier_delta, 6)
+            ),
             "reasons": list(self.reasons),
         }
 
@@ -209,11 +419,13 @@ class CalibrationBook:
         result_day: str,
         game_id: str = "",
         selection: str = "",
+        book_probability: Optional[float] = None,
     ) -> None:
+        book = None if book_probability is None else float(book_probability)
         self._rows.setdefault(tuple(segment), []).append(
             Observation(
                 tuple(segment), float(probability), outcome, str(result_day),
-                str(game_id or ""), str(selection or ""),
+                str(game_id or ""), str(selection or ""), book,
             )
         )
 
@@ -226,6 +438,7 @@ class CalibrationBook:
                 observation.result_day,
                 observation.game_id,
                 observation.selection,
+                observation.book_probability,
             )
 
     def settled(self, segment: Tuple[str, str, str, str], as_of_day: str) -> List[Observation]:
@@ -244,6 +457,7 @@ class CalibrationBook:
         min_samples: int = DEFAULT_MIN_SAMPLES,
         brier_cap: Optional[float] = None,
         cap_vs_base_rate: bool = False,
+        min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES,
     ) -> CalibrationReport:
         rows = [row for row in self.settled(segment, as_of_day) if row.outcome is not None]
         pairs = [(row.probability, int(row.outcome)) for row in rows]
@@ -259,6 +473,22 @@ class CalibrationBook:
         n_games = 0 if missing_game_id else len(per_game)
         weights = [1.0 / per_game[row.game_id] if row.game_id else 1.0 for row in rows]
         cap = DEFAULT_BRIER_CAP_2WAY if brier_cap is None else float(brier_cap)
+        # Paired model-vs-book comparison: only rows carrying BOTH a usable
+        # devigged book probability and an outcome take part, weighted exactly
+        # as the headline Brier is (one fixture = weight 1.0). A row the book
+        # never priced is skipped, never scored against nothing.
+        book_rows = [
+            row
+            for row in rows
+            if row.book_probability is not None
+            and 0.0 < float(row.book_probability) < 1.0
+        ]
+        book_weights = [
+            1.0 / per_game[row.game_id] if row.game_id and row.game_id in per_game else 1.0
+            for row in book_rows
+        ]
+        book_games = {row.game_id for row in book_rows if row.game_id}
+        n_book_games = 0 if missing_game_id else len(book_games)
         report = CalibrationReport(
             segment=tuple(segment),
             n=len(pairs),
@@ -268,6 +498,15 @@ class CalibrationBook:
             or base_rate_brier(pairs, weights),
             brier_cap=cap,
             min_samples=min_samples,
+            book_brier=brier_score(
+                [(row.book_probability, int(row.outcome)) for row in book_rows],
+                book_weights,
+            ),
+            paired_model_brier=brier_score(
+                [(row.probability, int(row.outcome)) for row in book_rows], book_weights
+            ),
+            n_book_games=n_book_games,
+            min_book_brier_games=max(int(min_book_brier_games), 0),
         )
         reasons: List[str] = []
         if missing_game_id:
@@ -283,10 +522,23 @@ class CalibrationBook:
             and report.brier >= report.baseline_brier
         ):
             reasons.append("not_better_than_base_rate")
+        # The book is the sharpest publicly available forecast, so a model that
+        # cannot beat the devigged price on the same fixtures is selling a
+        # "calibrated" probability with less information than the price it bets
+        # against. Gated only once enough paired fixtures exist (a 3-game
+        # comparison proves nothing), and only when the gate is enabled.
+        delta = report.brier_delta
+        if (
+            report.min_book_brier_games > 0
+            and n_book_games >= report.min_book_brier_games
+            and delta is not None
+            and delta >= 0.0
+        ):
+            reasons.append("worse_than_book")
         report.reasons = reasons
         report.sufficient = not reasons
         if report.sufficient:
-            report.a, report.b = fit_platt(pairs, weights=weights)
+            _fit_report(report, rows, pairs, weights)
         return report
 
     def ledger(self) -> Dict[str, int]:
