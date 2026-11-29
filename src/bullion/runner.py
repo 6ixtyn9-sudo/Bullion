@@ -51,7 +51,6 @@ from .models import (
     Status,
     now_utc,
     parse_utc,
-    sast_day,
     to_utc_z,
 )
 from .store import Store
@@ -191,7 +190,7 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
         )
         if outcome is None:
             continue
-        result_day = sast_day(row["scheduled_utc"])
+        result_day = league.schedule_day(row["scheduled_utc"])
         book.add(
             (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"])),
             float(row["raw_probability"]),
@@ -723,6 +722,17 @@ def run_lane(
     )
     run.tickets = len(tickets)
 
+    # A frozen day is write-once evidence, and a later tick must not spend its
+    # budget re-deriving a card it can never publish — nor report a stale day as
+    # ``pre_cutoff_scan`` when its lock already exists. Check the lock here, after
+    # ingest and the finals refresh (so settlement still sees fresh scores) and
+    # before the cutoff is even evaluated.
+    locked = _existing_lock(localdata, league, day)
+    if locked is not None:
+        run.status = locked
+        run.reason = f"{day} already frozen under a write-once receipt"
+        return finish()
+
     tips = [forecast.scheduled_utc for forecast in forecasts] or [
         game.scheduled_utc for game in scheduled
     ]
@@ -851,6 +861,21 @@ def run_lane(
         )
 
     return finish()
+
+
+def _existing_lock(localdata: Path, league: League, day: str) -> Optional[str]:
+    """``already_frozen`` / ``already_frozen_no_bet`` when the day is published.
+
+    ``None`` means nothing has been frozen for this ``(league, day)`` yet. The
+    receipts are write-once, so a present file IS the lock: it is read only to
+    name the status, never rewritten.
+    """
+    lane_dir = localdata / league.lane
+    if (lane_dir / f"auto_tickets_{day}_no_bet.json").exists():
+        return "already_frozen_no_bet"
+    if (lane_dir / f"auto_tickets_{day}_decision.json").exists():
+        return "already_frozen"
+    return None
 
 
 def _write_coverage(localdata: Path, league: League, day: str, run: LaneRun) -> None:

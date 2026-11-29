@@ -161,7 +161,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    day = args.date or sast_day(now_utc())
+    # The run summary is keyed by the SAST calendar (it is one run of the whole
+    # cron tick), while each lane's card is keyed by its own slate day: ET game
+    # day for the US sports, SAST for soccer. A 00:15 SAST tick therefore still
+    # runs "yesterday's" US card, which is the card whose games have not tipped.
+    ref_utc = args.as_of or now_utc()
+    day = args.date or sast_day(ref_utc)
     localdata = Path(args.localdata)
     if not localdata.is_absolute():
         localdata = ROOT / localdata
@@ -198,6 +203,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception as exc:  # noqa: BLE001 - isolation is the point
             seeded = {"error": f"{type(exc).__name__}: {exc}"}
         for league in select_leagues(args.league):
+            # An explicit --date is authoritative for every lane (replay and the
+            # backfill both rely on that). Otherwise each lane resolves its own
+            # slate day from the same instant.
+            lane_day = args.date or league.schedule_day(ref_utc)
             if deadline is not None and time.monotonic() >= deadline:
                 # Leave the rest of the lanes unscheduled rather than starting a
                 # lane that cannot finish: a truncated lane is "no evidence",
@@ -205,7 +214,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 runs.append(
                     LaneRun(
                         lane=league.key,
-                        day=day,
+                        day=lane_day,
                         status="budget_breached",
                         reason="wall-clock deadline reached",
                     )
@@ -217,7 +226,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 run = run_lane(
                     league=league,
-                    day=day,
+                    day=lane_day,
                     store=store,
                     localdata=localdata,
                     client=EspnClient.live(),
@@ -237,7 +246,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             except Exception as exc:  # noqa: BLE001 - isolation is the point
                 run = LaneRun(
                     lane=league.key,
-                    day=day,
+                    day=lane_day,
                     status="lane_error",
                     reason=f"{type(exc).__name__}: {exc}",
                 )

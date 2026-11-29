@@ -338,8 +338,14 @@ def test_frozen_receipt_is_not_rotated_by_a_later_scan(tmp_path):
             as_of_utc="2026-11-28T15:00:00Z",
             probe_report=_probe_report(),
         )
-        path = tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json"
-        before = path.read_bytes() if path.exists() else None
+        locks = sorted((tmp_path / "nhl").glob(f"auto_tickets_{DAY}_*.json"))
+        assert len(locks) == 1, "the first scan froze exactly one lock"
+        before = locks[0].read_bytes()
+        expected = (
+            "already_frozen_no_bet"
+            if locks[0].name.endswith("_no_bet.json")
+            else "already_frozen"
+        )
         second = run_lane(
             league=LEAGUES["nhl"],
             day=DAY,
@@ -349,9 +355,9 @@ def test_frozen_receipt_is_not_rotated_by_a_later_scan(tmp_path):
             as_of_utc="2026-11-28T17:30:00Z",
             probe_report=_probe_report(),
         )
-    assert second.status == first.status
-    if before is not None:
-        assert path.read_bytes() == before, "a frozen receipt must be write-once"
+    assert first.status in {"frozen_ticket", "frozen_no_bet"}
+    assert second.status == expected, "a later tick reads the lock, it never re-derives"
+    assert locks[0].read_bytes() == before, "a frozen receipt must be write-once"
 
 
 def test_summary_pickcenter_prices_a_game_when_scoreboard_odds_are_empty(tmp_path):
@@ -533,9 +539,10 @@ def test_pickcenter_only_quotes_reach_scoring_and_price_the_pool(tmp_path):
 def test_no_slate_run_refreshes_yesterdays_final_and_settles_its_receipt(tmp_path):
     """Bug 2: the 06:15Z grade cron returned early before settling.
 
-    The stale game is on the SAST card day and has already tipped, so the run
-    now also records the missed freeze window as a terminal no-bet lock (F3)
-    instead of pretending the day was empty — settlement still happens first.
+    The stale fixture tips 23:00Z on 2026-11-27, i.e. 01:00 SAST on the 28th but
+    18:00 EST on the 27th. Under ET slate bucketing it is *yesterday's* US card,
+    so the 28th is genuinely a no-slate day for this lane — and settlement of the
+    27th's pending receipt must still run, which is the bug this pins.
     """
     _pending_receipt(tmp_path)
     with Store(tmp_path / "db.sqlite") as store:
@@ -550,10 +557,10 @@ def test_no_slate_run_refreshes_yesterdays_final_and_settles_its_receipt(tmp_pat
             probe_report=_probe_report(),
         )
         refreshed = store.get_game(STALE_ID)
-    assert run.status == "frozen_no_bet"
-    assert run.reason == "missed_freeze_window"
-    assert any(gap.field == "slate.missed_freeze_window" for gap in run.gaps)
-    assert (tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json").exists()
+    assert run.status == "no_slate"
+    assert not (tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json").exists(), (
+        "an ET day with no fixtures is empty, not a missed window"
+    )
     assert run.refreshed_finals == 1
     assert refreshed is not None and refreshed.status is Status.FINAL
     assert refreshed.actual is not None and refreshed.actual.home_score == 4.0

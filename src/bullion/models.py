@@ -205,9 +205,14 @@ LEAGUES: Dict[str, League] = {
         League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=12),
         League("uefa.champions", "UEFA Champions League", Sport.SOCCER, "soccer/uefa.champions",
                cutoff_hour_sast=12),
-        # US basketball. Tips are 19:00-20:00 ET, i.e. 02:00-03:00 SAST on the
-        # SAST day the card belongs to, so the 20:00 SAST cutoff is only ever
-        # pulled *earlier* by the tip-minus-two-hours rule.
+        # US basketball, bucketed by ET game day (``League.schedule_day``). A
+        # weekday 19:00 EST tip is 02:00 SAST on the *next* SAST date but still
+        # ET day D, so the card for ET day D freezes at 20:00 SAST on day D
+        # (13:00-14:00 ET, fired by the 21:15 SAST tick) with no prior-night
+        # straddle. A weekend 12:00 EST matinee is 19:00 SAST on day D, and the
+        # tip-minus-two-hours rule pulls that day's cutoff to 17:00 SAST (fired
+        # by the 17:15 SAST tick), never later than the 20:00 SAST publication
+        # hour.
         League(
             "nba",
             "NBA",
