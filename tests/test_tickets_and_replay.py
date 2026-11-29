@@ -15,6 +15,7 @@ import pytest
 from bullion.calibration import CalibrationBook
 from bullion.models import LEAGUES, ActualResult, BookQuote, Forecast, Game, Status
 from bullion.replay import (
+    DayEvidence,
     ReplaySpec,
     check_parity,
     policy_limits as replay_policy_limits,
@@ -2627,3 +2628,138 @@ def test_worse_than_book_blocks_eligibility_but_never_the_fit():
     )
     assert "worse_than_book" not in lenient["reasons"]
     assert lenient["acca_eligible"] is True
+
+
+
+def _three_way_report(seed: int = 11, games: int = 300):
+    """A soccer-shaped 1X2 ladder: the live path where ``per_class`` fits."""
+    league = LEAGUES["uefa.champions"]
+    segment = (league.key, "moneyline", "full_game", "soccer_model")
+    rng = random.Random(seed)
+    triples = ((0.45, 0.28, 0.27), (0.60, 0.25, 0.15), (0.55, 0.30, 0.15))
+    book = CalibrationBook()
+    for index in range(games):
+        roll = rng.random()
+        triple = triples[0] if roll < 0.5 else (triples[1] if roll < 0.8 else triples[2])
+        draw = rng.random() < 0.22
+        home = (not draw) and rng.random() < 0.60
+        for selection, probability in zip(("home", "draw", "away"), triple):
+            won = (
+                (selection == "home" and home)
+                or (selection == "draw" and draw)
+                or (selection == "away" and not home and not draw)
+            )
+            book.add(
+                segment,
+                probability,
+                1 if won else 0,
+                "2026-11-01",
+                f"g{index}",
+                selection=selection,
+            )
+    return league, segment, book.report(segment, DAY, brier_cap=0.25)
+
+
+def test_three_way_published_probabilities_are_on_the_simplex():
+    """``score_forecasts`` publishes a normalised 1X2 tuple, not three offsets.
+
+    Independent per-class intercepts drifted the triple to sums of 0.954..1.051,
+    so at FAIR odds the model claimed edges that existed only because the tuple
+    over-counted the outcome space. Every downstream consumer — ``claimed_edge``,
+    the EV gate, a ticket's Kelly stake — multiplies those numbers.
+    """
+    league, segment, report = _three_way_report()
+    assert report.per_class and report.sufficient
+    raw = {"home": 0.45, "draw": 0.28, "away": 0.27}
+    game = _game(0, league=league.key)
+    forecasts = [
+        Forecast(
+            game_id=game.game_id,
+            league=league.key,
+            scheduled_utc=game.scheduled_utc,
+            home_name=game.home_name,
+            away_name=game.away_name,
+            market="moneyline",
+            selection=selection,
+            raw_probability=probability,
+            source="soccer_model",
+        )
+        for selection, probability in raw.items()
+    ]
+    # Each side priced at the FAIR price of its own probability: no edge exists.
+    quotes = [
+        BookQuote(
+            game_id=game.game_id,
+            book="DraftKings",
+            market="moneyline",
+            observed_utc="2026-11-28T12:00:00Z",
+            pre_match=True,
+            side_prices={selection: 1.0 / probability for selection, probability in raw.items()},
+        )
+    ]
+    scored = score_forecasts(forecasts, quotes, league=league, reports={segment: report})
+    assert len(scored) == 3
+    published = {forecast.selection: forecast.calibrated_probability for forecast in scored}
+    assert sum(published.values()) == pytest.approx(1.0, abs=1e-9)
+    for forecast in scored:
+        expected = published[forecast.selection] * forecast.decimal_price - 1.0
+        assert forecast.eligibility["claimed_edge"] == pytest.approx(expected, abs=1e-6)
+    # The unnormalised tuple is exactly the drift the boundary removes.
+    assert sum(report.calibrate(p, s) for s, p in raw.items()) > 1.02
+
+
+def test_exact_kelly_matches_brute_force_without_a_combined_floor():
+    """The live band is ``None..5.00``; parity was only ever tested at 3.30."""
+    _league, rows = _three_market_board(games=15)
+    eligible = eligible_rows(rows, policy=GatePolicy())
+    reference = _brute_force_kelly(
+        eligible,
+        min_legs=2,
+        max_legs=3,
+        limit=3,
+        min_combined_odds=0.0,
+        max_combined_odds=5.00,
+    )
+    tickets = build_accas(
+        eligible,
+        min_legs=2,
+        max_legs=3,
+        limit=3,
+        ranking_metric=RANKING_METRIC_KELLY,
+        min_combined_odds=None,
+        max_combined_odds=5.00,
+        require_disjoint_games=True,
+    )
+    assert reference
+    assert [_leg_keys(ticket) for ticket in tickets] == [
+        [(row["game_id"], row["market"], row["selection"], row.get("line")) for row in combo]
+        for combo in reference
+    ]
+    for ticket in tickets:
+        assert ticket["combined_decimal_odds"] <= 5.00 + 1e-9
+    games = [leg["game_id"] for ticket in tickets for leg in ticket["legs"]]
+    assert len(games) == len(set(games)), "tickets on one card must not share a fixture"
+
+
+def test_legacy_receipt_without_disjoint_games_replays_as_frozen():
+    """A receipt predating the key replays under the old rule, not today's."""
+    def day(policy):
+        return DayEvidence(
+            date=DAY,
+            lane="nhl",
+            league="nhl",
+            decision_id="d-legacy",
+            frozen_at="",
+            receipt={},
+            candidate_pool=[],
+            selection_policy=policy,
+            outcomes_by_fid={},
+        )
+
+    assert replay_policy_limits(day({}), ReplaySpec())["require_disjoint_games"] is False
+    assert (
+        replay_policy_limits(day({"require_disjoint_games": True}), ReplaySpec())[
+            "require_disjoint_games"
+        ]
+        is True
+    )

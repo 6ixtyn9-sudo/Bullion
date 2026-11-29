@@ -406,6 +406,7 @@ def gate_forecast(
     league: League,
     prior_roi: Optional[Dict[str, Any]],
     policy: GatePolicy = GatePolicy(),
+    calibrated_probability: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Stamp ``eligibility`` + ``calibration`` on a forecast; returns the reasons.
 
@@ -415,8 +416,15 @@ def gate_forecast(
     price = forecast.decimal_price
     # The intercept is selection-specific: a 2-way market's away side is the
     # mirror of its home side, so calibrating both with one pooled offset was
-    # quietly mis-pricing one of them.
-    probability = report.calibrate(forecast.raw_probability, forecast.selection)
+    # quietly mis-pricing one of them. A 3-way market is handed the
+    # simplex-normalised probability of its whole fixture instead (see
+    # ``_market_normalised_probabilities``): independent per-class offsets sum to
+    # 0.954..1.051, and every consumer downstream multiplies those numbers.
+    probability = (
+        float(calibrated_probability)
+        if calibrated_probability is not None
+        else report.calibrate(forecast.raw_probability, forecast.selection)
+    )
     forecast.calibrated_probability = probability
     forecast.calibration = report.to_dict()
     reasons: List[str] = []
@@ -515,8 +523,10 @@ def score_forecasts(
     ``total`` book veto a profitable ``moneyline`` one. When the mapping is
     omitted the lane-wide ``prior_roi`` band applies, unchanged.
     """
+    attached = list(attach_quotes(forecasts, quotes))
+    normalised = _market_normalised_probabilities(attached, reports)
     scored: List[Forecast] = []
-    for forecast in attach_quotes(forecasts, quotes):
+    for forecast in attached:
         segment = (forecast.league, forecast.market, forecast.period, forecast.source)
         report = reports.get(segment)
         if report is None:
@@ -527,9 +537,47 @@ def score_forecasts(
             league=league,
             prior_roi=_market_prior_roi(forecast, prior_roi, prior_roi_by_market),
             policy=policy,
+            calibrated_probability=normalised.get(id(forecast)),
         )
         scored.append(forecast)
     return scored
+
+
+def _market_normalised_probabilities(
+    forecasts: Sequence[Forecast],
+    reports: Dict[Tuple[str, str, str, str], CalibrationReport],
+) -> Dict[int, float]:
+    """``id(forecast) -> simplex-normalised probability`` for 3-way fixtures.
+
+    A ``per_class`` report fits one intercept per selection, so calibrating
+    ``home``/``draw``/``away`` independently does not preserve ``sum == 1``: a
+    skewed soccer ladder measured sums of 0.954..1.051, which at FAIR odds
+    manufactured claimed edges of +3%..+11% — inside the 15% cap, so they traded.
+    The tuple is normalised once per fixture here, at the boundary where the
+    published probability is set.
+
+    ``calibrate_market`` renormalises only when the whole class set is present,
+    so a fixture with a missing side is passed through per-class calibrated and
+    unchanged.
+    """
+    groups: Dict[Tuple[Any, ...], List[Forecast]] = {}
+    for forecast in forecasts:
+        segment = (forecast.league, forecast.market, forecast.period, forecast.source)
+        report = reports.get(segment)
+        if report is None or not (report.per_class and report.sufficient):
+            continue
+        groups.setdefault(segment + (forecast.game_id, forecast.line), []).append(forecast)
+    overrides: Dict[int, float] = {}
+    for key, group in groups.items():
+        report = reports[key[:4]]
+        normalised = report.calibrate_market(
+            {str(forecast.selection): float(forecast.raw_probability) for forecast in group}
+        )
+        for forecast in group:
+            value = normalised.get(str(forecast.selection))
+            if value is not None:
+                overrides[id(forecast)] = float(value)
+    return overrides
 
 
 def _market_prior_roi(

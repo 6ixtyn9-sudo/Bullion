@@ -399,11 +399,20 @@ def test_devig_accepts_a_one_sided_quote_only_when_asked():
 
 
 def test_devig_never_normalises_across_a_stale_quote():
-    """The selected price wins: normalizing across a foreign snapshot is a lie."""
+    """The selected price wins: normalizing across a foreign snapshot is a lie.
+
+    A stale quote is a ONE-SIDED answer, so the strict caller must get ``None``:
+    returning the vigged ``1 / selected_price`` while it claimed
+    ``allow_single_side_fallback=False`` was exactly the bypass that flag exists
+    to stop (2.4pp of phantom book strength at 1.91).
+    """
     stale = {"home": 2.10, "away": 1.75}
-    # The record's price is 1.91, not this snapshot's 2.10 -> raw implied only.
-    assert devig_probability(stale, "home", selected_price=1.91) == pytest.approx(1 / 1.91)
-    # A matching price (within 1e-6) devigs normally.
+    # The record's price is 1.91, not this snapshot's 2.10 -> no fair price.
+    assert devig_probability(stale, "home", selected_price=1.91) is None
+    assert devig_probability(
+        stale, "home", selected_price=1.91, allow_single_side_fallback=True
+    ) == pytest.approx(1 / 1.91)
+    # A matching price (within 1e-6) devigs normally under either flag.
     assert devig_probability(stale, "home", selected_price=2.10) == pytest.approx(
         (1 / 2.10) / ((1 / 2.10) + (1 / 1.75))
     )
@@ -788,3 +797,186 @@ def test_class_frequency_baseline_falls_back_without_selection_labels():
         book.add(segment, 0.5, index % 2, "2026-11-01", f"g{index}")
     report = book.report(segment, "2026-11-28", cap_vs_base_rate=True)
     assert report.baseline_brier == pytest.approx(0.25, abs=1e-9)
+
+
+
+def _two_way_history(book, segment, probabilities, outcomes, *, paired):
+    """One fixture per index, both sides, weighted like a real two-way market."""
+    for index, (probability, outcome) in enumerate(zip(probabilities, outcomes)):
+        book.add(
+            segment,
+            probability,
+            outcome,
+            "2026-11-01",
+            f"g{index}",
+            selection="home",
+            book_probability=probability if paired else None,
+        )
+        book.add(
+            segment,
+            1 - probability,
+            1 - outcome,
+            "2026-11-01",
+            f"g{index}",
+            selection="away",
+            book_probability=(1 - probability) if paired else None,
+        )
+
+
+def test_one_sided_two_way_history_stays_complementary():
+    """``{home}``-only history is DIRECTIONAL from day one, not ``per_class``.
+
+    Requiring both sides sent a one-sided two-way segment to ``per_class``, where
+    ``away`` kept a 0.0 offset: ``calibrate(0.55, "home") + calibrate(0.45,
+    "away")`` measured 0.968..1.048 instead of 1, and the mode flipped again the
+    day the other side first settled.
+    """
+    book = CalibrationBook()
+    segment = ("nhl", "moneyline", "full_game", "nhl_poisson")
+    outcomes = [1, 0, 1, 1, 0, 1, 0, 1, 1, 1] * 4
+    for index, won in enumerate(outcomes):
+        book.add(segment, 0.55, won, "2026-11-01", f"g{index}", selection="home")
+    report = book.report(segment, "2026-11-28")
+    assert report.sufficient, report.reasons
+    assert report.directional and not report.per_class
+    assert report.b_by_class == {}
+    for probability in (0.05, 0.25, 0.40, 0.55, 0.70, 0.90):
+        total = report.calibrate(probability, "home") + report.calibrate(
+            1 - probability, "away"
+        )
+        assert total == pytest.approx(1.0, abs=1e-12)
+
+
+def _skewed_three_way_report(seed: int = 11, games: int = 300):
+    """A soccer-shaped 1X2 ladder: the live path that owns ``per_class``."""
+    import random
+
+    book = CalibrationBook()
+    segment = ("uefa.champions", "moneyline", "full_game", "soccer_poisson")
+    rng = random.Random(seed)
+    # A model publishes a different triple per fixture, which is what lets the
+    # per-class intercepts drift the tuple total off 1.0 (a constant triple
+    # leaves the fit almost on the simplex, and no drift to test).
+    triples = ((0.45, 0.28, 0.27), (0.60, 0.25, 0.15), (0.55, 0.30, 0.15))
+    for index in range(games):
+        roll = rng.random()
+        triple = triples[0] if roll < 0.5 else (triples[1] if roll < 0.8 else triples[2])
+        draw = rng.random() < 0.22
+        home = (not draw) and rng.random() < 0.60
+        for selection, probability in zip(("home", "draw", "away"), triple):
+            won = (
+                (selection == "home" and home)
+                or (selection == "draw" and draw)
+                or (selection == "away" and not home and not draw)
+            )
+            book.add(
+                segment,
+                probability,
+                1 if won else 0,
+                "2026-11-01",
+                f"g{index}",
+                selection=selection,
+            )
+    return segment, book.report(segment, "2026-11-28", brier_cap=0.25)
+
+
+def test_per_class_market_normalises_to_the_simplex():
+    """``calibrate_market`` renormalises a 3-way tuple; ``calibrate`` alone cannot.
+
+    Independent per-class intercepts left the triple summing to 0.954..1.051, so
+    at FAIR odds the model claimed +3%..+11% edges that exist only because the
+    tuple over-counts the outcome space — inside the 15% cap, so those legs
+    traded.
+    """
+    _segment, report = _skewed_three_way_report()
+    assert report.sufficient and report.per_class
+    raw = {"home": 0.45, "draw": 0.28, "away": 0.27}
+    independent = {key: report.calibrate(value, key) for key, value in raw.items()}
+    normalised = report.calibrate_market(raw)
+    # This fixture (seed 11) drifts upward; the drift inflates EVERY claim, and
+    # dividing by the tuple total is what removes it.
+    assert sum(independent.values()) > 1.02
+    assert sum(normalised.values()) == pytest.approx(1.0, abs=1e-9)
+    for key, value in raw.items():
+        fair = 1.0 / value
+        assert normalised[key] * fair - 1.0 < independent[key] * fair - 1.0
+    # A partial tuple is NOT renormalised: the missing side's mass is unknown.
+    partial = report.calibrate_market({"home": 0.45, "draw": 0.28})
+    assert partial["home"] == pytest.approx(independent["home"], abs=1e-12)
+    assert partial["draw"] == pytest.approx(independent["draw"], abs=1e-12)
+
+
+def test_paired_book_brier_is_scored_out_of_sample():
+    """A model that IS the book must not clear ``beats_book`` on in-sample luck.
+
+    Scored by the curve that fitted the same rows, a 30-game live-only segment
+    whose model equals the book cleared ``beats_book`` in 261 of 261 tenable
+    segments (mean optimism +0.0077 Brier). Scored by fixture-grouped held-out
+    folds it clears about 15% of them, and a genuinely sharper model still wins.
+    """
+    segment = ("nhl", "moneyline", "full_game", "nhl_poisson")
+    verdicts, deltas = [], []
+    for seed in range(20):
+        import random
+
+        rng = random.Random(seed)
+        book = CalibrationBook()
+        probabilities, outcomes = [], []
+        for _ in range(30):
+            quoted = rng.uniform(0.35, 0.65)
+            probabilities.append(quoted)
+            outcomes.append(1 if rng.random() < quoted else 0)
+        _two_way_history(book, segment, probabilities, outcomes, paired=True)
+        # A loose capacity cap: this test is about the paired verdict, not about
+        # whether 30 coin-flip fixtures happen to land under 0.25.
+        report = book.report(
+            segment, "2026-11-28", min_samples=30, brier_cap=1.0, min_book_brier_games=30
+        )
+        assert report.sufficient, report.reasons
+        verdicts.append(report.beats_book)
+        deltas.append(report.brier_delta)
+    false_positives = sum(1 for verdict in verdicts if verdict)
+    assert false_positives <= 6, verdicts  # 3 of 20 measured; was 20 of 20
+    assert sum(deltas) / len(deltas) >= -0.002
+
+    sharper = []
+    for seed in range(20):
+        import random
+
+        rng = random.Random(seed)
+        book = CalibrationBook()
+        probabilities, outcomes = [], []
+        for _ in range(60):
+            truth = rng.uniform(0.30, 0.70)
+            probabilities.append(truth)
+            outcomes.append(1 if rng.random() < truth else 0)
+        book_rows = [
+            (probability, outcome, min(0.9, max(0.1, probability + rng.gauss(0, 0.12))))
+            for probability, outcome in zip(probabilities, outcomes)
+        ]
+        for index, (probability, outcome, quoted) in enumerate(book_rows):
+            book.add(
+                segment,
+                probability,
+                outcome,
+                "2026-11-01",
+                f"g{index}",
+                selection="home",
+                book_probability=quoted,
+            )
+            book.add(
+                segment,
+                1 - probability,
+                1 - outcome,
+                "2026-11-01",
+                f"g{index}",
+                selection="away",
+                book_probability=1 - quoted,
+            )
+        report = book.report(
+            segment, "2026-11-28", min_samples=30, brier_cap=1.0, min_book_brier_games=30
+        )
+        assert report.sufficient, report.reasons
+        sharper.append(report)
+    assert sum(1 for report in sharper if report.beats_book) >= 12  # 16 of 20 measured
+    assert sum(report.brier_delta for report in sharper) / len(sharper) < -0.01
