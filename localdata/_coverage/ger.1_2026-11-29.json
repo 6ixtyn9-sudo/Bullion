@@ -2,20 +2,23 @@
   "gate": {
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
-    "edge_flag_threshold": 0.15,
-    "max_claimed_edge": 0.4,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
     "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
     "min_leg_odds": 1.2,
-    "min_roi_samples": 5,
+    "min_roi_samples": 20,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-11-29T17:15:28Z",
+  "generated_utc": "2026-11-29T19:15:32Z",
   "run": {
-    "candidate_pool": 7,
+    "candidate_pool": 0,
     "cutoff_utc": null,
     "day": "2026-11-29",
     "eligible_legs": 0,
-    "forecasts": 7,
+    "forecasts": 0,
     "games": 8,
     "gaps": [
       {
@@ -51,6 +54,12 @@
       {
         "field": "pickcenter",
         "game_id": "401884724",
+        "league": "ger.1",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401884725",
         "league": "ger.1",
         "reason": "no odds offers on event"
       }
