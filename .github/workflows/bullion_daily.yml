@@ -62,9 +62,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: localdata/bullion.db
-          key: bullion-db-v1-${{ github.run_id }}
+          key: bullion-db-${{ github.run_id }}
           restore-keys: |
-            bullion-db-v1-
+            bullion-db-
 
       - name: Install project (no runtime dependencies)
         run: |
@@ -185,7 +185,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: localdata/bullion.db
-          key: bullion-db-v1-${{ github.run_id }}-backfill
+          key: bullion-db-${{ github.run_id }}-backfill
 
       - name: Run daily lanes
         env:
@@ -205,6 +205,31 @@ jobs:
             echo "=== ${card} ==="
             cat "${card}"
           done
+
+      - name: Commit localdata artifacts (never the SQLite warehouse)
+        run: |
+          git config user.name "bullion-bot"
+          git config user.email "bullion-bot@users.noreply.github.com"
+          git add localdata
+          if git diff --cached --quiet; then
+            echo "No localdata changes to commit."
+            exit 0
+          fi
+          git commit -m "localdata: daily paper run $(date -u +%Y-%m-%dT%H:%MZ)"
+          pushed=0
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push; then
+              pushed=1
+              break
+            fi
+            echo "push rejected; rebasing and retrying (attempt ${attempt})"
+            sleep 10
+          done
+          if [ "${pushed}" -ne 1 ]; then
+            echo "::error::localdata push failed after 3 attempts"
+            exit 1
+          fi
 
       - name: Replay parity gate (exits 1 on a frozen-price mismatch)
         run: python3 scripts/replay_harness.py --parity
@@ -236,29 +261,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: localdata/bullion.db
-          key: bullion-db-v1-${{ github.run_id }}
-
-      - name: Commit localdata artifacts (never the SQLite warehouse)
-        run: |
-          git config user.name "bullion-bot"
-          git config user.email "bullion-bot@users.noreply.github.com"
-          git add localdata
-          if git diff --cached --quiet; then
-            echo "No localdata changes to commit."
-            exit 0
-          fi
-          git commit -m "localdata: daily paper run $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for attempt in 1 2 3; do
-            git pull --rebase origin main
-            if git push; then
-              pushed=1
-              break
-            fi
-            echo "push rejected; rebasing and retrying (attempt ${attempt})"
-            sleep 10
-          done
-          if [ "${pushed}" -ne 1 ]; then
-            echo "::error::localdata push failed after 3 attempts"
-            exit 1
-          fi
+          key: bullion-db-${{ github.run_id }}
