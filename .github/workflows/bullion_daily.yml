@@ -4,15 +4,15 @@
 # `repository_dispatch` event with `event_type: "bullion-scheduled-tick"`.
 #
 # External scheduler (cron-job.org, Africa/Johannesburg SAST = UTC+2):
-#   00:15 SAST (22:15Z) -> basketball prime ET slate (18:30-19:15 EST / 19:30-20:15 EDT)
-#   01:15 SAST (23:15Z) -> basketball late ET slate (19:30-20:15 EST / 20:30-21:15 EDT)
+#   00:15 SAST (22:15Z) -> overnight US settlement (the ET card is already frozen)
+#   01:15 SAST (23:15Z) -> overnight US settlement + late ET finals
 #   08:15 SAST (06:15Z) -> overnight US finals refresh + grading
 #   12:15 SAST (10:15Z) -> after 12:00 SAST Top-6 Soccer cutoff
 #   16:15 SAST (14:15Z) -> after 16:00 SAST NFL/CFB/NHL cutoff
 #   17:15 SAST (15:15Z) -> basketball noon ET matinees (12:00 EST / 13:00 EDT)
 #   19:15 SAST (17:15Z) -> weekend 13:00-14:30 EST matinees (closes 20:00 SAST drop window)
-#   21:15 SAST (19:15Z) -> weekend 15:00-16:30 EST matinees + early basketball D+1 pre-cutoff
-#   23:15 SAST (21:15Z) -> EU soccer grading + basketball D+1 early ET (17:00-18:15 EST)
+#   21:15 SAST (19:15Z) -> ET-day US card freeze (20:00 SAST cutoff) + weekend 15:00-16:30 EST matinees
+#   23:15 SAST (21:15Z) -> EU soccer grading + US settlement (ET card already locked)
 # (Runs are idempotent and write-once at cutoff.)
 
 name: bullion-daily
@@ -27,7 +27,7 @@ on:
         required: false
         default: "all"
       date:
-        description: "SAST day (YYYY-MM-DD). Empty = today."
+        description: "Slate day (YYYY-MM-DD). Empty = each lane's own day: ET for US lanes, SAST for soccer."
         required: false
         default: ""
       as_of:
@@ -195,54 +195,6 @@ jobs:
         run: |
           ARGS=(--league "${LEAGUE:-all}" --max-seconds 2400)
           if [ -n "${DAY}" ]; then ARGS+=(--date "${DAY}"); fi
-          if [ -n "${AS_OF}" ]; then ARGS+=(--as-of "${AS_OF}"); fi
-          python3 scripts/daily.py "${ARGS[@]}"
-
-      - name: Run basketball lanes for the next SAST day
-        if: ${{ (github.event.client_payload.date || inputs.date) == '' }}
-        env:
-          LEAGUE: ${{ github.event.client_payload.league || inputs.league }}
-          AS_OF: ${{ github.event.client_payload.as_of || inputs.as_of }}
-        run: |
-          # Early ET evening tips (17:00-18:15 EST / 18:00-19:15 EDT) fall on
-          # the NEXT SAST day (00:00-01:15 SAST D+1) while their tip-120m cutoff
-          # (20:00Z-21:15Z) falls BEFORE SAST midnight (22:00Z). Only run D+1 in
-          # that pre-midnight SAST window; at 22:15Z/23:15Z SAST_TODAY is already
-          # D+1 so "Run daily lanes" already covered it.
-          BASKETBALL_LANES=$(LEAGUE="${LEAGUE:-all}" python3 - <<'PY'
-          import os
-          from bullion.models import BASKETBALL_LEAGUES
-          from bullion.runner import select_leagues
-
-          keys = [
-              league.key
-              for league in select_leagues(os.environ.get("LEAGUE") or "all")
-              if league.key in BASKETBALL_LEAGUES
-          ]
-          print(",".join(keys))
-          PY
-          )
-          if [ -z "${BASKETBALL_LANES}" ]; then
-            echo "selector ${LEAGUE:-all}: no basketball lanes requested"
-            exit 0
-          fi
-          TARGET=$(AS_OF="${AS_OF:-}" python3 - <<'PY'
-          import os
-          from datetime import timedelta
-          from bullion.models import now_utc, parse_utc, sast_day
-
-          ref = parse_utc(os.environ["AS_OF"]) if os.environ.get("AS_OF") else parse_utc(now_utc())
-          sast_today = sast_day(ref)
-          utc_tomorrow = (ref + timedelta(days=1)).strftime("%Y-%m-%d")
-          if ref.hour >= 18 and utc_tomorrow != sast_today:
-              print(utc_tomorrow)
-          PY
-          )
-          if [ -z "${TARGET}" ]; then
-            echo "outside pre-midnight SAST next-day window; skipping duplicate next-day run"
-            exit 0
-          fi
-          ARGS=(--league "${BASKETBALL_LANES}" --date "${TARGET}" --max-seconds 1200)
           if [ -n "${AS_OF}" ]; then ARGS+=(--as-of "${AS_OF}"); fi
           python3 scripts/daily.py "${ARGS[@]}"
 
