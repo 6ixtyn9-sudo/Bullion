@@ -118,6 +118,8 @@ def devig_probability(
     side_prices: Dict[str, float],
     selection: str,
     selected_price: Optional[float] = None,
+    *,
+    allow_single_side_fallback: bool = False,
 ) -> Optional[float]:
     """Book's fair probability for ``selection``: multiplicative vig removal.
 
@@ -131,6 +133,14 @@ def devig_probability(
     a different book), and normalizing across a stale quote would import another
     snapshot's vig — so the raw implied ``1 / selected_price`` is returned
     instead. Returns ``None`` rather than anything outside ``(0, 1)``.
+
+    ``allow_single_side_fallback`` decides what a quote with fewer than two
+    usable sides means. ``False`` (the paired-gate default) means "not a
+    devigged number": a one-sided snapshot cannot show what the book made the
+    OTHER side, so gating a model against it would compare against vig.
+    ``True`` (the ledger default) accepts the raw implied ``1 / selected_price``
+    for that leg, because a compacted one-sided leg still has a real price and
+    dropping it would hide settled evidence from the ledger.
     """
     prices: Dict[str, float] = {}
     for side, price in (side_prices or {}).items():
@@ -140,17 +150,32 @@ def devig_probability(
             continue
         if math.isfinite(value) and value > 1.0:
             prices[str(side)] = value
+    implied: Optional[float] = None
+    if selected_price is not None:
+        try:
+            recorded = float(selected_price)
+        except (TypeError, ValueError):
+            recorded = None
+        if recorded is not None and recorded > 1.0:
+            implied = 1.0 / recorded
+            if not 0.0 < implied < 1.0:
+                implied = None
     price = prices.get(selection)
     if price is None:
-        return None
+        # No usable side for this selection at all: the recorded price is the
+        # only evidence left, and only a caller that accepts a one-sided quote
+        # may use it.
+        return implied if allow_single_side_fallback else None
     if selected_price is not None:
         try:
             recorded = float(selected_price)
         except (TypeError, ValueError):
             recorded = None
         if recorded is None or abs(recorded - price) > 1e-6:
-            implied = 1.0 / recorded if recorded and recorded > 1.0 else None
-            return implied if implied is not None and 0.0 < implied < 1.0 else None
+            # Stale/foreign quote: never normalize across it.
+            return implied
+    if len(prices) < 2:
+        return implied if allow_single_side_fallback else None
     implied_probabilities = {side: 1.0 / value for side, value in prices.items()}
     total = sum(implied_probabilities.values())
     if total <= 0.0:
@@ -320,9 +345,19 @@ class CalibrationReport:
     #: Paired model-vs-book Brier over fixtures where BOTH a model and a devigged
     #: book probability exist. Same per-fixture weighting as ``brier``.
     book_brier: Optional[float] = None
+    #: Brier of the probability this segment actually PUBLISHES (the calibrated
+    #: one once the fit exists) over the same fixtures the book priced. See
+    #: :meth:`CalibrationBook.report` for why raw numbers are not used here.
     paired_model_brier: Optional[float] = None
     n_book_games: int = 0
     min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES
+    #: The paired verdict, once there are enough paired fixtures: ``True`` when
+    #: the model's Brier beats the devigged book on the same games, ``False``
+    #: when it trails it, ``None`` while the evidence is too thin to say.
+    #: Deliberately NOT a ``reasons`` entry: a segment that trails the book must
+    #: still be FITTED (that is the only way Platt can correct the tilt that
+    #: makes it trail), so this gates ticket eligibility, not calibration.
+    beats_book: Optional[bool] = None
     reasons: List[str] = field(default_factory=list)
 
     @property
@@ -401,6 +436,7 @@ class CalibrationReport:
             "brier_delta_vs_book": (
                 None if self.brier_delta is None else round(self.brier_delta, 6)
             ),
+            "beats_book": self.beats_book,
             "reasons": list(self.reasons),
         }
 
@@ -476,7 +512,8 @@ class CalibrationBook:
         # Paired model-vs-book comparison: only rows carrying BOTH a usable
         # devigged book probability and an outcome take part, weighted exactly
         # as the headline Brier is (one fixture = weight 1.0). A row the book
-        # never priced is skipped, never scored against nothing.
+        # never priced is skipped, never scored against nothing. The model side
+        # of the pair is filled in AFTER the fit, below.
         book_rows = [
             row
             for row in rows
@@ -502,9 +539,6 @@ class CalibrationBook:
                 [(row.book_probability, int(row.outcome)) for row in book_rows],
                 book_weights,
             ),
-            paired_model_brier=brier_score(
-                [(row.probability, int(row.outcome)) for row in book_rows], book_weights
-            ),
             n_book_games=n_book_games,
             min_book_brier_games=max(int(min_book_brier_games), 0),
         )
@@ -522,23 +556,42 @@ class CalibrationBook:
             and report.brier >= report.baseline_brier
         ):
             reasons.append("not_better_than_base_rate")
-        # The book is the sharpest publicly available forecast, so a model that
-        # cannot beat the devigged price on the same fixtures is selling a
-        # "calibrated" probability with less information than the price it bets
-        # against. Gated only once enough paired fixtures exist (a 3-game
-        # comparison proves nothing), and only when the gate is enabled.
+        report.reasons = reasons
+        report.sufficient = not reasons
+        if report.sufficient:
+            _fit_report(report, rows, pairs, weights)
+
+        # Score the paired set on the probability this segment PUBLISHES — the
+        # calibrated one whenever the fit exists — not on the raw number. The
+        # raw probability carries the very tilt Platt exists to remove, so
+        # judging it against the book would block lanes whose published
+        # probability is fine, and (before this split) it also switched the fit
+        # off, which meant ``b_dir`` could never correct the tilt that tripped
+        # the comparison. The book itself is never part of the fit, so the only
+        # in-sample element here is the model's own calibration curve, fitted on
+        # the whole visible history (a superset of this paired subset).
+        report.paired_model_brier = brier_score(
+            [
+                (
+                    report.calibrate(row.probability, row.selection)
+                    if report.sufficient
+                    else row.probability,
+                    int(row.outcome),
+                )
+                for row in book_rows
+            ],
+            book_weights,
+        )
+        # The verdict itself: enough paired fixtures, then strictly better than
+        # the book. ``None`` is "not enough evidence", which never gates.
+        report.beats_book = None
         delta = report.brier_delta
         if (
             report.min_book_brier_games > 0
             and n_book_games >= report.min_book_brier_games
             and delta is not None
-            and delta >= 0.0
         ):
-            reasons.append("worse_than_book")
-        report.reasons = reasons
-        report.sufficient = not reasons
-        if report.sufficient:
-            _fit_report(report, rows, pairs, weights)
+            report.beats_book = delta < 0.0
         return report
 
     def ledger(self) -> Dict[str, int]:
