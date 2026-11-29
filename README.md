@@ -46,7 +46,10 @@ before 30 settled observations exist per segment.
   EV, a pre-tip named-book price, and a prior settled ROI band that clears two
   floors at ≥20 settled picks: the unshrunk band made money **and** the shrunk
   band still clears +2%. The segment must also beat the devigged book price on
-  the same fixtures (paired Brier) once 30 such fixtures exist.
+  the same fixtures (paired Brier, scored on the probability it actually
+  publishes) once 30 such fixtures exist. That verdict gates ticket
+  eligibility only: a segment trailing the book is still fitted, because a
+  signed Platt intercept is what corrects that kind of tilt.
 * **No longshot chasing.** Leg prices are hard-bounded to `[1.20, 3.00]` and a
   ticket's combined price is capped at `@5.00` with **no lower bound**: the old
   `@3.30` floor was a hand-fit to three settled bet-days and suppressed the

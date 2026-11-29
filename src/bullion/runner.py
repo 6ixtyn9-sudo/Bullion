@@ -247,11 +247,11 @@ def _reports(
             day,
             brier_cap=policy.brier_cap(league, segment[1]),
             cap_vs_base_rate=True,
-            # The paired book comparison only gates once it has enough fixtures
-            # priced by BOTH sides; the policy switch disables it outright.
-            min_book_brier_games=(
-                policy.min_book_brier_games if policy.require_model_beats_book_brier else 0
-            ),
+            # Record the paired verdict at the policy's own evidence floor. The
+            # SWITCH (``require_model_beats_book_brier``) is applied in
+            # ``gate_forecast``, so a lane that is set to ignore the book still
+            # reports how it did against it instead of losing the measurement.
+            min_book_brier_games=policy.min_book_brier_games,
         )
     return reports
 

@@ -435,9 +435,10 @@ def gate_forecast(
             reasons.append("price_outside_ticket_band")
         if expected_value(probability, forecast.push_probability, price) <= 0.0:
             reasons.append("non_positive_expected_value")
-        # A +40% edge on a priced market is not a signal, it is a broken input:
+        # A +15% edge on a priced market is not a signal, it is a broken input:
         # the probability and the price cannot both be right. Anything between
-        # the flag threshold and the cap still trades, tagged for the audit.
+        # the flag threshold (10%) and the cap still trades, tagged for the
+        # audit.
         if (
             policy.max_claimed_edge is not None
             and edge is not None
@@ -449,12 +450,29 @@ def gate_forecast(
     capacity = policy.brier_cap(league, str(forecast.market))
     if report.brier is not None and report.brier > capacity:
         reasons.append("brier_above_lane_cap")
+    # The book is the sharpest publicly available forecast, so a model that
+    # trails the devigged price on the same fixtures is selling a probability
+    # with less information than the price it bets against. This lives HERE and
+    # not in ``report.reasons``: the report's ``sufficient`` flag decides whether
+    # Platt is fitted at all, and switching the fit off for a segment that
+    # trails the book would make the raw tilt permanent.
+    if (
+        policy.require_model_beats_book_brier
+        and report.beats_book is False
+        and report.n_book_games >= policy.min_book_brier_games
+    ):
+        reasons.append("worse_than_book")
     roi_status = (prior_roi or {}).get("status")
     if roi_status == "insufficient_sample":
         reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":
         pass  # self-terminating admission; flagged in the row for the card
-    elif roi_status is None or (prior_roi or {}).get("roi", 0.0) <= 0.0:
+    elif roi_status != "positive":
+        # Read the STATUS, not the raw number. ``roi_band`` already applied both
+        # floors (unshrunk profit > 0 AND shrunk ROI > +2%) and labelled a band
+        # that misses either one ``non_positive``. Re-deriving the verdict from
+        # ``roi > 0`` here let a band at +1.5% through the very gate that exists
+        # to refuse it.
         reasons.append("prior_roi_not_positive")
     cold_start = roi_status == "cold_start"
     eligibility = {
@@ -467,6 +485,10 @@ def gate_forecast(
         "claimed_edge": None if edge is None else round(edge, 6),
         "edge_implausible": flagged,
         "prior_roi_cold_start_provisional": cold_start,
+        "beats_book": report.beats_book,
+        "brier_delta_vs_book": (
+            None if report.brier_delta is None else round(report.brier_delta, 6)
+        ),
     }
     forecast.eligibility = eligibility
     return eligibility
@@ -2041,6 +2063,11 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     book.get("side_prices") or {},
                     str(leg.get("selection")),
                     book.get("selected_decimal_price"),
+                    # A frozen leg whose quote was compacted to one side still
+                    # has a real price; its implied probability is the only
+                    # evidence there is, so the ledger keeps it rather than
+                    # hiding a settled leg.
+                    allow_single_side_fallback=True,
                 )
                 if book_probability is None:
                     continue
@@ -2067,10 +2094,12 @@ def _book_brier_line(report: Dict[str, Any]) -> str:
     bench = report.get("selected_leg_book_brier")
     delta = report.get("selected_leg_brier_delta")
     if model is None or bench is None or delta is None:
-        return "BRIER    n/a (no settled leg with a two-sided book price yet)"
+        return "BRIER    n/a (no settled leg with a usable book price yet)"
+    # Signed on purpose: negative means the model BEAT the book (lower Brier),
+    # positive means it trailed it. ``abs()`` here made the two look identical.
     return (
         f"BRIER    Brier {float(model):.4f} vs book {float(bench):.4f} "
-        f"(\u00b1{abs(float(delta)):.4f}) over "
+        f"({float(delta):+.4f}) over "
         f"{int(report.get('selected_leg_n') or 0)} settled legs"
     )
 

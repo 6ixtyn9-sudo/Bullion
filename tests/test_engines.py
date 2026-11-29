@@ -360,6 +360,44 @@ def test_devig_strips_the_hold_on_a_two_and_three_way_quote():
     assert devig_probability({"home": 0.0, "away": 1.91}, "away") is None
 
 
+def test_devig_accepts_a_one_sided_quote_only_when_asked():
+    """A compacted quote still has a real price; the gate may not use it.
+
+    The paired book gate needs TWO sides, because a one-sided snapshot cannot
+    show what the book made the other side — normalizing across it compares a
+    model against vig. The settled-leg ledger is different: a leg frozen with
+    only its own price has no other evidence, so ``1 / price`` is kept rather
+    than dropping a settled wager from the sample.
+    """
+    # Strict (default): not a devigged number, so no value at all.
+    assert devig_probability({}, "home", selected_price=1.91) is None
+    assert devig_probability({"home": 1.91}, "home", selected_price=1.91) is None
+    assert devig_probability({"away": 2.10}, "home", selected_price=1.91) is None
+
+    # Lenient: the recorded price is the only evidence there is.
+    assert devig_probability(
+        {}, "home", selected_price=1.91, allow_single_side_fallback=True
+    ) == pytest.approx(1 / 1.91)
+    assert devig_probability(
+        {"home": 1.91}, "home", selected_price=1.91, allow_single_side_fallback=True
+    ) == pytest.approx(1 / 1.91)
+    # Nothing usable at all stays ``None`` even when asked: a price at or below
+    # 1.0 is not a probability source.
+    assert (
+        devig_probability({}, "home", selected_price=None, allow_single_side_fallback=True)
+        is None
+    )
+    assert (
+        devig_probability({}, "home", selected_price=1.0, allow_single_side_fallback=True)
+        is None
+    )
+    # A two-sided quote is devigged normally either way, not treated as one-sided.
+    two_way = {"home": 1.91, "away": 1.91}
+    assert devig_probability(
+        two_way, "home", selected_price=1.91, allow_single_side_fallback=True
+    ) == pytest.approx(0.5)
+
+
 def test_devig_never_normalises_across_a_stale_quote():
     """The selected price wins: normalizing across a foreign snapshot is a lie."""
     stale = {"home": 2.10, "away": 1.75}
@@ -372,42 +410,84 @@ def test_devig_never_normalises_across_a_stale_quote():
     assert devig_probability(stale, "home", selected_price=1.0) is None
 
 
-def test_paired_book_brier_skips_rows_without_a_book_and_gates_at_thirty_games():
+def _book_beating_history():
+    """40 fixtures where the BOOK knows more than a constant model can.
+
+    20 are one-sided home wins the book prices at 0.90; 20 are coin flips it
+    prices at 0.50 and home wins half of. The model says 0.55 on every game, so
+    even after Platt (which can only bend one constant) it cannot reach the
+    book: the best constant sits at 0.75 and scores ~0.19 against the book's
+    ~0.13. That is the case the gate exists for, and the case a monotone
+    recalibration must NOT be allowed to switch off.
+    """
     segment = ("nhl", "moneyline", "full_game", "nhl_poisson")
     book = CalibrationBook()
     for index in range(40):
-        winner = 1 if index % 2 == 0 else 0
-        # Model is right 60% of the time from a 0.70 claim; the book says 0.55.
+        if index < 20:
+            home_won, book_home = True, 0.90
+        else:
+            home_won, book_home = index % 2 == 0, 0.50
         book.add(
             segment,
-            0.70,
-            winner,
+            0.55,
+            int(home_won),
             "2026-11-01",
             f"g{index}",
             selection="home",
-            book_probability=0.55,
+            book_probability=book_home,
         )
-        book.add(segment, 0.30, 1 - winner, "2026-11-01", f"g{index}", selection="away")
+        book.add(
+            segment,
+            0.45,
+            int(not home_won),
+            "2026-11-01",
+            f"g{index}",
+            selection="away",
+            book_probability=1.0 - book_home,
+        )
+    return segment, book
 
+
+def test_trailing_the_book_still_fits_platt_and_only_flags_the_verdict():
+    """``worse_than_book`` must never disable the calibration it asks for.
+
+    Before this split the reason was appended to ``report.reasons``, which made
+    the report insufficient and skipped ``_fit_report`` — so a segment whose RAW
+    probability trailed the book never fitted the signed intercept that exists
+    precisely to correct such a tilt. The verdict is now its own field.
+    """
+    segment, book = _book_beating_history()
     report = book.report(segment, "2026-11-02", min_book_brier_games=30)
-    assert report.n_games == 40
+
+    # 1. The fit happened, and it is the signed two-way fit.
+    assert report.sufficient is True, report.reasons
+    assert report.directional is True
+    assert report.b_dir > 0.0, "the model is under-pricing home, so b_dir must lift it"
+    assert report.b == 0.0
+
+    # 2. The verdict is separate, and it is "trails".
     assert report.n_book_games == 40
-    assert report.book_brier == pytest.approx(0.2525, abs=1e-9)
-    assert report.paired_model_brier == pytest.approx(0.29, abs=1e-9)
-    assert report.brier_delta > 0
-    assert "worse_than_book" in report.reasons, "0.376 vs 0.2475 is worse, not better"
-    assert report.to_dict()["n_book_games"] == 40
+    assert report.brier_delta > 0.0
+    assert report.beats_book is False
+    assert "worse_than_book" not in report.reasons, "a verdict is not a calibration failure"
+    assert report.to_dict()["beats_book"] is False
     assert report.to_dict()["brier_delta_vs_book"] > 0
 
-    # Below the fixture floor the comparison is noise, so it may not gate.
-    lenient = book.report(segment, "2026-11-02", min_book_brier_games=41)
-    assert "worse_than_book" not in lenient.reasons
-    assert set(report.reasons) - set(lenient.reasons) == {"worse_than_book"}, (
-        "the paired comparison is the only verdict the floor changes"
-    )
-    # And the gate can be switched off outright (0 = disabled).
+    # 3. The paired score is the PUBLISHED probability, not the raw constant:
+    #    raw would score 0.2275 (the headline number), the calibrated fit scores
+    #    lower — and still above the book, which is why the verdict is "trails".
+    assert report.paired_model_brier < 0.2275 - 1e-6
+    assert report.paired_model_brier > report.book_brier
+
+
+def test_the_book_verdict_needs_its_own_fixture_floor():
+    """Below the floor the comparison is noise, so it says nothing."""
+    segment, book = _book_beating_history()
+    thin = book.report(segment, "2026-11-02", min_book_brier_games=41)
+    assert thin.beats_book is None
+    assert thin.sufficient is True
     disabled = book.report(segment, "2026-11-02", min_book_brier_games=0)
-    assert "worse_than_book" not in disabled.reasons
+    assert disabled.beats_book is None
 
 
 def test_a_model_sharper_than_the_book_is_not_blocked():
@@ -427,6 +507,7 @@ def test_a_model_sharper_than_the_book_is_not_blocked():
     report = book.report(segment, "2026-11-02", min_book_brier_games=30)
     assert report.n_book_games == 40
     assert report.brier_delta < 0
+    assert report.beats_book is True
     assert "worse_than_book" not in report.reasons
 
 

@@ -591,20 +591,55 @@ def test_performance_ledger_prints_one_model_vs_book_brier_line(tmp_path):
     text = (tmp_path / "nhl" / "auto_tickets_performance.txt").read_text()
     lines = [line for line in text.splitlines() if "vs book" in line]
     assert len(lines) == 1, "exactly one Brier line, not one per leg"
-    assert re.search(r"Brier \d\.\d{4} vs book \d\.\d{4} \(±\d\.\d{4}\)", lines[0])
+    assert re.search(r"Brier \d\.\d{4} vs book \d\.\d{4} \([+-]\d\.\d{4}\)", lines[0])
     assert "SETTLED" not in text, "leg-level grade rows belong on the dated card"
 
 
-def test_a_one_sided_book_quote_is_never_paired_in_the_ledger(tmp_path):
-    """No fair price on both sides means nothing to compare against."""
+def test_the_ledger_brier_line_shows_which_side_won():
+    """The sign IS the message: negative beat the book, positive trailed it."""
+    from bullion.tickets import _book_brier_line
+
+    ahead = _book_brier_line(
+        {
+            "selected_leg_model_brier": 0.1800,
+            "selected_leg_book_brier": 0.2150,
+            "selected_leg_brier_delta": -0.0350,
+            "selected_leg_n": 12,
+        }
+    )
+    behind = _book_brier_line(
+        {
+            "selected_leg_model_brier": 0.2400,
+            "selected_leg_book_brier": 0.2056,
+            "selected_leg_brier_delta": 0.0344,
+            "selected_leg_n": 12,
+        }
+    )
+    assert "(-0.0350)" in ahead and "(+0.0344)" in behind
+    # No literal escape survived into the text, and no abs() hides the sign.
+    for line in (ahead, behind):
+        assert "\\" not in line and "±" not in line
+        assert re.search(r"Brier \d\.\d{4} vs book \d\.\d{4} \([+-]\d\.\d{4}\)", line)
+    assert _book_brier_line({}) == "BRIER    n/a (no settled leg with a usable book price yet)"
+
+
+def test_a_one_sided_leg_still_counts_in_the_ledger(tmp_path):
+    """A compacted quote has a real price; the ledger keeps the settled leg."""
     league, rows = _pool(tmp_path, n=4)
     for row in rows:
         row["book"]["side_prices"] = {"home": row["book"]["side_prices"]["home"]}
     _freeze(tmp_path, rows, league=league, limit=1)
     report = settle_lane(tmp_path, league, _final_games([row["game_id"] for row in rows]))
-    assert "selected_leg_book_brier" not in report
+    # 1 / 1.95, not a devigged number: the implied probability is all there is.
+    price = 1.95
+    assert report["selected_leg_n"] == 2
+    # Every leg wins here, so both Briers are one squared error each.
+    assert report["selected_leg_book_brier"] == pytest.approx((1 / price - 1) ** 2)
+    assert report["selected_leg_model_brier"] == pytest.approx(
+        (0.622692 - 1) ** 2, abs=1e-3
+    )
     text = (tmp_path / "nhl" / "auto_tickets_performance.txt").read_text()
-    assert "vs book" not in text
+    assert "vs book" in text
 
 
 def test_missing_legs_produce_no_ticket_and_no_flat_curve(tmp_path):
@@ -2360,16 +2395,21 @@ def _scored_eligibility(
     probability: float = 0.62,
     prior_roi=None,
     prior_roi_by_market=None,
+    report=None,
+    policy=None,
 ):
     """Gate one forecast and return its stamped eligibility block."""
     from bullion.tickets import pick_row
 
     source = "empirical_score"
     segment = ("ncaa_m", market, "full_game", source)
-    book = CalibrationBook()
-    for index in range(40):
-        book.add(segment, probability, 1 if index < 25 else 0, "2026-11-01", f"h{index}")
-    report = book.report(segment, DAY)
+    if report is None:
+        book = CalibrationBook()
+        for index in range(40):
+            book.add(
+                segment, probability, 1 if index < 25 else 0, "2026-11-01", f"h{index}"
+            )
+        report = book.report(segment, DAY)
     game = _game(0, league="ncaa_m")
     forecast = Forecast(
         game_id=game.game_id,
@@ -2399,9 +2439,10 @@ def _scored_eligibility(
         reports={segment: report},
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
-        # These cases are about which ROI band applies, not about the sanity
-        # cap: 0.62 at @1.95 is a +21% claim the live cap refuses.
-        policy=GatePolicy(max_claimed_edge=None),
+        # These cases are about which ROI band (or which book verdict) applies,
+        # not about the sanity cap: 0.62 at @1.95 is a +21% claim the live cap
+        # refuses.
+        policy=policy or GatePolicy(max_claimed_edge=None),
     )
     assert len(scored) == 1
     return pick_row(scored[0], DAY)["eligibility"]
@@ -2503,3 +2544,86 @@ def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
     assert settled_pick_history(tmp_path, league, max_claimed_edge=None) == [
         (ROI_DAY, pytest.approx(2.95), "loss")
     ]
+
+
+def test_a_band_under_the_shrunk_floor_is_refused_by_the_gate():
+    """``non_positive`` must block even when the raw ROI is above zero.
+
+    ``roi_band`` applies both floors (unshrunk profit > 0 AND shrunk ROI >
+    +2%) and labels anything that misses either one ``non_positive``. The gate
+    used to re-derive the verdict from ``roi > 0``, which let a +1.5% band
+    through the very check that exists to refuse it.
+    """
+    thin = {"status": "non_positive", "n": 40, "roi": 0.015, "weight": 40.0}
+    assert 0.0 < thin["roi"] <= 0.02
+    eligibility = _scored_eligibility(prior_roi=thin)
+    assert "prior_roi_not_positive" in eligibility["reasons"]
+    assert eligibility["acca_eligible"] is False
+
+    # The same band, once it clears the floor, is admitted.
+    healthy = {"status": "positive", "n": 40, "roi": 0.05, "weight": 40.0}
+    admitted = _scored_eligibility(prior_roi=healthy)
+    assert "prior_roi_not_positive" not in admitted["reasons"]
+    # A missing band still fails closed.
+    assert "prior_roi_not_positive" in _scored_eligibility(prior_roi=None)["reasons"]
+
+
+def _trailing_book_report():
+    """A segment that fits cleanly and still trails the devigged book.
+
+    20 one-sided home wins the book prices at 0.90 and 20 coin flips it prices
+    at 0.50 (home wins half) against a constant 0.55 model: the best constant
+    after Platt sits near 0.75 and still loses to the book's 0.13.
+    """
+    segment = ("ncaa_m", "moneyline", "full_game", "empirical_score")
+    book = CalibrationBook()
+    for index in range(40):
+        if index < 20:
+            home_won, book_home = True, 0.90
+        else:
+            home_won, book_home = index % 2 == 0, 0.50
+        book.add(
+            segment,
+            0.55,
+            int(home_won),
+            "2026-11-01",
+            f"b{index}",
+            selection="home",
+            book_probability=book_home,
+        )
+        book.add(
+            segment,
+            0.45,
+            int(not home_won),
+            "2026-11-01",
+            f"b{index}",
+            selection="away",
+            book_probability=1.0 - book_home,
+        )
+    report = book.report(segment, DAY, min_book_brier_games=30)
+    assert report.beats_book is False and report.sufficient is True
+    return report
+
+
+def test_worse_than_book_blocks_eligibility_but_never_the_fit():
+    """The paired verdict gates tickets; it must not switch calibration off."""
+    report = _trailing_book_report()
+    assert report.sufficient is True
+    assert report.directional is True
+    assert report.b_dir > 0.0
+    assert "worse_than_book" not in report.reasons
+
+    blocked = _scored_eligibility(report=report, prior_roi={"status": "positive", "n": 40, "roi": 0.05})
+    assert "worse_than_book" in blocked["reasons"]
+    assert blocked["acca_eligible"] is False
+    assert blocked["beats_book"] is False
+    assert blocked["brier_delta_vs_book"] > 0.0
+
+    # The policy switch is honoured at the gate, not silently in the report.
+    lenient = _scored_eligibility(
+        report=report,
+        prior_roi={"status": "positive", "n": 40, "roi": 0.05},
+        policy=GatePolicy(max_claimed_edge=None, require_model_beats_book_brier=False),
+    )
+    assert "worse_than_book" not in lenient["reasons"]
+    assert lenient["acca_eligible"] is True
