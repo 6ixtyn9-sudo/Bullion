@@ -207,6 +207,9 @@ jobs:
           done
 
       - name: Commit localdata artifacts (never the SQLite warehouse)
+        # A single lane_error makes scripts/daily.py exit 1; without this the
+        # healthy lanes' receipts from the same tick would be discarded with it.
+        if: always()
         run: |
           git config user.name "bullion-bot"
           git config user.email "bullion-bot@users.noreply.github.com"
