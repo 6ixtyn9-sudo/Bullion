@@ -7,6 +7,7 @@ on its own result. Nothing here estimates a market edge from in-sample data.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections import Counter
 from dataclasses import dataclass, field
@@ -19,6 +20,9 @@ DEFAULT_BRIER_CAP_3WAY = 0.22
 #: Fixtures with a pre-tip book price needed before the paired book Brier may
 #: gate anything. Below this the comparison is noise, not evidence.
 DEFAULT_MIN_BOOK_BRIER_GAMES = 30
+#: Folds used to score the paired book Brier out of sample. Grouped by fixture,
+#: so the two or three sides of one game never straddle a fold.
+_OOS_FOLDS = 5
 _EPS = 1e-6
 
 #: Two-way complementary markets are mirror images: the away side of a 2-way
@@ -172,8 +176,11 @@ def devig_probability(
         except (TypeError, ValueError):
             recorded = None
         if recorded is None or abs(recorded - price) > 1e-6:
-            # Stale/foreign quote: never normalize across it.
-            return implied
+            # Stale/foreign quote: never normalize across it. The strict caller
+            # gets nothing at all — a vigged ``1 / selected_price`` is what
+            # ``allow_single_side_fallback`` exists to refuse, and returning it
+            # here silently bypassed that contract.
+            return implied if allow_single_side_fallback else None
     if len(prices) < 2:
         return implied if allow_single_side_fallback else None
     implied_probabilities = {side: 1.0 / value for side, value in prices.items()}
@@ -278,9 +285,13 @@ def _selection_mode(rows: Sequence[Observation]) -> str:
     labels = {row.selection for row in rows}
     if not rows or any(not row.selection for row in rows):
         return "pooled"
-    if labels <= _SELECTION_SIGNS.keys() and (
-        {"home", "away"} <= labels or {"over", "under"} <= labels
-    ):
+    # A subset of ONE complementary pair is directional even before both sides
+    # have appeared: the sign map then gives the unseen side ``-b_dir``, which is
+    # the assumption the fit is built on. Requiring both sides here sent a
+    # ``{home}``-only history to ``per_class``, where ``away`` kept a 0.0 offset
+    # and the pair summed to 0.968..1.048 instead of 1 — and the mode flipped
+    # again the day the other side first settled.
+    if labels <= {"home", "away"} or labels <= {"over", "under"}:
         return "directional"
     return "per_class"
 
@@ -321,6 +332,82 @@ def _fit_report(
     report.b = 0.0
 
 
+def _market_probabilities(
+    report: "CalibrationReport", rows: Sequence[Observation]
+) -> List[float]:
+    """Calibrated probabilities for the rows of ONE fixture, ordered as given.
+
+    Identical to calling ``report.calibrate`` per row for every 2-way and
+    unlabelled segment. For a ``per_class`` market whose full class set is
+    present it renormalises the tuple to sum to 1.0 — see
+    :meth:`CalibrationReport.calibrate_market`.
+    """
+    calibrated = report.calibrate_market(
+        {str(row.selection): float(row.probability) for row in rows}
+    )
+    return [calibrated[str(row.selection)] for row in rows]
+
+
+def _published_book_probabilities(
+    report: "CalibrationReport",
+    rows: Sequence[Observation],
+    pairs: Sequence[Tuple[float, int]],
+    weights: Sequence[float],
+    book_rows: Sequence[Observation],
+    *,
+    folds: int = _OOS_FOLDS,
+) -> List[float]:
+    """Out-of-sample probability this segment publishes for each paired row.
+
+    ``book_rows`` are drawn FROM ``rows``, so scoring them with the curve fitted
+    on ``rows`` measures in-sample luck, not skill: on a 30-game live-only
+    segment whose model equals the book, that score declared ``beats_book`` in
+    261 of 261 tenable segments (mean optimism +0.0077 Brier). Every paired row
+    is therefore scored by a fold that never saw its FIXTURE: ``game_id`` is the
+    grouping unit, so both sides (or all three classes) of one game always land
+    in the same held-out fold, and each training set is still all non-paired
+    history plus the other folds — no lane loses its book evidence, which is what
+    an ``exclude book_rows`` fold would have done to a live-only lane.
+    """
+    if not report.sufficient:
+        return [float(row.probability) for row in book_rows]
+    fixtures = sorted({str(row.game_id) for row in book_rows if row.game_id})
+    if len(fixtures) < 2:
+        # One paired fixture cannot be held out of anything. Score it with the
+        # published curve and accept the single in-sample element.
+        return [report.calibrate(row.probability, row.selection) for row in book_rows]
+    k = max(2, min(int(folds), len(fixtures)))
+    fold_of = {game_id: index % k for index, game_id in enumerate(fixtures)}
+    published: List[float] = [0.0] * len(book_rows)
+    for fold in range(k):
+        held = {game_id for game_id, index in fold_of.items() if index == fold}
+        train = [index for index, row in enumerate(rows) if str(row.game_id) not in held]
+        # A fresh intercept structure per fold: copying ``report`` would carry
+        # the full-history fit into its own held-out score.
+        shadow = copy.copy(report)
+        shadow.a, shadow.b, shadow.b_dir = 1.0, 0.0, 0.0
+        shadow.directional, shadow.per_class = False, False
+        shadow.b_by_class = {}
+        shadow.sufficient = True
+        if train:
+            _fit_report(
+                shadow,
+                [rows[index] for index in train],
+                [pairs[index] for index in train],
+                [weights[index] for index in train],
+            )
+        by_fixture: Dict[str, List[int]] = {}
+        for index, row in enumerate(book_rows):
+            if str(row.game_id) in held:
+                by_fixture.setdefault(str(row.game_id), []).append(index)
+        for indices in by_fixture.values():
+            for index, probability in zip(
+                indices, _market_probabilities(shadow, [book_rows[i] for i in indices])
+            ):
+                published[index] = probability
+    return published
+
+
 @dataclass
 class CalibrationReport:
     segment: Tuple[str, str, str, str]
@@ -353,7 +440,9 @@ class CalibrationReport:
     min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES
     #: The paired verdict, once there are enough paired fixtures: ``True`` when
     #: the model's Brier beats the devigged book on the same games, ``False``
-    #: when it trails it, ``None`` while the evidence is too thin to say.
+    #: when it trails it, ``None`` while the evidence is too thin to say. Scored
+    #: by fixture-grouped held-out folds, never by the curve that fitted those
+    #: games.
     #: Deliberately NOT a ``reasons`` entry: a segment that trails the book must
     #: still be FITTED (that is the only way Platt can correct the tilt that
     #: makes it trail), so this gates ticket eligibility, not calibration.
@@ -395,6 +484,38 @@ class CalibrationReport:
         elif self.per_class and selection:
             offset = self.b_by_class.get(selection, 0.0)
         return min(max(sigmoid(self.a * logit(probability) + offset), _EPS), 1.0 - _EPS)
+
+    def calibrate_market(self, raw_by_selection: Dict[str, float]) -> Dict[str, float]:
+        """Calibrated probabilities for one fixture's whole market, on the simplex.
+
+        A ``per_class`` fit gives every class its own intercept, so calibrating
+        ``{home, draw, away}`` independently does not preserve ``sum == 1``: with
+        a measured spread of 0.954..1.051 the model claimed, at fair odds, edges
+        of +3%..+11% that exist only because the tuple over-counts the outcome
+        space — inside the 15% sanity cap, so those legs traded. Renormalising
+        once across the FULL class set restores the invariant.
+
+        Two cases are deliberately left alone. ``directional`` is already exact
+        (``p + (1-p)`` to 2e-16) and renormalising it would only add float noise.
+        A partial tuple — one class missing because its quote was not available —
+        is not renormalised either: the missing mass is unknown, so dividing by
+        the partial sum would inflate the classes that happen to be present.
+        """
+        calibrated = {
+            str(key): self.calibrate(float(value), str(key))
+            for key, value in raw_by_selection.items()
+        }
+        if not (self.per_class and self.sufficient) or len(calibrated) < 2:
+            return calibrated
+        if not set(calibrated) >= set(self.b_by_class):
+            return calibrated
+        total = sum(calibrated.values())
+        if total <= 0.0:
+            return calibrated
+        return {
+            key: min(max(value / total, _EPS), 1.0 - _EPS)
+            for key, value in calibrated.items()
+        }
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -567,19 +688,17 @@ class CalibrationBook:
         # judging it against the book would block lanes whose published
         # probability is fine, and (before this split) it also switched the fit
         # off, which meant ``b_dir`` could never correct the tilt that tripped
-        # the comparison. The book itself is never part of the fit, so the only
-        # in-sample element here is the model's own calibration curve, fitted on
-        # the whole visible history (a superset of this paired subset).
+        # the comparison.
+        #
+        # The scoring curve must not have seen the row it scores: fitted on
+        # ``rows`` (which contains ``book_rows``) it measured in-sample luck, and
+        # a 30-game live-only segment whose model EQUALS the book cleared
+        # ``beats_book`` 261 times out of 261. Folded out of sample by fixture,
+        # the same segment clears it about half the time, which is what a
+        # coin-flip of evidence should say.
+        published = _published_book_probabilities(report, rows, pairs, weights, book_rows)
         report.paired_model_brier = brier_score(
-            [
-                (
-                    report.calibrate(row.probability, row.selection)
-                    if report.sufficient
-                    else row.probability,
-                    int(row.outcome),
-                )
-                for row in book_rows
-            ],
+            [(probability, int(row.outcome)) for probability, row in zip(published, book_rows)],
             book_weights,
         )
         # The verdict itself: enough paired fixtures, then strictly better than
