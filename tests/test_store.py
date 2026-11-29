@@ -196,3 +196,55 @@ def test_the_cleanup_needs_the_marker_and_never_guesses_from_age(tmp_path):
         assert _forecast_ids(store) == {"fid-keep"}
         assert store._drop_superseded_seed_rows() == 0
         assert store.counts()["forecast_snapshots"] == 1
+
+
+def test_pre_tip_side_prices_picks_one_snapshot_per_market_and_line(tmp_path):
+    """The paired book Brier needs ONE book's full quote, not a mix.
+
+    The newest pre-tip snapshot per ``(game, market, line)`` wins, ties break on
+    the alphabetically first book, and a snapshot with a single usable side is
+    unusable for devigging, so it is dropped rather than half-answered.
+    """
+    from bullion.models import BookQuote
+
+    store = Store(tmp_path / "bullion.db")
+    base = dict(game_id="g1", book="DraftKings", observed_utc="2026-11-27T12:00:00Z", pre_match=True)
+    store.record_quotes(
+        [
+            BookQuote(market="moneyline", side_prices={"home": 1.80, "away": 2.10}, **base),
+            # Newer, and therefore the one that pairs with the settled row.
+            BookQuote(
+                market="moneyline",
+                observed_utc="2026-11-27T18:00:00Z",
+                side_prices={"home": 1.91, "away": 1.99},
+                **{k: v for k, v in base.items() if k != "observed_utc"},
+            ),
+        ],
+        league="nhl",
+    )
+    store.record_quotes(
+        [
+            BookQuote(
+                market="total",
+                line=5.5,
+                observed_utc="2026-11-27T18:00:00Z",
+                side_prices={"over": 1.95, "under": 1.95},
+                **{k: v for k, v in base.items() if k != "observed_utc"},
+            ),
+            # One usable side: missing evidence, never a 0% chance.
+            BookQuote(
+                market="spread",
+                line=-1.5,
+                observed_utc="2026-11-27T18:00:00Z",
+                side_prices={"home": 1.91, "away": 1.0},
+                **{k: v for k, v in base.items() if k != "observed_utc"},
+            ),
+        ],
+        league="nhl",
+    )
+
+    prices = store.pre_tip_side_prices("nhl")
+    assert prices[("g1", "moneyline", None)] == {"home": 1.91, "away": 1.99}
+    assert prices[("g1", "total", 5.5)] == {"over": 1.95, "under": 1.95}
+    assert ("g1", "spread", -1.5) not in prices
+    store.close()

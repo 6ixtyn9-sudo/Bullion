@@ -63,7 +63,11 @@ def fit_rho(
         return RHO_PRIOR
     rates: List[Tuple[float, float, float, int, int]] = []
     for row in rows:
-        home_rate, away_rate = rates_for(ratings, row.home_id, row.away_id)
+        # A neutral venue carries no home edge, so its expected scoreline is the
+        # factor-free one — the same convention ``fit_ratings`` fits under.
+        home_rate, away_rate = rates_for(
+            ratings, row.home_id, row.away_id, neutral=row.neutral_site
+        )
         weight = decay_weight(row.day, reference_day, half_life_days)
         rates.append((home_rate, away_rate, weight, int(row.home_score), int(row.away_score)))
     best_rho, best_ll = RHO_PRIOR, float("-inf")

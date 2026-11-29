@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from bullion.calibration import CalibrationBook, fit_platt, logit, sigmoid
-from bullion.engines import Result, normal_line_probs
+import math
+
+from bullion.calibration import (
+    CalibrationBook,
+    devig_probability,
+    fit_platt,
+    logit,
+    sigmoid,
+)
+from bullion.engines import Result, fit_ratings, normal_line_probs
 from bullion.engines import football as football_engine
 from bullion.engines import nhl as nhl_engine
 from bullion.engines import soccer as soccer_engine
@@ -273,6 +281,155 @@ def test_platt_shrinks_overconfidence_and_stays_monotone():
     assert sigmoid(a * logit(0.6) + b) < shrunk
 
 
+def test_signed_intercept_fits_the_home_bias_of_a_two_way_market():
+    """One signed intercept, not two mirrored ones that cancel to zero.
+
+    Eight fixtures, model says 0.55 home every time, home wins every time. The
+    pooled fit this used to do put home rows at ``+x`` and away rows at ``-x``,
+    so the intercept gradient cancelled to ~0 and the model's home bias stayed
+    uncorrected. With a signed intercept the correction is identifiable.
+    """
+    segment = ("ncaa_m", "moneyline", "full_game", "empirical_score")
+    book = CalibrationBook()
+    for index in range(8):
+        book.add(segment, 0.55, 1, "2026-11-01", f"g{index}", selection="home")
+        book.add(segment, 0.45, 0, "2026-11-01", f"g{index}", selection="away")
+    report = book.report(segment, "2026-11-02", min_samples=8)
+
+    assert report.sufficient, report.reasons
+    assert report.directional is True
+    assert report.per_class is False
+    assert report.b_dir > 0.0, "home winning every time must raise the home side"
+    assert report.b == 0.0, "the pooled intercept is unidentifiable here"
+    assert report.platt_b == pytest.approx(report.b_dir)
+    assert report.to_dict()["platt"]["directional"] is True
+
+    home = report.calibrate(0.55, "home")
+    away = report.calibrate(0.45, "away")
+    assert home > 0.55, "the fit must push the home side up"
+    assert home + away == pytest.approx(1.0, abs=1e-12), (
+        "a two-way market must stay exactly complementary"
+    )
+    # Same slope, opposite sign: the away side of a 0.62 home price is the 0.38
+    # away price, mirrored.
+    assert report.calibrate(0.62, "home") + report.calibrate(0.38, "away") == pytest.approx(
+        1.0, abs=1e-12
+    )
+    # An unlabelled call (legacy callers, tests) keeps the shared intercept.
+    assert report.calibrate(0.55) == pytest.approx(sigmoid(report.a * logit(0.55)))
+
+
+def test_three_way_segments_keep_a_per_selection_intercept():
+    """1X2 is not a mirrored pair: each class keeps its own ``b_c``."""
+    segment = ("eng.1", "moneyline", "full_game", "dixon_coles")
+    book = CalibrationBook()
+    for index in range(30):
+        # Home is systematically underpriced: it wins 15 of 30 while the model
+        # only ever quotes 0.45 for it.
+        outcome = "home" if index < 15 else ("draw" if index < 23 else "away")
+        for selection, probability in (("home", 0.45), ("draw", 0.30), ("away", 0.25)):
+            book.add(
+                segment,
+                probability,
+                int(selection == outcome),
+                "2026-11-01",
+                f"g{index}",
+                selection=selection,
+            )
+    report = book.report(segment, "2026-11-02", min_samples=30, brier_cap=0.22)
+
+    assert report.per_class is True
+    assert report.directional is False
+    assert set(report.b_by_class) == {"home", "draw", "away"}
+    assert report.b_by_class["home"] > 0.0, "home wins a third of the time at 0.40"
+    assert report.platt_b == report.b == 0.0
+    assert report.calibrate(0.45, "home") > report.calibrate(0.45, "away")
+
+
+def test_devig_strips_the_hold_on_a_two_and_three_way_quote():
+    # Two-way: 1.91/1.91 sums to 104.7% implied, so each side is 50%.
+    assert devig_probability({"home": 1.91, "away": 1.91}, "home") == pytest.approx(0.5)
+    assert devig_probability({"home": 1.91, "away": 1.91}, "away") == pytest.approx(0.5)
+    # Three-way: the overround is removed multiplicatively across all sides.
+    prices = {"home": 2.40, "draw": 3.40, "away": 3.10}
+    total = sum(1.0 / price for price in prices.values())
+    assert devig_probability(prices, "draw") == pytest.approx((1 / 3.40) / total)
+    assert sum(devig_probability(prices, side) for side in prices) == pytest.approx(1.0)
+    # A missing side is missing evidence, not a 0% chance.
+    assert devig_probability({"home": 1.91}, "home") is None
+    assert devig_probability({"home": 0.0, "away": 1.91}, "away") is None
+
+
+def test_devig_never_normalises_across_a_stale_quote():
+    """The selected price wins: normalizing across a foreign snapshot is a lie."""
+    stale = {"home": 2.10, "away": 1.75}
+    # The record's price is 1.91, not this snapshot's 2.10 -> raw implied only.
+    assert devig_probability(stale, "home", selected_price=1.91) == pytest.approx(1 / 1.91)
+    # A matching price (within 1e-6) devigs normally.
+    assert devig_probability(stale, "home", selected_price=2.10) == pytest.approx(
+        (1 / 2.10) / ((1 / 2.10) + (1 / 1.75))
+    )
+    assert devig_probability(stale, "home", selected_price=1.0) is None
+
+
+def test_paired_book_brier_skips_rows_without_a_book_and_gates_at_thirty_games():
+    segment = ("nhl", "moneyline", "full_game", "nhl_poisson")
+    book = CalibrationBook()
+    for index in range(40):
+        winner = 1 if index % 2 == 0 else 0
+        # Model is right 60% of the time from a 0.70 claim; the book says 0.55.
+        book.add(
+            segment,
+            0.70,
+            winner,
+            "2026-11-01",
+            f"g{index}",
+            selection="home",
+            book_probability=0.55,
+        )
+        book.add(segment, 0.30, 1 - winner, "2026-11-01", f"g{index}", selection="away")
+
+    report = book.report(segment, "2026-11-02", min_book_brier_games=30)
+    assert report.n_games == 40
+    assert report.n_book_games == 40
+    assert report.book_brier == pytest.approx(0.2525, abs=1e-9)
+    assert report.paired_model_brier == pytest.approx(0.29, abs=1e-9)
+    assert report.brier_delta > 0
+    assert "worse_than_book" in report.reasons, "0.376 vs 0.2475 is worse, not better"
+    assert report.to_dict()["n_book_games"] == 40
+    assert report.to_dict()["brier_delta_vs_book"] > 0
+
+    # Below the fixture floor the comparison is noise, so it may not gate.
+    lenient = book.report(segment, "2026-11-02", min_book_brier_games=41)
+    assert "worse_than_book" not in lenient.reasons
+    assert set(report.reasons) - set(lenient.reasons) == {"worse_than_book"}, (
+        "the paired comparison is the only verdict the floor changes"
+    )
+    # And the gate can be switched off outright (0 = disabled).
+    disabled = book.report(segment, "2026-11-02", min_book_brier_games=0)
+    assert "worse_than_book" not in disabled.reasons
+
+
+def test_a_model_sharper_than_the_book_is_not_blocked():
+    segment = ("nhl", "total", "full_game", "nhl_poisson")
+    book = CalibrationBook()
+    for index in range(40):
+        over = 1 if index % 2 == 0 else 0
+        book.add(
+            segment,
+            0.62 if over else 0.38,
+            over,
+            "2026-11-01",
+            f"g{index}",
+            selection="over" if over else "under",
+            book_probability=0.55 if over else 0.45,
+        )
+    report = book.report(segment, "2026-11-02", min_book_brier_games=30)
+    assert report.n_book_games == 40
+    assert report.brier_delta < 0
+    assert "worse_than_book" not in report.reasons
+
+
 def test_calibration_fails_closed_when_a_sample_has_no_fixture_id():
     """P2-N4: rows without a fixture cannot be weighted, so they cannot count.
 
@@ -329,6 +486,73 @@ def test_calibration_weights_every_fixture_equally():
     assert report.brier == pytest.approx(0.5)
     assert report.n == 4
     assert report.n_games == 2
+
+
+def _home_advantage_history(*, neutral_half: bool, flags_honest: bool = True):
+    """A noiseless league with a true 1.15 home advantage.
+
+    Every fourth game is a neutral-site fixture when ``neutral_half`` is set:
+    a tournament or a neutral-venue showcase, priced with no home edge at all.
+    """
+    true_factor = 1.15
+    scale = math.sqrt(true_factor)
+    rows = []
+    for index in range(40):
+        home, away = f"t{index % 4}", f"t{(index + 1) % 4}"
+        neutral = neutral_half and index % 4 == 0
+        factor = 1.0 if neutral else scale
+        rows.append(
+            Result(
+                home_id=home,
+                away_id=away,
+                home_score=2.0 * factor,
+                away_score=2.0 / factor,
+                day=f"2026-10-{(index % 28) + 1:02d}",
+                neutral_site=neutral if flags_honest else False,
+            )
+        )
+    return rows
+
+
+def test_neutral_site_rows_do_not_drag_the_home_factor_toward_one():
+    """A 15% league stays at 1.15 even with a quarter of its games neutral.
+
+    A neutral fixture has no home edge. Counting it as a home game adds equal
+    home and away scoring to the home-factor ratio, which pulls the fitted
+    advantage toward 1.0 and inflates every residual sigma on the circuit.
+    """
+    honest = fit_ratings(
+        _home_advantage_history(neutral_half=True), reference_day="2026-12-01"
+    )
+    assert honest["home_factor"] == pytest.approx(1.15, abs=0.01)
+
+    # The same history with the neutral flags ignored is exactly the bug.
+    blinded = fit_ratings(
+        _home_advantage_history(neutral_half=True, flags_honest=False),
+        reference_day="2026-12-01",
+    )
+    assert blinded["home_factor"] < honest["home_factor"] - 0.005
+
+
+def test_history_without_neutral_rows_is_bit_for_bit_unchanged():
+    """The flag is additive: no neutral fixture means the old arithmetic."""
+    default = fit_ratings(_results("nhl"), reference_day="2026-12-01")
+    explicit = fit_ratings(
+        [
+            Result(
+                home_id=row.home_id,
+                away_id=row.away_id,
+                home_score=row.home_score,
+                away_score=row.away_score,
+                day=row.day,
+                neutral_site=False,
+            )
+            for row in _results("nhl")
+        ],
+        reference_day="2026-12-01",
+    )
+    assert default == explicit
+    assert default["home_factor"] == explicit["home_factor"]
 
 
 def test_nhl_overtime_always_adds_exactly_one_goal():

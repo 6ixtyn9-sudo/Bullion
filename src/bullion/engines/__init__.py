@@ -40,6 +40,11 @@ class Result:
     #: is residualised against ITS OWN market line, never today's.
     market_spread: Optional[float] = None
     market_total: Optional[float] = None
+    #: True for a neutral-venue fixture. Such a row carries no home edge, so it
+    #: must be priced at a factor of 1.0 and must not vote when the home factor
+    #: itself is identified — otherwise a neutral tournament drags the home
+    #: factor toward 1.0 and inflates every residual sigma on the circuit.
+    neutral_site: bool = False
 
     @property
     def total(self) -> float:
@@ -160,8 +165,12 @@ def fit_ratings(
         total_goals = 0.0
         total_expected = 0.0
         for weight, row in zip(weights, rows):
-            lam_home = league_rate * attack[row.home_id] * defence[row.away_id] * scale
-            lam_away = league_rate * attack[row.away_id] * defence[row.home_id] / scale
+            # A neutral venue has no home edge: price it at 1.0 and keep it out
+            # of the home-factor numerator/denominator below. With no neutral
+            # rows this is bit-for-bit the previous arithmetic.
+            row_scale = 1.0 if row.neutral_site else scale
+            lam_home = league_rate * attack[row.home_id] * defence[row.away_id] * row_scale
+            lam_away = league_rate * attack[row.away_id] * defence[row.home_id] / row_scale
             scored[row.home_id] += weight * row.home_score
             conceded[row.away_id] += weight * row.home_score
             scored[row.away_id] += weight * row.away_score
@@ -170,13 +179,15 @@ def fit_ratings(
             expected_scored[row.away_id] += weight * lam_away
             expected_conceded[row.away_id] += weight * lam_home
             expected_conceded[row.home_id] += weight * lam_away
-            home_goals += weight * row.home_score
-            away_goals += weight * row.away_score
             total_goals += weight * (row.home_score + row.away_score)
             total_expected += weight * (lam_home + lam_away)
-            # Factor-free expectations: divide each side's own scale out.
-            home_expected_base += weight * lam_home / scale
-            away_expected_base += weight * lam_away * scale
+            if not row.neutral_site:
+                # Home-factor identification reads non-neutral rows only.
+                home_goals += weight * row.home_score
+                away_goals += weight * row.away_score
+                # Factor-free expectations: divide each side's own scale out.
+                home_expected_base += weight * lam_home / scale
+                away_expected_base += weight * lam_away * scale
         for team in teams:
             # TRUE damped MAP with hard bounds: divide the team's own rating
             # out of the exposure first, so the damped step
@@ -327,7 +338,7 @@ def residual_sigmas(
     weights: List[float] = []
     for row in rows:
         home_rate, away_rate = rates_for(
-            ratings, row.home_id, row.away_id
+            ratings, row.home_id, row.away_id, neutral=row.neutral_site
         )
         weights.append(decay_weight(row.day, reference_day, half_life_days))
         margin_residuals.append(row.margin - (home_rate - away_rate))
@@ -379,7 +390,9 @@ def _anchored_margin_residuals(
 ) -> List[float]:
     out: List[float] = []
     for row in rows:
-        home_rate, away_rate = rates_for(ratings, row.home_id, row.away_id)
+        home_rate, away_rate = rates_for(
+            ratings, row.home_id, row.away_id, neutral=row.neutral_site
+        )
         model = home_rate - away_rate
         out.append(
             row.margin
@@ -393,7 +406,9 @@ def _anchored_total_residuals(
 ) -> List[float]:
     out: List[float] = []
     for row in rows:
-        home_rate, away_rate = rates_for(ratings, row.home_id, row.away_id)
+        home_rate, away_rate = rates_for(
+            ratings, row.home_id, row.away_id, neutral=row.neutral_site
+        )
         model = home_rate + away_rate
         out.append(
             row.total - (model_weight * model + (1.0 - model_weight) * float(row.market_total))

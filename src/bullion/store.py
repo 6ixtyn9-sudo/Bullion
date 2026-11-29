@@ -8,9 +8,10 @@ slate cannot duplicate a quote or rotate a stored price.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .models import (
     LEAGUES,
@@ -387,6 +388,58 @@ class Store:
             (game_id,),
         ).fetchall()
         return [_quote_from_row(row) for row in rows]
+
+    def pre_tip_side_prices(
+        self, league: str
+    ) -> Dict[Tuple[str, str, Optional[float]], Dict[str, float]]:
+        """``(game_id, market, line) -> side_prices`` from one pre-tip snapshot.
+
+        ONE bulk query per league: the calibration book walks every settled
+        forecast the league ever emitted, so a per-row quote lookup would be
+        thousands of round trips. The newest pre-tip snapshot per
+        ``(game, market, line)`` wins, ties resolving to the alphabetically
+        first book, because the devigged probability attached to a history row
+        has to be deterministic. Prices at or below 1.0 are dropped: a missing
+        side is missing evidence, not a 0% chance.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT bs.game_id AS game_id, bs.market AS market, bs.line AS line,
+                   bs.book AS book, bs.prices_json AS prices_json
+            FROM book_snapshots bs
+            JOIN (
+                SELECT game_id, market, line, MAX(observed_utc) AS observed_utc
+                FROM book_snapshots
+                WHERE league = ? AND pre_match = 1
+                GROUP BY game_id, market, line
+            ) latest
+              ON latest.game_id = bs.game_id AND latest.market = bs.market
+             AND latest.line IS bs.line AND latest.observed_utc = bs.observed_utc
+            WHERE bs.league = ? AND bs.pre_match = 1
+            ORDER BY bs.game_id, bs.market, bs.line, bs.book
+            """,
+            (league, league),
+        ).fetchall()
+        out: Dict[Tuple[str, str, Optional[float]], Dict[str, float]] = {}
+        for row in rows:
+            key = (row["game_id"], row["market"], row["line"])
+            if key in out:
+                continue  # first book wins
+            prices: Dict[str, float] = {}
+            try:
+                payload = json.loads(row["prices_json"] or "{}")
+            except (TypeError, ValueError):  # pragma: no cover - defensive
+                continue
+            for side, raw in payload.items():
+                try:
+                    value = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(value) and value > 1.0:
+                    prices[str(side)] = value
+            if len(prices) >= 2:
+                out[key] = prices
+        return out
 
     def latest_pre_tip_main_lines(self, league: str) -> Dict[str, Dict[str, float]]:
         """``game_id -> {"spread": line, "total": line}`` from the newest pre-tip

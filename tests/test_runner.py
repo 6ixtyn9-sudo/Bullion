@@ -243,13 +243,16 @@ def test_default_selection_policy_is_option_1(tmp_path):
     assert policy["min_legs"] == 2 and policy["max_legs"] == 3
     assert policy["requested_legs"] == 3
     assert policy["limit"] == 3
-    assert policy["min_combined_odds"] == 3.30 and policy["max_combined_odds"] == 5.00
+    # No floor on the combined price: the hand-fit 3.30 band suppressed the
+    # short-priced pairs that actually won. The cap stays.
+    assert policy["min_combined_odds"] is None and policy["max_combined_odds"] == 5.00
     assert policy["min_leg_odds"] == 1.20 and policy["max_leg_odds"] == 3.00
-    assert policy["max_claimed_edge"] == 0.40
-    assert policy["edge_flag_threshold"] == 0.15
+    assert policy["max_claimed_edge"] == 0.15
+    assert policy["edge_flag_threshold"] == 0.10
     assert policy["prior_roi_scope"] == "per_market"
     assert policy["forbid_alt_line_reuse"] is True
     assert policy["forbid_conflicting_game_sides"] is True
+    assert policy["require_disjoint_games"] is True
     assert policy["stake_units_per_acca"] == 1.0
 
 

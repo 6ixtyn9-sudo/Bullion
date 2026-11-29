@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import engines
-from .calibration import CalibrationBook
+from .calibration import CalibrationBook, devig_probability
 from .engines import basketball as basketball_engine
 from .engines import football as football_engine
 from .engines import nhl as nhl_engine
@@ -154,6 +154,7 @@ def _results(store: Store, league: League, as_of_utc: str) -> List[engines.Resul
                 scheduled_utc=to_utc_z(game.scheduled_utc),
                 market_spread=lines.get("spread"),
                 market_total=lines.get("total"),
+                neutral_site=bool(game.neutral_site),
             )
         )
     return results
@@ -161,6 +162,11 @@ def _results(store: Store, league: League, as_of_utc: str) -> List[engines.Resul
 
 def _calibration_book(store: Store, league: League, as_of_utc: str) -> CalibrationBook:
     book = CalibrationBook()
+    # One bulk read of the pre-tip quotes, keyed by the SAME identity the
+    # forecast row carries. A row with no usable two-sided quote simply has no
+    # book probability: the paired comparison skips it rather than scoring the
+    # model against nothing.
+    side_prices = store.pre_tip_side_prices(league.key)
     for row in store.calibration_observations(league.key, as_of_utc):
         home_score = float(row["home_score"])
         away_score = float(row["away_score"])
@@ -191,6 +197,14 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
         if outcome is None:
             continue
         result_day = league.schedule_day(row["scheduled_utc"])
+        # A book snapshot carries no period, so only a full-game row can be
+        # paired with one. Anything narrower has no quote to devig and is left
+        # without a book probability instead of borrowing the full-game price.
+        prices = (
+            side_prices.get((str(row["game_id"]), str(row["market"]), row["line"]))
+            if str(row["period"]) == "full_game"
+            else None
+        )
         book.add(
             (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"])),
             float(row["raw_probability"]),
@@ -198,6 +212,11 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             result_day,
             str(row["game_id"]),
             selection=str(row["selection"]),
+            book_probability=(
+                None
+                if prices is None
+                else devig_probability(prices, str(row["selection"]))
+            ),
         )
     return book
 
@@ -228,6 +247,11 @@ def _reports(
             day,
             brier_cap=policy.brier_cap(league, segment[1]),
             cap_vs_base_rate=True,
+            # The paired book comparison only gates once it has enough fixtures
+            # priced by BOTH sides; the policy switch disables it outright.
+            min_book_brier_games=(
+                policy.min_book_brier_games if policy.require_model_beats_book_brier else 0
+            ),
         )
     return reports
 
@@ -719,6 +743,7 @@ def run_lane(
         forbid_alt_line_reuse=forbid_alt_line_reuse,
         max_claimed_edge=policy.max_claimed_edge,
         edge_flag_threshold=policy.edge_flag_threshold,
+        require_disjoint_games=policy.require_disjoint_games,
     )
     run.tickets = len(tickets)
 
@@ -804,6 +829,9 @@ def run_lane(
         "allow_provisional": False,
         "require_disjoint_legs": True,
         "forbid_conflicting_game_sides": True,
+        "require_disjoint_games": policy.require_disjoint_games,
+        "require_model_beats_book_brier": policy.require_model_beats_book_brier,
+        "min_book_brier_games": policy.min_book_brier_games,
         "min_leg_odds": policy.min_leg_odds,
         "max_leg_odds": policy.max_leg_odds,
         "min_combined_odds": min_combined_odds,
