@@ -75,7 +75,7 @@ from .tickets import (
     roi_band,
     score_forecasts,
     settle_lane,
-    settled_pick_history,
+    settled_pick_history_by_market,
 )
 
 
@@ -679,13 +679,26 @@ def run_lane(
                     winner = alt
                     surface_resolution = f"coverage_demoted_{alt}"
             ticket_forecasts = [f for f in ticket_forecasts if f.source == winner]
-    prior_roi = roi_band(settled_pick_history(localdata, league), as_of_day=day)
+    # Prior ROI is scoped per market: a lane's markets do not share an edge, and
+    # pooling them let a bleeding uncalibrated ``total`` book veto a profitable
+    # calibrated ``moneyline`` one. The lane-wide band stays for reporting.
+    history_by_market = settled_pick_history_by_market(
+        localdata, league, max_claimed_edge=policy.max_claimed_edge
+    )
+    prior_roi = roi_band(
+        [row for rows in history_by_market.values() for row in rows], as_of_day=day
+    )
+    prior_roi_by_market = {
+        market: roi_band(history_by_market.get(market, []), as_of_day=day)
+        for market in {str(forecast.market) for forecast in ticket_forecasts}
+    }
     scored = score_forecasts(
         ticket_forecasts,
         _scoring_quotes(store, league, scoreboard.quotes, scheduled, gaps),
         league=league,
         reports=reports,
         prior_roi=prior_roi,
+        prior_roi_by_market=prior_roi_by_market,
         policy=policy,
     )
     pool_rows = [pick_row(forecast, day) for forecast in scored]
@@ -776,6 +789,7 @@ def run_lane(
         "forbid_alt_line_reuse": forbid_alt_line_reuse,
         "max_claimed_edge": policy.max_claimed_edge,
         "edge_flag_threshold": policy.edge_flag_threshold,
+        "prior_roi_scope": "per_market",
         "limit": limit,
         "allow_provisional": False,
         "require_disjoint_legs": True,

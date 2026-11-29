@@ -2125,3 +2125,235 @@ def test_settle_lane_voids_a_canceled_leg_inside_a_multileg_ticket(tmp_path):
     # The voided leg contributes 1.0 to the product; the others still pay 1.95.
     assert position["effective_decimal_odds"] == pytest.approx(1.95 ** (legs - 1))
     assert position["profit_units"] == pytest.approx(1.95 ** (legs - 1) - 1)
+
+
+# ---------------------------------------------------------------------------
+# P0: cross-market prior_roi pollution (2026-11-29)
+#
+# A lane's markets do not share an edge. Pooling them into one ROI band let an
+# uncalibrated, losing ``total`` book veto a profitable calibrated
+# ``moneyline`` book on the same lane — and let a sanity-capped (broken) row
+# win the best-side slot outright.
+# ---------------------------------------------------------------------------
+
+ROI_DAY = "2026-11-27"
+ROI_AS_OF = "2026-11-28"
+
+
+def _roi_row(
+    forecast_id: str,
+    *,
+    market: str,
+    price: float,
+    probability: float,
+    game_id: str,
+    selection: str = "home",
+    line=None,
+) -> dict:
+    return {
+        "forecast_id": forecast_id,
+        "pick_id": forecast_id,
+        "game_id": game_id,
+        "market": market,
+        "period": "full_game",
+        "selection": selection,
+        "line": line,
+        "calibrated_probability": probability,
+        "raw_probability": probability,
+        "push_probability": 0.0,
+        "book": {
+            "book": "DraftKings",
+            "selected_decimal_price": price,
+            "provenance": "named_book",
+        },
+    }
+
+
+def _write_graded_pool(tmp_path, graded, *, lane: str = "ncaa_m", edge_cap=0.40):
+    """One frozen pool plus the performance ledger that grades it."""
+    lane_dir = tmp_path / LEAGUES[lane].lane
+    lane_dir.mkdir(parents=True, exist_ok=True)
+    pool = [row for row, _outcome in graded]
+    outcomes = {row["forecast_id"]: outcome for row, outcome in graded}
+    policy = {"min_leg_odds": 1.20, "max_leg_odds": 3.00, "max_claimed_edge": edge_cap}
+    (lane_dir / f"auto_tickets_{ROI_DAY}_no_bet.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "magolide.no_bet_decision",
+                "status": "frozen_no_bet",
+                "league": "NCAA_M",
+                "date": ROI_DAY,
+                "target_date": ROI_DAY,
+                "captured_at": f"{ROI_DAY}T12:00:00Z",
+                "frozen_at": f"{ROI_DAY}T12:00:00Z",
+                "decision_id": "p0-prior-roi",
+                "paper_only": True,
+                "candidate_pool": pool,
+                "selection_policy": policy,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (lane_dir / "auto_tickets_performance.json").write_text(
+        json.dumps(
+            {
+                "history": [
+                    {
+                        "date": ROI_DAY,
+                        "status": "frozen_no_bet",
+                        "positions": [],
+                        "candidate_pool_outcomes": outcomes,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _scored_eligibility(
+    *,
+    market: str = "moneyline",
+    selection: str = "home",
+    price: float = 1.95,
+    probability: float = 0.62,
+    prior_roi=None,
+    prior_roi_by_market=None,
+):
+    """Gate one forecast and return its stamped eligibility block."""
+    from bullion.tickets import pick_row
+
+    source = "empirical_score"
+    segment = ("ncaa_m", market, "full_game", source)
+    book = CalibrationBook()
+    for index in range(40):
+        book.add(segment, probability, 1 if index < 25 else 0, "2026-11-01", f"h{index}")
+    report = book.report(segment, DAY)
+    game = _game(0, league="ncaa_m")
+    forecast = Forecast(
+        game_id=game.game_id,
+        league="ncaa_m",
+        scheduled_utc=game.scheduled_utc,
+        home_name=game.home_name,
+        away_name=game.away_name,
+        market=market,
+        selection=selection,
+        raw_probability=probability,
+        source=source,
+        line=5.5 if market == "total" else None,
+    )
+    quote = BookQuote(
+        game_id=game.game_id,
+        book="DraftKings",
+        market=market,
+        observed_utc="2026-11-28T12:00:00Z",
+        side_prices={selection: price, "other": 1.9},
+        line=5.5 if market == "total" else None,
+        pre_match=True,
+    )
+    scored = score_forecasts(
+        [forecast],
+        [quote],
+        league=LEAGUES["ncaa_m"],
+        reports={segment: report},
+        prior_roi=prior_roi,
+        prior_roi_by_market=prior_roi_by_market,
+    )
+    assert len(scored) == 1
+    return pick_row(scored[0], DAY)["eligibility"]
+
+
+def test_a_losing_uncalibrated_market_cannot_veto_a_profitable_one(tmp_path):
+    """The 2026-11-28 live shape: moneyline +12.8%, total -44.3%."""
+    from bullion.tickets import settled_pick_history, settled_pick_history_by_market
+
+    league = LEAGUES["ncaa_m"]
+    graded = []
+    for index in range(8):
+        graded.append(
+            (
+                _roi_row(f"ml{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"g{index}"),
+                "win",
+            )
+        )
+        graded.append(
+            (
+                _roi_row(
+                    f"tot{index}",
+                    market="total",
+                    price=1.95,
+                    probability=0.62,
+                    game_id=f"g{index}",
+                    selection="over",
+                    line=5.5,
+                ),
+                "loss",
+            )
+        )
+    _write_graded_pool(tmp_path, graded)
+
+    by_market = settled_pick_history_by_market(tmp_path, league)
+    assert set(by_market) == {"moneyline", "total"}
+    assert roi_band(by_market["moneyline"], as_of_day=ROI_AS_OF)["status"] == "positive"
+    assert roi_band(by_market["total"], as_of_day=ROI_AS_OF)["status"] == "non_positive"
+    # The old lane-wide band is exactly the bug: the losing market drags it under.
+    pooled = roi_band(settled_pick_history(tmp_path, league), as_of_day=ROI_AS_OF)
+    assert pooled["status"] == "non_positive"
+    assert pooled["n"] == 16
+    assert settled_pick_history(tmp_path, league, market="total") == [
+        (ROI_DAY, pytest.approx(1.95), "loss")
+    ] * 8
+
+
+def test_a_profitable_market_is_admitted_while_the_lane_band_is_negative():
+    lane_band = {"status": "non_positive", "n": 30, "roi": -0.096}
+    scoped = _scored_eligibility(
+        prior_roi=lane_band,
+        prior_roi_by_market={"moneyline": {"status": "positive", "n": 22, "roi": 0.128}},
+    )
+    assert scoped["acca_eligible"] is True, scoped["reasons"]
+
+    unbeaten = _scored_eligibility(prior_roi=lane_band)
+    assert "prior_roi_not_positive" in unbeaten["reasons"]
+
+
+def test_a_total_market_is_judged_by_its_own_losses(tmp_path):
+    bands = {
+        "moneyline": {"status": "positive", "n": 22, "roi": 0.128},
+        "total": {"status": "non_positive", "n": 24, "roi": -0.443},
+    }
+    total = _scored_eligibility(
+        market="total", selection="over", prior_roi=bands["moneyline"], prior_roi_by_market=bands
+    )
+    assert "prior_roi_not_positive" in total["reasons"]
+    moneyline = _scored_eligibility(prior_roi=bands["moneyline"], prior_roi_by_market=bands)
+    assert moneyline["acca_eligible"] is True
+
+
+def test_a_market_missing_from_the_map_reads_cold_start_not_a_neighbours_losses():
+    bands = {"moneyline": {"status": "non_positive", "n": 30, "roi": -0.5}}
+    cold = _scored_eligibility(
+        market="total", selection="over", prior_roi=bands["moneyline"], prior_roi_by_market=bands
+    )
+    assert "prior_roi_not_positive" not in cold["reasons"]
+    assert cold["cold_start_admitted"] is True
+
+
+def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
+    """A +192% 'edge' is a broken input, not the lane's best pick."""
+    from bullion.tickets import settled_pick_history, settled_pick_history_by_market
+
+    league = LEAGUES["ncaa_m"]
+    clean = _roi_row("clean", market="moneyline", price=1.95, probability=0.62, game_id="g1")
+    broken = _roi_row("broken", market="moneyline", price=2.95, probability=0.99, game_id="g1")
+    _write_graded_pool(tmp_path, [(clean, "win"), (broken, "loss")])
+
+    picks = settled_pick_history(tmp_path, league)
+    assert picks == [(ROI_DAY, pytest.approx(1.95), "win")], (
+        "the capped row must be dropped before the best-side choice"
+    )
+    assert settled_pick_history_by_market(tmp_path, league)["moneyline"] == picks
+    # Opting the cap out proves the filter — not row order — is what removed it.
+    assert settled_pick_history(tmp_path, league, max_claimed_edge=None) == [
+        (ROI_DAY, pytest.approx(2.95), "loss")
+    ]

@@ -444,13 +444,20 @@ def score_forecasts(
     *,
     league: League,
     reports: Dict[Tuple[str, str, str, str], CalibrationReport],
-    prior_roi: Optional[Dict[str, Any]],
+    prior_roi: Optional[Dict[str, Any]] = None,
+    prior_roi_by_market: Optional[Dict[str, Dict[str, Any]]] = None,
     policy: GatePolicy = GatePolicy(),
 ) -> List[Forecast]:
     """Attach quotes, then stamp calibration + eligibility on every forecast.
 
     Only rows whose segment has a walk-forward report are returned; an
     uncalibrated segment is a coverage gap, not a reason to guess.
+
+    ``prior_roi_by_market`` scopes the ROI gate to the market being priced. A
+    market with no settled picks of its own is ``cold_start`` — it never
+    inherits another market's losses, which is what let a bleeding uncalibrated
+    ``total`` book veto a profitable ``moneyline`` one. When the mapping is
+    omitted the lane-wide ``prior_roi`` band applies, unchanged.
     """
     scored: List[Forecast] = []
     for forecast in attach_quotes(forecasts, quotes):
@@ -462,11 +469,29 @@ def score_forecasts(
             forecast,
             report=report,
             league=league,
-            prior_roi=prior_roi,
+            prior_roi=_market_prior_roi(forecast, prior_roi, prior_roi_by_market),
             policy=policy,
         )
         scored.append(forecast)
     return scored
+
+
+def _market_prior_roi(
+    forecast: Forecast,
+    prior_roi: Optional[Dict[str, Any]],
+    prior_roi_by_market: Optional[Dict[str, Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """The ROI band that applies to one forecast's market.
+
+    Missing markets are an explicit ``cold_start``: a market with no graded
+    picks of its own must not be judged by its neighbours' results.
+    """
+    if prior_roi_by_market is None:
+        return prior_roi
+    scoped = prior_roi_by_market.get(str(forecast.market))
+    if scoped is not None:
+        return scoped
+    return {"status": "cold_start", "n": 0, "roi": None, "weight": 0.0}
 
 
 # ---------------------------------------------------------------------------
@@ -1488,8 +1513,35 @@ def _pool_band(policy: Dict[str, Any]) -> Tuple[float, float]:
     return _price("min_leg_odds", MIN_LEG_ODDS), _price("max_leg_odds", MAX_LEG_ODDS)
 
 
-def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, float, str]]:
-    """(result_day, price, outcome) for settled *model-favoured* pool picks.
+def _receipt_edge_cap(
+    receipt_policy: Dict[str, Any], max_claimed_edge: Optional[float]
+) -> Optional[float]:
+    """The claimed-edge sanity cap that applies to one receipt's pool.
+
+    ``max_claimed_edge=None`` from the caller is an explicit opt-out (legacy
+    replay of a pool frozen before the cap existed). Otherwise the cap the pool
+    was *frozen under* wins, so a later change to the constant can never
+    retro-filter evidence that was already graded.
+    """
+    if max_claimed_edge is None:
+        return None
+    frozen = receipt_policy.get("max_claimed_edge", max_claimed_edge)
+    if frozen is None:
+        return None
+    try:
+        return float(frozen)
+    except (TypeError, ValueError):  # pragma: no cover - defensive
+        return float(max_claimed_edge)
+
+
+def _settled_pick_rows(
+    localdata: Path,
+    league: League,
+    *,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+    market: Optional[str] = None,
+) -> List[Tuple[str, str, float, str]]:
+    """``(result_day, market, price, outcome)`` for settled *model-favoured* picks.
 
     ``candidate_pool`` deliberately contains both sides of every market, so
     feeding the whole pool to :func:`roi_band` measures the bookmaker's vig
@@ -1497,9 +1549,16 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
     side the model made +EV, priced inside the frozen ticket band, counts — and
     at most one row per ``(game, market)`` so opposing sides cannot cancel out.
 
+    Rows whose claimed edge is above the sanity cap are dropped *before* the
+    best-side choice: a +40%-edge row is a broken probability/price pair, and
+    letting one win its ``(game, market)`` slot would launder that error
+    straight into the ROI band.
+
     No-bet locks contribute their graded pool too: otherwise a small slate that
     settles fewer than ``MIN_ROI_SAMPLES`` picks blocks the next day, which
     freezes another no-bet, which settles nothing, forever.
+
+    ``market`` restricts the scan to one market; ``None`` spans the lane.
     """
     lane_dir = localdata / league.lane
     perf_path = lane_dir / "auto_tickets_performance.json"
@@ -1515,7 +1574,7 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
             payload = json.loads(path.read_text(encoding="utf-8"))
             if payload.get("schema_version") in {TICKET_SCHEMA, NO_BET_SCHEMA}:
                 receipts[match.group(1)] = payload
-    rows: List[Tuple[str, float, str]] = []
+    rows: List[Tuple[str, str, float, str]] = []
     # A postponed fixture can be frozen into two consecutive pools and settle
     # against the same final; counting both would weight one intended bet twice.
     seen: set[Tuple[Any, ...]] = set()
@@ -1528,7 +1587,9 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
         receipt = receipts.get(date)
         if receipt is None:
             continue
-        low, high = _pool_band(dict(receipt.get("selection_policy") or {}))
+        receipt_policy = dict(receipt.get("selection_policy") or {})
+        low, high = _pool_band(receipt_policy)
+        edge_cap = _receipt_edge_cap(receipt_policy, max_claimed_edge)
         outcomes = {
             str(key): str(value)
             for key, value in (day.get("candidate_pool_outcomes") or {}).items()
@@ -1536,6 +1597,9 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
         favoured: Dict[Tuple[Any, ...], Tuple[float, float, str, Tuple[Any, ...]]] = {}
         for row in receipt.get("candidate_pool") or []:
             if not isinstance(row, dict):
+                continue
+            row_market = str(row.get("market"))
+            if market is not None and row_market != market:
                 continue
             forecast_id = str(row.get("forecast_id"))
             outcome = outcomes.get(forecast_id)
@@ -1549,6 +1613,10 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
                 probability = row.get("raw_probability")
             if not isinstance(probability, (int, float)) or isinstance(probability, bool):
                 continue
+            if edge_cap is not None:
+                edge = claimed_edge(float(probability), price)
+                if edge is not None and edge > edge_cap:
+                    continue
             push = row.get("push_probability")
             push_probability = float(push) if isinstance(push, (int, float)) else 0.0
             value = expected_value(float(probability), push_probability, price)
@@ -1556,24 +1624,63 @@ def settled_pick_history(localdata: Path, league: League) -> List[Tuple[str, flo
                 continue
             marker = (
                 str(row.get("game_id")),
-                str(row.get("market")),
+                row_market,
                 str(row.get("period")),
                 str(row.get("selection")),
                 _line_marker(row.get("line")),
             )
-            key = (str(row.get("game_id")), str(row.get("market")))
+            key = (str(row.get("game_id")), row_market)
             best = favoured.get(key)
             if best is None or value > best[0]:
                 favoured[key] = (value, price, outcome, marker)
-        for value, price, outcome, marker in favoured.values():
+        for key, (value, price, outcome, marker) in favoured.items():
             # Postponed fixtures get forecast and frozen again the next day and
             # settle against the same final. Keep the earliest receipt only, so
             # one intended bet cannot weight the ROI band twice.
             if marker in seen:
                 continue
             seen.add(marker)
-            rows.append((date, price, outcome))
+            rows.append((date, str(key[1]), price, outcome))
     return rows
+
+
+def settled_pick_history(
+    localdata: Path,
+    league: League,
+    *,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+    market: Optional[str] = None,
+) -> List[Tuple[str, float, str]]:
+    """``(result_day, price, outcome)`` for every settled model-favoured pick.
+
+    Lane-wide by default; pass ``market`` to restrict the band to one market.
+    """
+    return [
+        (date, price, outcome)
+        for date, _market, price, outcome in _settled_pick_rows(
+            localdata, league, max_claimed_edge=max_claimed_edge, market=market
+        )
+    ]
+
+
+def settled_pick_history_by_market(
+    localdata: Path,
+    league: League,
+    *,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+) -> Dict[str, List[Tuple[str, float, str]]]:
+    """Per-market ``(result_day, price, outcome)`` bands for one lane.
+
+    A lane's markets do not share an edge: an uncalibrated ``total`` book can
+    bleed while the calibrated ``moneyline`` market makes money, and pooling
+    them into one ROI band lets the losing market veto the profitable one.
+    """
+    grouped: Dict[str, List[Tuple[str, float, str]]] = {}
+    for date, market, price, outcome in _settled_pick_rows(
+        localdata, league, max_claimed_edge=max_claimed_edge
+    ):
+        grouped.setdefault(market, []).append((date, price, outcome))
+    return grouped
 
 
 # ---------------------------------------------------------------------------

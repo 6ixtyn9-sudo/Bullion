@@ -247,6 +247,7 @@ def test_default_selection_policy_is_option_1(tmp_path):
     assert policy["min_leg_odds"] == 1.20 and policy["max_leg_odds"] == 3.00
     assert policy["max_claimed_edge"] == 0.40
     assert policy["edge_flag_threshold"] == 0.15
+    assert policy["prior_roi_scope"] == "per_market"
     assert policy["forbid_alt_line_reuse"] is True
     assert policy["forbid_conflicting_game_sides"] is True
     assert policy["stake_units_per_acca"] == 1.0
