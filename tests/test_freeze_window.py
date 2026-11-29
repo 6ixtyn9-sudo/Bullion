@@ -90,7 +90,7 @@ def test_a_missed_window_never_overwrites_an_existing_receipt(tmp_path):
 
     board = Board([_event("e0", "2026-11-28T09:00:00Z")])
     run = _run(tmp_path, board, as_of="2026-11-28T11:00:00Z")
-    assert run.status == "no_slate", "a frozen day is not a missed one"
+    assert run.status == "already_frozen", "a frozen day is not a missed one"
     assert json.loads(decision.read_text())["schema_version"] == (
         "magolide.paper_ticket_receipt"
     )

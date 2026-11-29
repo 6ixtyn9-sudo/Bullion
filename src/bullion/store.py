@@ -318,16 +318,25 @@ class Store:
         return _game_from_row(row) if row else None
 
     def games_for_league(self, league: str, day: Optional[str] = None) -> List[Game]:
-        """Games whose SAST day matches ``day`` (or all games for the league)."""
+        """Games whose SLATE day matches ``day`` (or all games for the league).
+
+        The slate day is :meth:`League.schedule_day` — ET game day for the US
+        sports, SAST for soccer. A 02:00 SAST tip is the *previous* ET evening,
+        so it belongs to the ET day its card was frozen on, not to the SAST
+        date it happens to fall on. An unknown league keeps the SAST calendar so
+        a new lane never silently loses every fixture.
+        """
         rows = self.conn.execute(
             "SELECT * FROM games WHERE league=? ORDER BY scheduled_utc", (league,)
         ).fetchall()
         games = [_game_from_row(row) for row in rows]
         if day is None:
             return games
-        from .models import sast_day
+        from .models import LEAGUES, sast_day
 
-        return [game for game in games if sast_day(game.scheduled_utc) == day]
+        known = LEAGUES.get(league)
+        schedule_day = known.schedule_day if known is not None else sast_day
+        return [game for game in games if schedule_day(game.scheduled_utc) == day]
 
     def settled_results(self, league: str, as_of_utc: str) -> List[Game]:
         """Finals visible at ``as_of`` under the result-availability delay."""
