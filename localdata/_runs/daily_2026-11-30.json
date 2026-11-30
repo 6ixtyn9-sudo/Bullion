@@ -1,11 +1,11 @@
 {
-  "generated_utc": "2026-11-30T19:16:06Z",
+  "generated_utc": "2026-11-30T21:16:04Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
-    "files": 14,
+    "files": 17,
     "restored": 0,
-    "rows": 169,
+    "rows": 271,
     "skipped": 0
   },
   "runs": [
@@ -199,11 +199,11 @@
       "tickets": 0
     },
     {
-      "candidate_pool": 7,
+      "candidate_pool": 0,
       "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
-      "forecasts": 7,
+      "forecasts": 0,
       "games": 5,
       "gaps": [
         {
@@ -283,7 +283,7 @@
       "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
-      "forecasts": 7,
+      "forecasts": 0,
       "games": 6,
       "gaps": [
         {
@@ -307,6 +307,12 @@
         {
           "field": "pickcenter",
           "game_id": "401874994",
+          "league": "ita.1",
+          "reason": "no odds offers on event"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401875095",
           "league": "ita.1",
           "reason": "no odds offers on event"
         }
@@ -372,7 +378,7 @@
     },
     {
       "candidate_pool": 42,
-      "cutoff_utc": "2026-11-30T18:00:00Z",
+      "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
       "forecasts": 84,
@@ -440,10 +446,10 @@
         }
       ],
       "lane": "nba",
-      "reason": "no qualifying pre-tip ticket at cutoff",
+      "reason": "2026-11-30 already frozen under a write-once receipt",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "frozen_no_bet",
+      "status": "already_frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -453,7 +459,7 @@
     },
     {
       "candidate_pool": 60,
-      "cutoff_utc": "2026-11-30T18:00:00Z",
+      "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
       "forecasts": 100,
@@ -836,19 +842,13 @@
           "game_id": "401921010",
           "league": "ncaa_m",
           "reason": "no pre-tip quote for forecast"
-        },
-        {
-          "field": "slate.tipped_before_freeze",
-          "game_id": "",
-          "league": "ncaa_m",
-          "reason": "1 of 15 day games tipped before freeze"
         }
       ],
       "lane": "ncaa_m",
-      "reason": "no qualifying pre-tip ticket at cutoff",
+      "reason": "2026-11-30 already frozen under a write-once receipt",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "frozen_no_bet",
+      "status": "already_frozen_no_bet",
       "ticket_markets": [
         "spread",
         "total"
@@ -857,7 +857,7 @@
     },
     {
       "candidate_pool": 0,
-      "cutoff_utc": "2026-11-30T18:00:00Z",
+      "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
       "forecasts": 20,
@@ -1699,10 +1699,10 @@
         }
       ],
       "lane": "ncaa_w",
-      "reason": "research_only: named_book_coverage_below_50pct",
+      "reason": "2026-11-30 already frozen under a write-once receipt",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "frozen_no_bet",
+      "status": "already_frozen_no_bet",
       "ticket_markets": [],
       "tickets": 0
     },
@@ -1726,7 +1726,7 @@
   "sast_day": "2026-11-30",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 0.0,
+    "fit_seconds": 0.29,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -1792,13 +1792,15 @@
         "rows": 0
       },
       "ncaa_m": {
-        "inserted": 0,
+        "inserted": 2,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 0,
+        "matchdays_scored": 1,
         "refit_cadence_days": 7,
-        "refit_days_sample": [],
-        "refits": 0,
-        "rows": 0
+        "refit_days_sample": [
+          "2026-11-29"
+        ],
+        "refits": 1,
+        "rows": 2
       },
       "ncaa_w": {
         "inserted": 0,
@@ -1837,6 +1839,6 @@
         "rows": 0
       }
     },
-    "seconds": 0.25
+    "seconds": 0.76
   }
 }
