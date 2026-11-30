@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-11-30T17:15:51Z",
+  "generated_utc": "2026-11-30T19:16:06Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
@@ -10,11 +10,11 @@
   },
   "runs": [
     {
-      "candidate_pool": 36,
+      "candidate_pool": 30,
       "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
-      "forecasts": 36,
+      "forecasts": 30,
       "games": 8,
       "gaps": [
         {
@@ -26,6 +26,12 @@
         {
           "field": "pickcenter",
           "game_id": "401892824",
+          "league": "nhl",
+          "reason": "no odds offers on event"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401892825",
           "league": "nhl",
           "reason": "no odds offers on event"
         }
@@ -277,7 +283,7 @@
       "cutoff_utc": null,
       "day": "2026-11-30",
       "eligible_legs": 0,
-      "forecasts": 14,
+      "forecasts": 7,
       "games": 6,
       "gaps": [
         {
@@ -434,10 +440,10 @@
         }
       ],
       "lane": "nba",
-      "reason": "decision cutoff 2026-11-30T18:00:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -830,13 +836,19 @@
           "game_id": "401921010",
           "league": "ncaa_m",
           "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "slate.tipped_before_freeze",
+          "game_id": "",
+          "league": "ncaa_m",
+          "reason": "1 of 15 day games tipped before freeze"
         }
       ],
       "lane": "ncaa_m",
-      "reason": "decision cutoff 2026-11-30T18:00:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "spread",
         "total"
@@ -1687,10 +1699,10 @@
         }
       ],
       "lane": "ncaa_w",
-      "reason": "decision cutoff 2026-11-30T18:00:00Z not reached; scan only",
+      "reason": "research_only: named_book_coverage_below_50pct",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [],
       "tickets": 0
     },
@@ -1825,6 +1837,6 @@
         "rows": 0
       }
     },
-    "seconds": 0.29
+    "seconds": 0.25
   }
 }
