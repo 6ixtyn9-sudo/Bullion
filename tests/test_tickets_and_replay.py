@@ -28,6 +28,7 @@ from bullion.replay import (
 from bullion.tickets import (
     EDGE_FLAG_THRESHOLD,
     MAX_CLAIMED_EDGE,
+    MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
     RANKING_METRIC_BLEND,
     RANKING_METRIC_KELLY,
@@ -2929,3 +2930,20 @@ def test_settle_lane_writes_a_card_for_a_frozen_no_bet_day(tmp_path):
     # The receipt itself is evidence and must not be rewritten by the render.
     frozen = json.loads((lane / "auto_tickets_2026-12-01_no_bet.json").read_text())
     assert frozen["decision_id"] == receipt["decision_id"]
+
+
+def test_a_cold_start_band_reports_the_floor_it_admits_under():
+    """``{"n": 0}`` with no floor is a count with no standard.
+
+    The coverage dump copies ``minimum_samples`` beside every band's ``n``. A
+    cold start returned no such key, so the 2026-12-01 eng.1 dump read
+    ``{"n": 0, "status": "cold_start", "minimum_samples": null}`` — the one
+    lane an audit most needs to read as "0 of 20" showed nothing.
+    """
+    band = roi_band([], as_of_day=DAY)
+    assert band["status"] == "cold_start"
+    assert band["n"] == 0
+    assert band["minimum_samples"] == MIN_ROI_SAMPLES
+    # Every other status already carried it; the floors must agree.
+    few = roi_band([("2026-11-01", 1.9, "win")] * 3, as_of_day=DAY)
+    assert few["minimum_samples"] == band["minimum_samples"]
