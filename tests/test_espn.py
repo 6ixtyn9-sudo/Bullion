@@ -592,3 +592,44 @@ def test_summary_status_and_scheduled_utc_fail_closed_on_empty_payloads():
     payload = summary(state="pre", date="2026-12-05T02:00:00+00:00")
     assert summary_status(payload) is Status.SCHEDULED
     assert summary_scheduled_utc(payload) == "2026-12-05T02:00:00Z"
+
+
+def test_scoreboard_quotes_are_post_tip_when_the_clock_passed_the_tip():
+    """SYNTHETIC_FIXTURE — the write-time clock bound, not just the status.
+
+    The payload still declares the fixture SCHEDULED because a provider's state
+    can lag its own start time. That is precisely the case the old ``store``
+    docstring claimed could produce ``pre_match = 1``; it cannot, because the
+    writer compares the observation against the tip before setting the flag.
+    Nothing downstream needs to re-derive this, and ``post_tip`` in the census
+    can only go non-zero if a fixture's scheduled time later moves earlier.
+    """
+    payload = _scoreboard_payload()
+    parsed = parse_scoreboard(payload, NHL, "2026-11-28T23:30:00Z")
+    assert parsed.games and parsed.games[0].status is Status.SCHEDULED
+    assert parsed.games[0].scheduled_utc == "2026-11-28T23:00:00Z"
+    assert parsed.quotes, "the odds are still parsed, they are just not pre-tip"
+    assert not any(quote.pre_match for quote in parsed.quotes)
+
+
+def test_pickcenter_quotes_stay_post_tip_when_the_payload_state_lags_the_clock():
+    """SYNTHETIC_FIXTURE — ``state == 'pre'`` is not sufficient for pre_match.
+
+    A stale pickcenter payload answers "pre" for a fixture whose scheduled time
+    has passed. The clock branch is what refuses it; without that branch the
+    store would hold in-play prices labelled pre-tip and the settlement Brier
+    would be re-derived from information the model never had.
+    """
+    game = parse_scoreboard(_scoreboard_payload(), NHL, OBSERVED).games[0]
+    payload = _pickcenter_payload(
+        [
+            {
+                "provider": {"displayName": "DraftKings"},
+                "moneyline": {"home": close(-120), "away": close(110)},
+            }
+        ],
+        state="pre",
+    )
+    parsed = parse_pickcenter(payload, game, "2026-11-28T23:30:00Z")
+    assert parsed.quotes, "a lagging payload is still parsed"
+    assert not any(quote.pre_match for quote in parsed.quotes)
