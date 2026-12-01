@@ -112,3 +112,90 @@ def test_every_daily_run_rehydrates_a_warehouse_that_already_exists(daily, tmp_p
     assert summary["rehydrated"]["restored"] == 0
     with Store(db) as store:
         assert store.counts()["forecast_snapshots"] == 1, "a second run adds nothing"
+
+
+def test_daily_run_prints_the_store_census(daily, tmp_path, monkeypatch, capsys):
+    """P0 instrumentation: the run must report what the quote store holds.
+
+    A lane's paired-game count is reported against its whole settled segment,
+    so it cannot distinguish "the store is young" from "the join drops rows".
+    The census supplies the denominator; without it the ratio is unreadable.
+    """
+    from bullion.models import BookQuote, Game, Status
+
+    monkeypatch.setattr(
+        daily,
+        "run_lane",
+        lambda *, league, day, **kwargs: LaneRun(
+            lane=league.key, day=day, status="pre_cutoff_scan"
+        ),
+    )
+    db = tmp_path / "db.sqlite"
+    with Store(db) as store:
+        store.upsert_game(
+            Game(
+                game_id="g1",
+                league="nhl",
+                season="2026",
+                home_team_id="H",
+                away_team_id="A",
+                home_name="Home",
+                away_name="Away",
+                scheduled_utc="2026-11-28T18:00:00Z",
+                status=Status.SCHEDULED,
+            )
+        )
+        store.record_quotes(
+            [
+                BookQuote(
+                    game_id="g1",
+                    book="DraftKings",
+                    market="moneyline",
+                    observed_utc="2026-11-28T12:00:00Z",
+                    side_prices={"home": 1.91, "away": 1.99},
+                    pre_match=True,
+                )
+            ],
+            league="nhl",
+        )
+
+    code = daily.main(
+        [
+            "--league", "nhl",
+            "--date", "2026-11-28",
+            "--localdata", str(tmp_path / "localdata"),
+            "--db", str(db),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "[census] league=nhl games_with_quotes=1 snapshots=1" in err
+    assert "post_tip=0" in err
+    assert "first_seen=2026-11-28T12:00:00Z" in err
+
+
+def test_census_failure_cannot_fail_the_run(daily, tmp_path, monkeypatch, capsys):
+    """Instrumentation is not allowed to cost a lane, let alone the run."""
+    monkeypatch.setattr(
+        daily,
+        "run_lane",
+        lambda *, league, day, **kwargs: LaneRun(
+            lane=league.key, day=day, status="pre_cutoff_scan"
+        ),
+    )
+
+    def explode(self, league=None):
+        raise RuntimeError("no such table: book_snapshots")
+
+    monkeypatch.setattr(Store, "book_snapshot_census", explode)
+    code = daily.main(
+        [
+            "--league", "nhl",
+            "--date", "2026-11-28",
+            "--localdata", str(tmp_path / "localdata"),
+            "--db", str(tmp_path / "db.sqlite"),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code == 0, "a census failure must never fail the run"
+    assert "[census] unavailable: RuntimeError: no such table" in err

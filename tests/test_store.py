@@ -345,3 +345,81 @@ def test_pre_tip_side_prices_keeps_working_without_a_game_row(tmp_path):
         "away": 2.10,
     }
     store.close()
+
+
+def test_book_snapshot_census_is_empty_and_harmless_on_a_fresh_store(tmp_path):
+    """Instrumentation must answer on an empty store, not raise.
+
+    The census runs inside the daily job; a store with no quotes at all is the
+    normal state of a cold cache, so it has to report nothing rather than cost
+    the run its lanes.
+    """
+    store = Store(tmp_path / "bullion.db")
+    assert store.book_snapshot_census() == []
+    assert store.book_snapshot_census("nhl") == []
+    store.close()
+
+
+def test_book_snapshot_census_counts_post_tip_snapshots(tmp_path):
+    """``post_tip`` is the number the frozen pre-tip rule now rejects.
+
+    Without it there is no way to tell "the quote store is young" from "the
+    join drops rows", and the count of pre_match snapshots observed at or after
+    kickoff is the only direct evidence that the contamination existed.
+    """
+    from bullion.models import BookQuote
+
+    store = Store(tmp_path / "bullion.db")
+    store.upsert_game(
+        Game(
+            game_id="g1",
+            league="nhl",
+            season="2026",
+            home_team_id="H",
+            away_team_id="A",
+            home_name="Home",
+            away_name="Away",
+            scheduled_utc="2026-11-27T18:00:00Z",
+            status=Status.SCHEDULED,
+        )
+    )
+    base = dict(game_id="g1", book="DraftKings", market="moneyline", pre_match=True)
+    store.record_quotes(
+        [
+            BookQuote(
+                side_prices={"home": 1.91, "away": 1.99},
+                observed_utc="2026-11-27T17:00:00Z",
+                **base,
+            ),
+            # In play but flagged pre_match: exactly the row the tip bound rejects.
+            BookQuote(
+                side_prices={"home": 1.01, "away": 26.0},
+                observed_utc="2026-11-27T19:30:00Z",
+                **base,
+            ),
+        ],
+        league="nhl",
+    )
+    # A quote for a fixture the games table has never seen: counted, not judged.
+    store.record_quotes(
+        [
+            BookQuote(
+                game_id="orphan",
+                book="DraftKings",
+                market="moneyline",
+                observed_utc="2026-11-27T12:00:00Z",
+                side_prices={"home": 1.80, "away": 2.10},
+                pre_match=True,
+            )
+        ],
+        league="nhl",
+    )
+
+    (row,) = store.book_snapshot_census("nhl")
+    assert row["league"] == "nhl"
+    assert row["snapshots"] == 3
+    assert row["games_with_quotes"] == 2  # g1 and the orphan
+    assert row["post_tip"] == 1  # only the in-play row for a KNOWN fixture
+    assert row["first_seen"] == "2026-11-27T12:00:00Z"
+    assert row["last_seen"] == "2026-11-27T19:30:00Z"
+    store.close()

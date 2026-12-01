@@ -382,6 +382,53 @@ class Store:
         self.conn.commit()
         return written
 
+    def book_snapshot_census(self, league: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Row counts for the pre-tip quote store, per league. READ ONLY.
+
+        This exists to answer one question the receipts cannot: *why* only a
+        fraction of a segment's settled fixtures carry a paired book
+        probability. ``n_book_games`` is reported against the whole segment,
+        which includes history from before the store held quotes at all, so the
+        ratio says nothing on its own — it needs a denominator showing how much
+        history the store actually spans. ``first_seen`` is that denominator's
+        anchor: a young store explains a low ratio, a store that spans the same
+        games without pairing them does not.
+
+        ``post_tip`` counts pre_match snapshots observed at or after the
+        fixture's own kickoff. Those are the rows the frozen pre-tip rule
+        (``pre_tip_side_prices``) now rejects, so this number measures how much
+        the rule changed and whether the contamination existed at all. A
+        fixture with no ``games`` row cannot be judged and is not counted, which
+        is why the join is LEFT and the condition is a CASE rather than a WHERE.
+
+        Deliberately NOT a verdict: no thresholds, no pass/fail wording, and it
+        never raises into the caller's path. Instrumentation that can fail a run
+        is worse than none.
+        """
+        sql = """
+            SELECT b.league AS league,
+                   COUNT(DISTINCT b.game_id) AS games_with_quotes,
+                   MIN(b.observed_utc) AS first_seen,
+                   MAX(b.observed_utc) AS last_seen,
+                   COUNT(*) AS snapshots,
+                   SUM(
+                       CASE WHEN g.scheduled_utc IS NOT NULL
+                                 AND b.observed_utc >= g.scheduled_utc
+                            THEN 1 ELSE 0 END
+                   ) AS post_tip
+            FROM book_snapshots b
+            LEFT JOIN games g
+              ON g.game_id = b.game_id AND g.league = b.league
+            WHERE b.pre_match = 1
+        """
+        params: Tuple[Any, ...] = ()
+        if league is not None:
+            sql += " AND b.league = ?"
+            params = (league,)
+        sql += " GROUP BY b.league ORDER BY b.league"
+        rows = self.conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
     def quotes_for_game(self, game_id: str) -> List[BookQuote]:
         rows = self.conn.execute(
             "SELECT * FROM book_snapshots WHERE game_id=? ORDER BY observed_utc",

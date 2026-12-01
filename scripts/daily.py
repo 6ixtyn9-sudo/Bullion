@@ -89,6 +89,36 @@ def _merge_previous_run(path: Path, summary: Dict[str, Any]) -> Dict[str, Any]:
     return summary
 
 
+def _print_store_census(store: Store) -> None:
+    """Print the pre-tip quote-store census to stderr. Instrumentation only.
+
+    Answers the one question the receipts cannot: a lane reports its paired-game
+    count against its WHOLE settled segment, which includes history from before
+    the store held quotes at all. ``first_seen`` is the anchor for that ratio —
+    a young store explains a low number, a store spanning the same games without
+    pairing them does not. ``post_tip`` counts pre_match snapshots observed at
+    or after kickoff: the rows the frozen pre-tip rule rejects, and the only
+    direct evidence of whether that contamination existed.
+
+    Never raises, and says nothing that reads as a verdict. An instrument that
+    can cost the run its lanes is worse than no instrument.
+    """
+    try:
+        census = store.book_snapshot_census()
+        if not census:
+            print("[census] no pre-tip snapshots recorded", file=sys.stderr)
+            return
+        for row in census:
+            print(
+                "[census] league={league} games_with_quotes={games_with_quotes} "
+                "snapshots={snapshots} first_seen={first_seen} "
+                "last_seen={last_seen} post_tip={post_tip}".format(**row),
+                file=sys.stderr,
+            )
+    except Exception as exc:  # noqa: BLE001 - instrumentation never fails a run
+        print(f"[census] unavailable: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -258,6 +288,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{run.tickets} tickets){' — ' + run.reason if run.reason else ''}",
                 file=sys.stderr,
             )
+        _print_store_census(store)
+
     summary = {
         "schema_version": "bullion.daily_run",
         "generated_utc": now_utc(),
