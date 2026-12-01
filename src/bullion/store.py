@@ -395,10 +395,15 @@ class Store:
         games without pairing them does not.
 
         ``post_tip`` counts pre_match snapshots observed at or after the
-        fixture's own kickoff. Those are the rows the frozen pre-tip rule
-        (``pre_tip_side_prices``) now rejects, so this number measures how much
-        the rule changed and whether the contamination existed at all. A
-        fixture with no ``games`` row cannot be judged and is not counted, which
+        fixture's own kickoff, which the frozen pre-tip rule
+        (``pre_tip_side_prices``) rejects. Expect zero, and do not read zero as
+        exoneration: both writers refuse to set ``pre_match`` unless the
+        observation precedes the tip, so the only way this can go non-zero is a
+        fixture whose scheduled time moved earlier after we quoted it. It is a
+        reschedule tripwire, not a measure of contamination, and its zero across
+        6,509 snapshots says nothing about whether stale prices could ever have
+        reached a settled pair. A fixture with no ``games`` row cannot be judged
+        and is not counted, which
         is why the join is LEFT and the condition is a CASE rather than a WHERE.
 
         Deliberately NOT a verdict: no thresholds, no pass/fail wording, and it
@@ -449,18 +454,22 @@ class Store:
         Prices at or below 1.0 are dropped: a missing side is missing evidence,
         not a 0% chance.
 
-        ``observed_utc < scheduled_utc`` is load-bearing, not decoration. A
-        payload fetched after the tip can still advertise ``pre_match = 1`` (the
-        scoreboard state is stale, or the market is suspended with both sides
-        parked at 1.01), and pairing history with an in-play or settled price
-        re-derives the book's probability from information the model never had.
-        It also MOVES: every later fetch rewrote the "newest" row for an already
-        settled fixture, so the same segment's ``book_brier`` drifted between
-        runs on unchanged results — measured at 0.3201 -> 0.2620 on the nba
-        moneyline segment with only ten more games added. A benchmark that
-        shifts under a fixed dataset cannot gate a ticket, so the tip bound pins
-        it: once a fixture starts, no new row can qualify and its paired
-        probability is frozen.
+        ``observed_utc < scheduled_utc`` repeats a bound the writers already
+        apply. Both quote writers set ``pre_match`` only when the observation
+        precedes the tip — ``parse_scoreboard`` and ``parse_pickcenter`` each
+        test ``parse_utc(observed_utc) < parse_utc(game.scheduled_utc)`` — and
+        ``record_quotes`` stores that flag verbatim. A stored ``pre_match = 1``
+        row was therefore pre-tip when it was written, and this clause can only
+        bite when ``games.scheduled_utc`` has MOVED EARLIER than the observation
+        since: a reschedule, not a stale provider payload. Treat it as defence
+        in depth against a future writer that forgets the bound, not as a repair
+        of a defect that was ever observed.
+
+        The nba moneyline segment read 0.3201 at n = 5 and 0.2620 at n = 15.
+        That is one statistic recomputed over ten more games, not a benchmark
+        drifting under a fixed dataset — a 5-game mean of book Brier scores
+        carries a standard error near 0.07, so the earlier figure was never
+        stable enough to explain anything.
 
         A fixture with no ``games`` row keeps the old "newest pre-tip snapshot"
         behaviour: with no tip time there is nothing to bound, and dropping the
