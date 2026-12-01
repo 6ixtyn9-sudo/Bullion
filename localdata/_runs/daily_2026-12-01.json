@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-01T06:16:03Z",
+  "generated_utc": "2026-12-01T10:16:20Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
@@ -114,10 +114,10 @@
       "games": 1,
       "gaps": [],
       "lane": "eng.1",
-      "reason": "decision cutoff 2026-12-01T10:00:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -465,6 +465,12 @@
         {
           "field": "pickcenter",
           "game_id": "401927358",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401909744",
           "league": "ncaa_m",
           "reason": "no odds offers on event"
         },
@@ -1243,7 +1249,7 @@
   "sast_day": "2026-12-01",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 0.0,
+    "fit_seconds": 0.55,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -1309,22 +1315,26 @@
         "rows": 0
       },
       "ncaa_m": {
-        "inserted": 0,
+        "inserted": 8,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 0,
+        "matchdays_scored": 1,
         "refit_cadence_days": 7,
-        "refit_days_sample": [],
-        "refits": 0,
-        "rows": 0
+        "refit_days_sample": [
+          "2026-11-29"
+        ],
+        "refits": 1,
+        "rows": 8
       },
       "ncaa_w": {
-        "inserted": 0,
+        "inserted": 46,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 0,
+        "matchdays_scored": 1,
         "refit_cadence_days": 7,
-        "refit_days_sample": [],
-        "refits": 0,
-        "rows": 0
+        "refit_days_sample": [
+          "2026-11-30"
+        ],
+        "refits": 1,
+        "rows": 46
       },
       "nfl": {
         "inserted": 0,
@@ -1354,6 +1364,6 @@
         "rows": 0
       }
     },
-    "seconds": 0.3
+    "seconds": 1.01
   }
 }
