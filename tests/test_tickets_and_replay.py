@@ -2763,3 +2763,31 @@ def test_legacy_receipt_without_disjoint_games_replays_as_frozen():
         ]
         is True
     )
+
+
+def test_gate_fails_closed_on_an_implausible_book_benchmark():
+    """``beats_book`` may not admit a leg when the benchmark cannot be a book.
+
+    The paired verdict is the gate's sharpest test, and it is worthless if the
+    devigged prices were paired with the wrong snapshot or the wrong side. A
+    segment whose book scores worse than an uninformative split is refused with
+    its own reason — not silently rewrote to ``worse_than_book``, which would
+    blame the model for broken data.
+    """
+    report = _calibrated_report(n=40)
+    report.book_benchmark_implausible = True
+    _, rows = _pool(None, report=report, prior_roi={"status": "positive", "n": 9, "roi": 0.02})
+    reasons = rows[0]["eligibility"]["reasons"]
+    assert "book_benchmark_implausible" in reasons
+    assert not rows[0]["eligibility"]["acca_eligible"]
+    assert eligible_rows(rows, policy=GatePolicy()) == []
+
+    # The switch still belongs to the policy: a lane told to ignore the book is
+    # not refused on the book's account.
+    _, relaxed = _pool(
+        None,
+        report=report,
+        prior_roi={"status": "positive", "n": 9, "roi": 0.02},
+        policy=GatePolicy(max_claimed_edge=None, require_model_beats_book_brier=False),
+    )
+    assert "book_benchmark_implausible" not in relaxed[0]["eligibility"]["reasons"]

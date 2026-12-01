@@ -248,3 +248,100 @@ def test_pre_tip_side_prices_picks_one_snapshot_per_market_and_line(tmp_path):
     assert prices[("g1", "total", 5.5)] == {"over": 1.95, "under": 1.95}
     assert ("g1", "spread", -1.5) not in prices
     store.close()
+
+
+def test_pre_tip_side_prices_ignores_quotes_observed_after_the_tip(tmp_path):
+    """A settled fixture's paired book probability must be frozen at its tip.
+
+    A payload fetched after the tip can still advertise ``pre_match=1`` (stale
+    scoreboard state, suspended market), and because the query used to take the
+    newest pre-tip snapshot per fixture, every later fetch rewrote the pairing
+    for an ALREADY SETTLED game. That moved the same segment's ``book_brier``
+    between runs on unchanged results — observed in production as
+    0.3201 -> 0.2620 on nba moneyline with ten extra games — so the benchmark
+    could not gate anything. The tip bound fixes both the contamination and the
+    drift: no row observed at/after ``scheduled_utc`` may pair.
+    """
+    from bullion.models import BookQuote
+
+    store = Store(tmp_path / "bullion.db")
+    store.upsert_game(
+        Game(
+            game_id="g1",
+            league="nhl",
+            season="2026",
+            home_team_id="H",
+            away_team_id="A",
+            home_name="Home",
+            away_name="Away",
+            scheduled_utc="2026-11-27T18:00:00Z",
+            status=Status.SCHEDULED,
+        )
+    )
+    base = dict(
+        game_id="g1", book="DraftKings", market="moneyline", pre_match=True
+    )
+    store.record_quotes(
+        [
+            BookQuote(
+                side_prices={"home": 1.80, "away": 2.10},
+                observed_utc="2026-11-27T12:00:00Z",
+                **base,
+            ),
+            BookQuote(
+                side_prices={"home": 1.91, "away": 1.99},
+                observed_utc="2026-11-27T17:00:00Z",
+                **base,
+            ),
+        ],
+        league="nhl",
+    )
+    opening = store.pre_tip_side_prices("nhl")
+    # Newest PRE-TIP snapshot, not the opening one.
+    assert opening[("g1", "moneyline", None)] == {"home": 1.91, "away": 1.99}
+
+    store.record_quotes(
+        [
+            # In play, flagged pre_match by a stale payload. Must never pair.
+            BookQuote(
+                side_prices={"home": 1.01, "away": 26.0},
+                observed_utc="2026-11-27T19:30:00Z",
+                **base,
+            ),
+            # Exactly at the tip: also excluded, the model never saw it pre-game.
+            BookQuote(
+                side_prices={"home": 1.05, "away": 12.0},
+                observed_utc="2026-11-27T18:00:00Z",
+                **base,
+            ),
+        ],
+        league="nhl",
+    )
+    after = store.pre_tip_side_prices("nhl")
+    assert after == opening, "the settled pairing moved when post-tip rows arrived"
+    store.close()
+
+
+def test_pre_tip_side_prices_keeps_working_without_a_game_row(tmp_path):
+    """No ``games`` record means no tip time to bound: keep the old evidence."""
+    from bullion.models import BookQuote
+
+    store = Store(tmp_path / "bullion.db")
+    store.record_quotes(
+        [
+            BookQuote(
+                game_id="orphan",
+                book="DraftKings",
+                market="moneyline",
+                observed_utc="2026-11-27T12:00:00Z",
+                side_prices={"home": 1.80, "away": 2.10},
+                pre_match=True,
+            )
+        ],
+        league="nhl",
+    )
+    assert store.pre_tip_side_prices("nhl")[("orphan", "moneyline", None)] == {
+        "home": 1.80,
+        "away": 2.10,
+    }
+    store.close()

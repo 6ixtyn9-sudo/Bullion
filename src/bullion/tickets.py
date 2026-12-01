@@ -470,6 +470,18 @@ def gate_forecast(
         and report.n_book_games >= policy.min_book_brier_games
     ):
         reasons.append("worse_than_book")
+    # Fail CLOSED on a benchmark that cannot be a book. A segment whose paired
+    # book Brier is worse than an uninformative uniform split has been scored
+    # against the wrong snapshot or the wrong side; ``beats_book`` is then a
+    # statement about broken data, not about skill, so it may not admit a leg.
+    # Deliberately not folded into ``worse_than_book``: "the benchmark is
+    # unmeasurable" and "the model trails a real book" are different verdicts
+    # and only one of them is the model's fault.
+    if (
+        policy.require_model_beats_book_brier
+        and report.book_benchmark_implausible
+    ):
+        reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
     if roi_status == "insufficient_sample":
         reasons.append("prior_roi_insufficient_sample")

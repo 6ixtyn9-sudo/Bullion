@@ -396,11 +396,28 @@ class Store:
 
         ONE bulk query per league: the calibration book walks every settled
         forecast the league ever emitted, so a per-row quote lookup would be
-        thousands of round trips. The newest pre-tip snapshot per
-        ``(game, market, line)`` wins, ties resolving to the alphabetically
-        first book, because the devigged probability attached to a history row
-        has to be deterministic. Prices at or below 1.0 are dropped: a missing
-        side is missing evidence, not a 0% chance.
+        thousands of round trips. The newest snapshot observed BEFORE the
+        fixture tipped wins, ties resolving to the alphabetically first book, so
+        the devigged probability attached to a history row is deterministic.
+        Prices at or below 1.0 are dropped: a missing side is missing evidence,
+        not a 0% chance.
+
+        ``observed_utc < scheduled_utc`` is load-bearing, not decoration. A
+        payload fetched after the tip can still advertise ``pre_match = 1`` (the
+        scoreboard state is stale, or the market is suspended with both sides
+        parked at 1.01), and pairing history with an in-play or settled price
+        re-derives the book's probability from information the model never had.
+        It also MOVES: every later fetch rewrote the "newest" row for an already
+        settled fixture, so the same segment's ``book_brier`` drifted between
+        runs on unchanged results — measured at 0.3201 -> 0.2620 on the nba
+        moneyline segment with only ten more games added. A benchmark that
+        shifts under a fixed dataset cannot gate a ticket, so the tip bound pins
+        it: once a fixture starts, no new row can qualify and its paired
+        probability is frozen.
+
+        A fixture with no ``games`` row keeps the old "newest pre-tip snapshot"
+        behaviour: with no tip time there is nothing to bound, and dropping the
+        row outright would hide real evidence rather than protect it.
         """
         rows = self.conn.execute(
             """
@@ -408,10 +425,14 @@ class Store:
                    bs.book AS book, bs.prices_json AS prices_json
             FROM book_snapshots bs
             JOIN (
-                SELECT game_id, market, line, MAX(observed_utc) AS observed_utc
-                FROM book_snapshots
-                WHERE league = ? AND pre_match = 1
-                GROUP BY game_id, market, line
+                SELECT pre.game_id AS game_id, pre.market AS market,
+                       pre.line AS line, MAX(pre.observed_utc) AS observed_utc
+                FROM book_snapshots pre
+                LEFT JOIN games tip
+                  ON tip.game_id = pre.game_id AND tip.league = pre.league
+                WHERE pre.league = ? AND pre.pre_match = 1
+                  AND (tip.scheduled_utc IS NULL OR pre.observed_utc < tip.scheduled_utc)
+                GROUP BY pre.game_id, pre.market, pre.line
             ) latest
               ON latest.game_id = bs.game_id AND latest.market = bs.market
              AND latest.line IS bs.line AND latest.observed_utc = bs.observed_utc

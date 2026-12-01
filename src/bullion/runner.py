@@ -252,6 +252,13 @@ def _reports(
             # ``gate_forecast``, so a lane that is set to ignore the book still
             # reports how it did against it instead of losing the measurement.
             min_book_brier_games=policy.min_book_brier_games,
+            # Two-way only: an uninformative split scores exactly 0.25 there,
+            # so anything above it is not a book. The 3-way analogue (2/9) has a
+            # different scale and its book Briers sit closer to it, so that
+            # comparison is deliberately left out rather than guessed at.
+            uniform_brier=(
+                None if (league.has_draw and segment[1] == "moneyline") else 0.25
+            ),
         )
     return reports
 
@@ -643,6 +650,18 @@ def run_lane(
     ticket_forecasts = [f for f in forecasts if f.market in permission_markets]
     book = _calibration_book(store, league, as_of)
     reports = _reports(book, league, ticket_forecasts, day, policy)
+    for segment, report in sorted(reports.items()):
+        if not getattr(report, "book_benchmark_implausible", False):
+            continue
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "calibration.book_benchmark_implausible",
+                f"{segment[1]} book Brier {report.book_brier:.4f} on "
+                f"{report.n_book_games} games is worse than an uninformative "
+                "split: the paired devigged prices cannot gate this segment",
+            )
+        )
     surface_resolution = "single_surface"
     # Any lane with a provider predictor runs two surfaces and has to pick one
     # per lane: leaving both in the pool lets a single ticket mix an FPI leg and
