@@ -889,3 +889,77 @@ def test_malformed_pool_rows_cannot_break_diagnostics():
     runner_module._record_frozen_scan_sample(run, [None, 7, {"market": "moneyline"}])
     assert run.diagnostics["first_blocker_counts"] == {"malformed_row": 2, "eligible": 1}
     assert run.diagnostics["frozen_scan_pool"]["legs_total"] == 3
+
+
+def test_forecast_arrival_window_is_first_arrival_not_last_run(tmp_path):
+    """A forecast had no arrival timestamp; now the store can answer for one.
+
+    ``created_utc`` is stamped once and ``INSERT OR IGNORE`` never moves it, so
+    a lane re-scanned hourly cannot look like it forecast at 14:00Z when the
+    snapshot actually landed at 09:00Z — which is the difference between "the
+    forecast was late" and "the lane ran again".
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        forecasts = [
+            Forecast(
+                game_id="g1",
+                league="eng.1",
+                scheduled_utc="2026-12-01T20:00:00Z",
+                home_name="Home",
+                away_name="Away",
+                market="moneyline",
+                selection="home",
+                raw_probability=0.41,
+                source="soccer_elo",
+            ),
+            Forecast(
+                game_id="g2",
+                league="eng.1",
+                scheduled_utc="2026-12-01T20:00:00Z",
+                home_name="Home Two",
+                away_name="Away Two",
+                market="moneyline",
+                selection="away",
+                raw_probability=0.33,
+                source="soccer_elo",
+            ),
+        ]
+        store.record_forecasts(forecasts[:1], DAY)
+        store.record_forecasts(forecasts, DAY)  # re-scan: ignored, not re-stamped
+        store.conn.execute(
+            "UPDATE forecast_snapshots SET created_utc = '2026-12-01T06:16:03Z'"
+        )
+        store.conn.commit()
+        arrival = store.forecast_arrival("eng.1", DAY)
+        assert arrival["n"] == 2
+        assert arrival["earliest_created_utc"] == "2026-12-01T06:16:03Z"
+        assert arrival["latest_created_utc"] == "2026-12-01T06:16:03Z"
+        # Another day, another lane: never borrowed from a neighbour.
+        assert store.forecast_arrival("eng.1", "2026-11-30") is None
+        assert store.forecast_arrival("nhl", DAY) is None
+
+
+def test_forecast_arrival_lands_in_coverage_and_never_breaks_the_lane():
+    run = runner_module.LaneRun(lane="eng.1", day=DAY, status="pre_cutoff_scan")
+
+    class _Store:
+        def forecast_arrival(self, league, day):
+            return {
+                "n": 7,
+                "observed_day": day,
+                "earliest_created_utc": "2026-12-01T06:16:03Z",
+                "latest_created_utc": "2026-12-01T09:58:41Z",
+            }
+
+    runner_module._record_forecast_arrival(run, _Store(), "eng.1", DAY)
+    assert run.diagnostics["forecast_arrival"]["n"] == 7
+    assert run.diagnostics["forecast_arrival"]["latest_created_utc"] < "2026-12-01T10:00:00Z"
+
+    class _Broken:
+        def forecast_arrival(self, league, day):
+            raise RuntimeError("cache evicted mid-run")
+
+    broken = runner_module.LaneRun(lane="eng.1", day=DAY, status="pre_cutoff_scan")
+    runner_module._record_forecast_arrival(broken, _Broken(), "eng.1", DAY)
+    assert broken.diagnostics["forecast_arrival_error"] is True
+    assert "forecast_arrival" not in broken.diagnostics

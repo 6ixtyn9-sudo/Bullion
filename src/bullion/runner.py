@@ -634,6 +634,7 @@ def run_lane(
         )
     run.forecasts = len(forecasts)
     store.record_forecasts(forecasts, day)
+    _record_forecast_arrival(run, store, league.key, day)
     if breached:
         # Freeze nothing new: a half-forecasted pool must never reach the
         # cutoff freeze. Settlement still runs in ``finish()`` so yesterday's
@@ -990,6 +991,23 @@ def _record_pool_diagnostics(
             run.diagnostics["latest_quote_observed_utc"] = max(observed)
     except Exception:  # noqa: BLE001 - diagnostics must never cost a lane
         run.diagnostics["pool_diagnostics_error"] = True
+
+
+def _record_forecast_arrival(run: LaneRun, store: Any, league_key: str, day: str) -> None:
+    """Record when this lane's forecasts for ``day`` first reached the store.
+
+    The quote timestamps added earlier answer "was the price late?". Nothing
+    answered "was the forecast late?" — a receipt carries the probability and
+    the day but no arrival moment, so an audit could only infer it, or worse,
+    assert it. This puts the first-arrival window in the coverage dump beside
+    the cutoff, where the comparison is mechanical.
+    """
+    try:
+        arrival = store.forecast_arrival(league_key, day)
+        if arrival:
+            run.diagnostics["forecast_arrival"] = arrival
+    except Exception:  # noqa: BLE001 - diagnostics must never cost a lane
+        run.diagnostics["forecast_arrival_error"] = True
 
 
 def _record_frozen_scan_sample(run: LaneRun, pool_rows: Sequence[Dict[str, Any]]) -> None:

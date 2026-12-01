@@ -619,6 +619,35 @@ class Store:
         self.conn.commit()
         return written
 
+    def forecast_arrival(
+        self, league: str, observed_day: str
+    ) -> Optional[Dict[str, Any]]:
+        """When this lane's forecasts for one day first arrived, and how many.
+
+        Quotes carry ``observed_utc`` on every row, so a late *price* was already
+        auditable from a receipt. A forecast carried no timestamp at all: the
+        receipt records the probability and the day, never the moment the
+        snapshot was written. ``created_utc`` is stamped once per row and
+        ``INSERT OR IGNORE`` never moves it, so this window is first arrival —
+        which is what "was the forecast late for the cutoff?" actually asks.
+        """
+        row = self.conn.execute(
+            """
+            SELECT COUNT(*), MIN(created_utc), MAX(created_utc)
+              FROM forecast_snapshots
+             WHERE league = ? AND observed_day = ?
+            """,
+            (league, observed_day),
+        ).fetchone()
+        if row is None or not row[0]:
+            return None
+        return {
+            "n": int(row[0]),
+            "observed_day": observed_day,
+            "earliest_created_utc": row[1],
+            "latest_created_utc": row[2],
+        }
+
     def restore_forecasts(
         self, rows: Iterable[Dict[str, Any]], *, provenance: str = "live"
     ) -> int:
