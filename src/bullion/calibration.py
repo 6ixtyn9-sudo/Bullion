@@ -23,6 +23,14 @@ DEFAULT_MIN_BOOK_BRIER_GAMES = 30
 #: Folds used to score the paired book Brier out of sample. Grouped by fixture,
 #: so the two or three sides of one game never straddle a fold.
 _OOS_FOLDS = 5
+#: Settled fixtures a segment needs before its held-out score may decide
+#: sufficiency. Below this the fit-versus-base-rate comparison is noise: the
+#: Brier estimate's standard error is roughly 0.35/sqrt(n), so at 40 fixtures it
+#: is about +/-0.055 — several times the gap being judged — and a coin-flip
+#: segment would drift in and out of ``sufficient`` on how the folds fell. Small
+#: segments therefore keep the strict, deterministic raw verdict; only a segment
+#: with room for the comparison gets the benefit of its own fit.
+_OOS_BASE_RATE_MIN_GAMES = 200
 _EPS = 1e-6
 
 #: Two-way complementary markets are mirror images: the away side of a 2-way
@@ -348,37 +356,40 @@ def _market_probabilities(
     return [calibrated[str(row.selection)] for row in rows]
 
 
-def _published_book_probabilities(
+def _fold_published_probabilities(
     report: "CalibrationReport",
     rows: Sequence[Observation],
     pairs: Sequence[Tuple[float, int]],
     weights: Sequence[float],
-    book_rows: Sequence[Observation],
+    targets: Sequence[Observation],
     *,
     folds: int = _OOS_FOLDS,
 ) -> List[float]:
-    """Out-of-sample probability this segment publishes for each paired row.
+    """Out-of-sample probability this segment publishes for each TARGET row.
 
-    ``book_rows`` are drawn FROM ``rows``, so scoring them with the curve fitted
-    on ``rows`` measures in-sample luck, not skill: on a 30-game live-only
-    segment whose model equals the book, that score declared ``beats_book`` in
-    261 of 261 tenable segments (mean optimism +0.0077 Brier). Every paired row
-    is therefore scored by a fold that never saw its FIXTURE: ``game_id`` is the
-    grouping unit, so both sides (or all three classes) of one game always land
-    in the same held-out fold, and each training set is still all non-paired
-    history plus the other folds — no lane loses its book evidence, which is what
-    an ``exclude book_rows`` fold would have done to a live-only lane.
+    ``targets`` are the rows whose published probability is wanted (the paired
+    book rows, or every row when the base-rate test is being judged); ``rows``
+    is always the training pool, so held-out folds still learn from all the
+    history that is not being scored.
+
+    Scoring a row with a curve fitted on data that contains it measures
+    in-sample luck, not skill: on a 30-game live-only segment whose model equals
+    the book, that score declared ``beats_book`` in 261 of 261 tenable segments
+    (mean optimism +0.0077 Brier). Every target row is therefore scored by a
+    fold that never saw its FIXTURE: ``game_id`` is the grouping unit, so both
+    sides (or all three classes) of one game always land in the same held-out
+    fold, and each training set is still all non-paired history plus the other
+    folds — no lane loses its book evidence, which is what an ``exclude
+    targets`` fold would have done to a live-only lane.
     """
-    if not report.sufficient:
-        return [float(row.probability) for row in book_rows]
-    fixtures = sorted({str(row.game_id) for row in book_rows if row.game_id})
+    fixtures = sorted({str(row.game_id) for row in targets if row.game_id})
     if len(fixtures) < 2:
         # One paired fixture cannot be held out of anything. Score it with the
         # published curve and accept the single in-sample element.
-        return [report.calibrate(row.probability, row.selection) for row in book_rows]
+        return [report.calibrate(row.probability, row.selection) for row in targets]
     k = max(2, min(int(folds), len(fixtures)))
     fold_of = {game_id: index % k for index, game_id in enumerate(fixtures)}
-    published: List[float] = [0.0] * len(book_rows)
+    published: List[float] = [0.0] * len(targets)
     for fold in range(k):
         held = {game_id for game_id, index in fold_of.items() if index == fold}
         train = [index for index, row in enumerate(rows) if str(row.game_id) not in held]
@@ -397,15 +408,64 @@ def _published_book_probabilities(
                 [weights[index] for index in train],
             )
         by_fixture: Dict[str, List[int]] = {}
-        for index, row in enumerate(book_rows):
+        for index, row in enumerate(targets):
             if str(row.game_id) in held:
                 by_fixture.setdefault(str(row.game_id), []).append(index)
         for indices in by_fixture.values():
             for index, probability in zip(
-                indices, _market_probabilities(shadow, [book_rows[i] for i in indices])
+                indices, _market_probabilities(shadow, [targets[i] for i in indices])
             ):
                 published[index] = probability
     return published
+
+
+def _published_book_probabilities(
+    report: "CalibrationReport",
+    rows: Sequence[Observation],
+    pairs: Sequence[Tuple[float, int]],
+    weights: Sequence[float],
+    book_rows: Sequence[Observation],
+    *,
+    folds: int = _OOS_FOLDS,
+) -> List[float]:
+    """Paired rows scored by the probability the segment actually publishes.
+
+    An unfitted segment has nothing to fold, so its raw probability is what it
+    would publish and what it is judged on.
+    """
+    if not report.sufficient:
+        return [float(row.probability) for row in book_rows]
+    return _fold_published_probabilities(
+        report, rows, pairs, weights, book_rows, folds=folds
+    )
+
+
+def _oos_brier(
+    report: "CalibrationReport",
+    rows: Sequence[Observation],
+    pairs: Sequence[Tuple[float, int]],
+    weights: Sequence[float],
+) -> Optional[float]:
+    """Brier of the fold-fitted probability over EVERY row, or ``None``.
+
+    The base-rate test has to judge the number the segment would publish, not
+    the raw tilt: a model that is merely miscalibrated can look worse than
+    "always predict the base rate" while its calibrated probability is better,
+    and withholding the fit for failing that test is a deadlock — fixing it is
+    precisely what the fit is for. ``None`` means "not measurable" (too few
+    fixtures to hold one out), which keeps the old, stricter verdict.
+    """
+    if len(rows) < 4 or any(not row.game_id for row in rows):
+        return None
+    published = _fold_published_probabilities(report, rows, pairs, weights, rows)
+    scored = [
+        (probability, int(row.outcome), weight)
+        for probability, row, weight in zip(published, rows, weights)
+        if 0.0 < probability < 1.0
+    ]
+    if len(scored) < 4:
+        return None
+    return brier_score([(p, y) for p, y, _ in scored], [w for _, _, w in scored])
 
 
 @dataclass
@@ -447,6 +507,19 @@ class CalibrationReport:
     #: still be FITTED (that is the only way Platt can correct the tilt that
     #: makes it trail), so this gates ticket eligibility, not calibration.
     beats_book: Optional[bool] = None
+    #: Brier of the fold-fitted probability against this segment's own base
+    #: rate, filled in only when the RAW probability fails that test. ``None``
+    #: means the published number could not be measured out of sample (too few
+    #: fixtures), and the raw verdict stands. See :func:`_oos_brier`.
+    oos_brier: Optional[float] = None
+    #: ``True`` when the paired book probabilities score WORSE than an
+    #: uninformative uniform split (0.25 on a two-way market), which no real
+    #: devigged quote does on a settled sample. It means the benchmark itself is
+    #: broken — the wrong snapshot or the wrong side was paired — so "beats the
+    #: book" proves nothing and must not admit a ticket. Checked only where the
+    #: caller supplies ``uniform_brier`` (two-way markets): the 3-way analogue
+    #: has a different scale and is deliberately not covered.
+    book_benchmark_implausible: bool = False
     reasons: List[str] = field(default_factory=list)
 
     @property
@@ -558,6 +631,8 @@ class CalibrationReport:
                 None if self.brier_delta is None else round(self.brier_delta, 6)
             ),
             "beats_book": self.beats_book,
+            "book_benchmark_implausible": self.book_benchmark_implausible,
+            "oos_brier": None if self.oos_brier is None else round(self.oos_brier, 6),
             "reasons": list(self.reasons),
         }
 
@@ -615,6 +690,7 @@ class CalibrationBook:
         brier_cap: Optional[float] = None,
         cap_vs_base_rate: bool = False,
         min_book_brier_games: int = DEFAULT_MIN_BOOK_BRIER_GAMES,
+        uniform_brier: Optional[float] = None,
     ) -> CalibrationReport:
         rows = [row for row in self.settled(segment, as_of_day) if row.outcome is not None]
         pairs = [(row.probability, int(row.outcome)) for row in rows]
@@ -668,13 +744,47 @@ class CalibrationBook:
             reasons.append("observations_missing_game_id")
         if n_games < min_samples:
             reasons.append("insufficient_walk_forward_samples")
-        if report.brier is not None and report.brier > cap:
+        # Both accuracy tests below ask the same question — "is the number this
+        # segment would PUBLISH good enough?" — and the raw tilt is not that
+        # number once a fit exists. Judging the raw probability was a deadlock:
+        # ``_fit_report`` only runs for a ``sufficient`` segment, and a
+        # miscalibrated model is exactly the one whose raw Brier trips the cap or
+        # the base rate, so the fit that would rescue it was withheld for failing
+        # the test the fit exists to pass. Production nhl moneyline sat 0.0004
+        # Brier behind its own base rate and could never be recalibrated.
+        #
+        # So when the raw number fails either test, measure the fold-fitted
+        # probability (fixture-grouped, held out, never the curve that fitted
+        # those games) and judge THAT. ``None`` means "not measurable" — too few
+        # fixtures to hold one out — and the raw verdict stands, so no segment
+        # becomes sufficient on evidence nobody could score.
+        published_brier = report.brier
+        raw_fails = (
+            report.brier is not None
+            and (
+                report.brier > cap
+                or (
+                    cap_vs_base_rate
+                    and report.baseline_brier is not None
+                    and report.brier >= report.baseline_brier
+                )
+            )
+        )
+        if (
+            raw_fails
+            and not missing_game_id
+            and n_games >= _OOS_BASE_RATE_MIN_GAMES
+        ):
+            report.oos_brier = _oos_brier(report, rows, pairs, weights)
+            if report.oos_brier is not None:
+                published_brier = report.oos_brier
+        if published_brier is not None and published_brier > cap:
             reasons.append("brier_above_cap")
         if (
             cap_vs_base_rate
-            and report.brier is not None
+            and published_brier is not None
             and report.baseline_brier is not None
-            and report.brier >= report.baseline_brier
+            and published_brier >= report.baseline_brier
         ):
             reasons.append("not_better_than_base_rate")
         report.reasons = reasons
@@ -711,6 +821,17 @@ class CalibrationBook:
             and delta is not None
         ):
             report.beats_book = delta < 0.0
+        # A "book" that scores worse than an uninformative uniform split is not
+        # a book: no real devigged quote is anti-predictive on a settled sample,
+        # so the paired prices must have come from the wrong snapshot or the
+        # wrong side. Beating THAT proves nothing, and the gate fails closed on
+        # it rather than admitting a ticket on a broken benchmark.
+        if (
+            uniform_brier is not None
+            and report.book_brier is not None
+            and n_book_games >= max(report.min_book_brier_games, 1)
+        ):
+            report.book_benchmark_implausible = report.book_brier > float(uniform_brier)
         return report
 
     def ledger(self) -> Dict[str, int]:

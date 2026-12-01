@@ -980,3 +980,114 @@ def test_paired_book_brier_is_scored_out_of_sample():
         sharper.append(report)
     assert sum(1 for report in sharper if report.beats_book) >= 12  # 16 of 20 measured
     assert sum(report.brier_delta for report in sharper) / len(sharper) < -0.01
+
+
+def test_implausible_book_benchmark_is_flagged_and_never_trusted():
+    """A "book" worse than a coin flip is broken data, not a beaten opponent.
+
+    Production nba moneyline carried a paired book Brier of 0.3201 — worse than
+    the 0.25 an uninformative 50/50 split scores — and 0.2620 a day later on the
+    same segment with ten more games. No devigged closing line is
+    anti-predictive on a settled sample, so the pairing was wrong (mutable
+    snapshot / wrong side) and "beats the book" was measuring the defect. The
+    report has to say so, and the gate fails closed on it.
+    """
+    segment = ("nba", "moneyline", "full_game", "empirical_score")
+
+    inverted = CalibrationBook()
+    for index in range(40):
+        home_won = 1 if index % 2 else 0
+        inverted.add(
+            segment,
+            0.5,
+            home_won,
+            "2026-11-01",
+            f"g{index}",
+            selection="home",
+            # 0.9 on the side that LOST: exactly what a wrong pairing looks like.
+            book_probability=0.1 if home_won else 0.9,
+        )
+    broken = inverted.report(segment, "2026-11-28", uniform_brier=0.25)
+    assert broken.book_brier > 0.25
+    assert broken.book_benchmark_implausible is True
+    assert broken.to_dict()["book_benchmark_implausible"] is True
+
+    sane = CalibrationBook()
+    for index in range(40):
+        home_won = 1 if index % 2 else 0
+        sane.add(
+            segment,
+            0.5,
+            home_won,
+            "2026-11-01",
+            f"g{index}",
+            selection="home",
+            book_probability=0.62 if home_won else 0.38,
+        )
+    healthy = sane.report(segment, "2026-11-28", uniform_brier=0.25)
+    assert healthy.book_brier < 0.25
+    assert healthy.book_benchmark_implausible is False
+    # 3-way (or unspecified) segments do not get the check: the uniform
+    # baseline differs there, so only an explicit ``uniform_brier`` opts in.
+    unchecked = sane.report(segment, "2026-11-28")
+    assert unchecked.book_benchmark_implausible is False
+
+
+def _miscalibrated_but_skilled(games: int):
+    """Raw probabilities at 0.999/0.001, truth at 0.8/0.4: wildly overconfident.
+
+    The ranking is informative — the model separates two clearly different
+    fixtures — but the raw number is so extreme that its Brier (0.2994) loses to
+    the base rate (0.2400) and to the lane cap. A walk-forward fit recovers
+    ~0.8/0.4 and scores ~0.20, which is the probability the segment would
+    actually publish.
+    """
+    segment = ("nhl", "moneyline", "full_game", "nhl_poisson")
+    book = CalibrationBook()
+    half = games // 2
+    for index in range(games):
+        strong = index < half
+        home_won = (index % 5 != 0) if strong else (index % 5 < 2)
+        book.add(
+            segment,
+            0.999 if strong else 0.001,
+            1 if home_won else 0,
+            "2026-11-01",
+            f"g{index}",
+            selection="home",
+        )
+    return segment, book
+
+
+def test_base_rate_and_cap_judge_the_published_probability_not_the_raw_tilt():
+    """The recalibration deadlock: the fit was withheld by the test it must pass.
+
+    ``_fit_report`` only ran for a ``sufficient`` segment, so a segment could
+    only be fitted after proving it did not need fitting. Production nhl
+    moneyline sat 0.0004 Brier behind its own base rate and could never be
+    recalibrated out of it. The verdict now asks what the segment would
+    PUBLISH — fold-fitted by fixture, so the fit never sees the games it scores.
+    """
+    segment, book = _miscalibrated_but_skilled(240)
+    report = book.report(segment, "2026-11-28", cap_vs_base_rate=True)
+    # The raw tilt really does lose to both bars, which is why it was stuck.
+    assert report.brier > report.baseline_brier
+    assert report.brier > report.brier_cap
+    # The published probability clears them, and is the number now judged.
+    assert report.oos_brier is not None
+    assert report.oos_brier < report.baseline_brier
+    assert report.oos_brier <= report.brier_cap
+    assert report.reasons == []
+    assert report.sufficient is True
+    # And the full-history fit is what gets published afterwards.
+    assert report.a != 1.0
+    assert report.calibrate(0.999, "home") < 0.9
+    assert report.calibrate(0.001, "home") > 0.1
+
+    # Below the evidence floor the comparison is noise, so the strict raw
+    # verdict stands and nothing is "rescued" on an unmeasurable fit.
+    segment, small = _miscalibrated_but_skilled(40)
+    thin = small.report(segment, "2026-11-28", cap_vs_base_rate=True)
+    assert thin.oos_brier is None
+    assert thin.sufficient is False
+    assert "not_better_than_base_rate" in thin.reasons
