@@ -104,6 +104,22 @@ class LaneRun:
         return payload
 
 
+def _exclude_ambiguous_surface_forecasts(
+    forecasts: Sequence[Forecast],
+) -> Tuple[List[Forecast], int]:
+    """Drop every wager claimed by multiple sources when no surface won.
+
+    Inspect all forecasts before eligibility scoring, so a blocked source cannot
+    silently make its competing source appear unambiguous. Different periods,
+    lines, selections and games remain distinct wagers.
+    """
+    sources: Dict[tuple, set] = {}
+    for forecast in forecasts:
+        sources.setdefault(forecast.wager_key, set()).add(forecast.source)
+    ambiguous = {key for key, values in sources.items() if len(values) > 1}
+    return [forecast for forecast in forecasts if forecast.wager_key not in ambiguous], len(ambiguous)
+
+
 def select_leagues(selector: str) -> List[League]:
     selector = (selector or "all").strip().lower()
     if selector == "all":
@@ -725,6 +741,19 @@ def run_lane(
                     winner = alt
                     surface_resolution = f"coverage_demoted_{alt}"
             ticket_forecasts = [f for f in ticket_forecasts if f.source == winner]
+        else:
+            ticket_forecasts, ambiguous_count = _exclude_ambiguous_surface_forecasts(
+                ticket_forecasts
+            )
+            if ambiguous_count:
+                gaps.append(
+                    CoverageGap(
+                        league.key,
+                        "surface.ambiguous_wager",
+                        f"excluded {ambiguous_count} wager identities claimed by multiple "
+                        "sources because no surface was resolved",
+                    )
+                )
     # Prior ROI is scoped per market: a lane's markets do not share an edge, and
     # pooling them let a bleeding uncalibrated ``total`` book veto a profitable
     # calibrated ``moneyline`` one. The lane-wide band stays for reporting.

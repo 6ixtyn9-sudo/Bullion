@@ -250,3 +250,53 @@ def test_the_sigma_model_stamp_is_written_for_anchored_lanes(tmp_path, monkeypat
         assert policy["sigma_model"] == "anchored_orthogonal"
     else:
         assert "sigma_model" not in policy
+
+
+def _forecast(source, *, game='e0', market='spread', selection='home', line=-2.5, period='full_game'):
+    from bullion.models import Forecast
+
+    return Forecast(
+        game_id=game, league='nba', scheduled_utc='2026-11-28T19:30:00Z',
+        home_name='Home', away_name='Away', market=market, selection=selection,
+        line=line, period=period, raw_probability=0.6, source=source,
+    )
+
+
+def test_unresolved_surface_excludes_all_claimants_before_scoring():
+    from bullion.runner import _exclude_ambiguous_surface_forecasts
+
+    rows = [
+        _forecast(EMPIRICAL_SOURCE), _forecast(BPI_SOURCE),
+        _forecast(EMPIRICAL_SOURCE, selection='away'),
+        _forecast(EMPIRICAL_SOURCE, line=-3.5),
+        _forecast(BPI_SOURCE, game='e1'),
+        _forecast(EMPIRICAL_SOURCE, period='first_half'),
+        _forecast(EMPIRICAL_SOURCE, market='total', selection='over', line=210.5),
+    ]
+    kept, count = _exclude_ambiguous_surface_forecasts(rows)
+    assert count == 1
+    assert kept == rows[2:]
+    assert _exclude_ambiguous_surface_forecasts(list(reversed(rows)))[1] == 1
+    # Repeated rows from one source alone do not create cross-source ambiguity.
+    assert _exclude_ambiguous_surface_forecasts([rows[0], rows[0]]) == ([rows[0], rows[0]], 0)
+    assert _exclude_ambiguous_surface_forecasts([]) == ([], 0)
+
+
+def test_no_surface_evidence_excludes_duplicates_in_actual_frozen_pool(tmp_path, monkeypatch):
+    import bullion.runner as runner
+
+    forecasts = [
+        _forecast(EMPIRICAL_SOURCE), _forecast(BPI_SOURCE),
+        _forecast(EMPIRICAL_SOURCE, market='total', selection='over', line=220.5),
+    ]
+    monkeypatch.setattr(runner, '_forecasts_for_game', lambda *args, **kwargs: forecasts)
+    # ML is unpermitted: no ML report can resolve the lane's source.
+    run = _run(tmp_path, probe=_probe('spread', 'total'), monkeypatch=monkeypatch, prefer=None)
+    receipt = _receipt(tmp_path)
+    assert receipt['selection_policy']['surface_resolution'] == 'no_surface_evidence'
+    assert [(r['market'], r['source']) for r in receipt['candidate_pool']] == [
+        ('total', EMPIRICAL_SOURCE)
+    ]
+    assert any(g.field == 'surface.ambiguous_wager' and '1 wager identities' in g.reason
+               for g in run.gaps)
+    assert run.candidate_pool == 1
