@@ -12,7 +12,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-01T22:15:25Z",
+  "generated_utc": "2026-12-01T23:15:20Z",
   "run": {
     "candidate_pool": 56,
     "cutoff_utc": "2026-12-02T10:00:00Z",
@@ -23,9 +23,10 @@
         "calibration_not_sufficient_for_accas": 32,
         "edge_above_sanity_cap": 10,
         "non_positive_expected_value": 27,
-        "price_outside_ticket_band": 15
+        "price_outside_ticket_band": 15,
+        "prior_roi_insufficient_sample": 32
       },
-      "earliest_quote_observed_utc": "2026-12-01T22:15:23Z",
+      "earliest_quote_observed_utc": "2026-12-01T23:15:18Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 11,
         "edge_above_sanity_cap": 3,
@@ -39,7 +40,7 @@
         "n": 56,
         "observed_day": "2026-12-02"
       },
-      "latest_quote_observed_utc": "2026-12-01T22:15:23Z",
+      "latest_quote_observed_utc": "2026-12-01T23:15:18Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 20,
@@ -48,13 +49,13 @@
         },
         "spread": {
           "minimum_samples": 20,
-          "n": 0,
-          "status": "cold_start"
+          "n": 1,
+          "status": "insufficient_sample"
         },
         "total": {
           "minimum_samples": 20,
-          "n": 0,
-          "status": "cold_start"
+          "n": 1,
+          "status": "insufficient_sample"
         }
       }
     },
