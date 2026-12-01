@@ -2817,7 +2817,7 @@ def test_card_discloses_an_unmeasured_book_gate_instead_of_silently_passing_it(t
         leg["calibration"] = {"beats_book": None, "n_book_games": 5, "n": 3292}
     card = render_card(receipt)
     # The gate itself is now named, conditionally on the frozen policy.
-    assert "book n>=30 & must beat book" in card
+    assert "book n>=30 (blocks only on a measured trail)" in card
     # The per-leg state says the floor was not reached, with both numbers.
     assert "book: UNMEASURED (5 of 30 paired games)" in card
     assert "cold-start admission" in card
@@ -2906,7 +2906,7 @@ def test_a_no_bet_day_renders_a_card_naming_what_it_priced(tmp_path):
     assert "reason: no_qualifying_pre_tip_ticket_at_decision_cutoff" in card
     assert "NO PAPER BET — no single or multi-leg paper ticket" in card
     # The gate line is the same one a ticket card would show.
-    assert "book n>=30 & must beat book" in card
+    assert "book n>=30 (blocks only on a measured trail)" in card
     assert "calibrated n>=30" in card
     # No positions, so no leg lines and no unmeasured-leg footnote.
     assert "UNMEASURED on" not in card
@@ -2947,3 +2947,23 @@ def test_a_cold_start_band_reports_the_floor_it_admits_under():
     # Every other status already carried it; the floors must agree.
     few = roi_band([("2026-11-01", 1.9, "win")] * 3, as_of_day=DAY)
     assert few["minimum_samples"] == band["minimum_samples"]
+
+
+def test_the_book_gate_line_states_what_the_gate_does():
+    """``require_model_beats_book_brier`` is a conjunction, not a requirement.
+
+    The predicate is ``beats_book is False and n_book_games >= floor``: an
+    unmeasured comparison admits and a measured trail blocks. A card line
+    reading "must beat book" described a stricter gate than the one that ran,
+    on the same card that says ``book: UNMEASURED``.
+    """
+    from bullion.tickets import _book_gate_text
+
+    policy = {"min_book_brier_games": 30, "require_model_beats_book_brier": True}
+    text = _book_gate_text(policy)
+    assert text == "book n>=30 (blocks only on a measured trail)"
+    assert "must beat book" not in text
+    # The floor alone, when the lane is told not to hold the book against it.
+    assert _book_gate_text({"min_book_brier_games": 30}) == "book n>=30"
+    # No floor in the frozen policy: say nothing rather than invent one.
+    assert _book_gate_text({"require_model_beats_book_brier": True}) == ""

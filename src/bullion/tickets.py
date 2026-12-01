@@ -2009,7 +2009,12 @@ def _book_gate_text(policy: Dict[str, Any]) -> str:
         return ""
     text = f"book n>={floor}"
     if policy.get("require_model_beats_book_brier"):
-        text += " & must beat book"
+        # Name what the gate DOES. ``require_model_beats_book_brier`` reads as
+        # "the model must have beaten the book", but the predicate is
+        # ``beats_book is False and n_book_games >= floor``: an unmeasured
+        # comparison admits, a measured trail blocks. "must beat book" claimed
+        # a requirement the gate does not impose.
+        text += " (blocks only on a measured trail)"
     return text
 
 
