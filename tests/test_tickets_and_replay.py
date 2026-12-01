@@ -2967,3 +2967,28 @@ def test_the_book_gate_line_states_what_the_gate_does():
     assert _book_gate_text({"min_book_brier_games": 30}) == "book n>=30"
     # No floor in the frozen policy: say nothing rather than invent one.
     assert _book_gate_text({"require_model_beats_book_brier": True}) == ""
+
+
+def test_card_states_when_the_freeze_lagged_its_planned_cutoff(tmp_path):
+    """nba 2026-12-01: cutoff 18:00Z, quotes observed 19:15:24Z (+75 min).
+
+    ``decision_cutoff`` is a floor, not a timestamp — the freeze runs on the
+    first tick at or after it and uses that tick's board. The receipt records
+    both instants; the card recorded neither relationship.
+    """
+    league, rows = _pool(tmp_path)
+    receipt, _ = _freeze(tmp_path, rows, league=league)
+    receipt["ticket_decision"] = {"planned_cutoff_utc": "2026-11-28T14:00:00Z"}
+    for leg in receipt["accas"][0]["legs"]:
+        leg["price_evidence"] = {"observed_utc": "2026-11-28T15:15:24Z"}
+    card = render_card(receipt)
+    assert "+75 min later" in card
+    assert "planned cutoff" in card
+
+    # A freeze at its cutoff says nothing, because there is no gap to disclose.
+    receipt["ticket_decision"] = {"planned_cutoff_utc": "2026-11-28T15:15:24Z"}
+    assert "planned cutoff" not in render_card(receipt)
+
+    # No planned cutoff recorded: no line, rather than an invented one.
+    receipt["ticket_decision"] = {}
+    assert "planned cutoff" not in render_card(receipt)

@@ -963,6 +963,7 @@ def _record_pool_diagnostics(
     """
     try:
         counts: Dict[str, int] = {}
+        any_counts: Dict[str, int] = {}
         observed: List[str] = []
         for row in pool_rows:
             if not isinstance(row, dict):
@@ -970,6 +971,13 @@ def _record_pool_diagnostics(
                 continue
             key = _diagnostic_blocker(row)
             counts[key] = counts.get(key, 0) + 1
+            # Every tag on every leg, not just the first. Tags are appended in
+            # gate order and ROI is appended late, so a lane blocked on ROI in
+            # every market can show a first-blocker count of 2 while all 48 of
+            # its legs carry the tag (measured: nba 2026-12-01). The first-block
+            # count partitions the pool; this one measures a gate's reach.
+            for reason in (row.get("eligibility") or {}).get("reasons") or []:
+                any_counts[str(reason)] = any_counts.get(str(reason), 0) + 1
             stamp = (row.get("price_evidence") or {}).get("observed_utc")
             if isinstance(stamp, str) and stamp:
                 observed.append(stamp)
@@ -984,6 +992,9 @@ def _record_pool_diagnostics(
             }
         run.diagnostics["first_blocker_counts"] = dict(
             sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        )
+        run.diagnostics["any_blocker_counts"] = dict(
+            sorted(any_counts.items(), key=lambda item: (-item[1], item[0]))
         )
         run.diagnostics["prior_roi_bands"] = bands
         if observed:

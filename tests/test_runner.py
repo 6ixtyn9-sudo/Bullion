@@ -963,3 +963,36 @@ def test_forecast_arrival_lands_in_coverage_and_never_breaks_the_lane():
     runner_module._record_forecast_arrival(broken, _Broken(), "eng.1", DAY)
     assert broken.diagnostics["forecast_arrival_error"] is True
     assert "forecast_arrival" not in broken.diagnostics
+
+
+def test_any_blocker_counts_measures_reach_first_blocker_measures_the_partition():
+    """nba 2026-12-01: 48/48 legs ROI-tagged, 2 first-blocked by it.
+
+    ROI tags are appended last, so a lane blocked on ROI in every market can
+    look ROI-free in ``first_blocker_counts``. Both counts are recorded: one
+    partitions the pool, the other measures how many legs a gate touches.
+    """
+    run = runner_module.LaneRun(lane="nba", day=DAY, status="pre_cutoff_scan")
+    rows = [
+        {"eligibility": {"reasons": ["non_positive_expected_value", "prior_roi_insufficient_sample"]}},
+        {"eligibility": {"reasons": ["calibration_not_sufficient_for_accas", "prior_roi_insufficient_sample"]}},
+        {"eligibility": {"reasons": ["prior_roi_insufficient_sample"]}},
+        {"eligibility": {"reasons": []}},
+    ]
+    runner_module._record_pool_diagnostics(run, rows, {})
+    assert run.diagnostics["first_blocker_counts"] == {
+        "non_positive_expected_value": 1,
+        "calibration_not_sufficient_for_accas": 1,
+        "prior_roi_insufficient_sample": 1,
+        "eligible": 1,
+    }
+    assert sum(run.diagnostics["first_blocker_counts"].values()) == len(rows)
+    assert run.diagnostics["any_blocker_counts"] == {
+        "prior_roi_insufficient_sample": 3,
+        "non_positive_expected_value": 1,
+        "calibration_not_sufficient_for_accas": 1,
+    }
+    # The two measures answer different questions and are allowed to disagree.
+    assert run.diagnostics["any_blocker_counts"]["prior_roi_insufficient_sample"] > (
+        run.diagnostics["first_blocker_counts"]["prior_roi_insufficient_sample"]
+    )
