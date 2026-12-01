@@ -2791,3 +2791,72 @@ def test_gate_fails_closed_on_an_implausible_book_benchmark():
         policy=GatePolicy(max_claimed_edge=None, require_model_beats_book_brier=False),
     )
     assert "book_benchmark_implausible" not in relaxed[0]["eligibility"]["reasons"]
+
+
+def test_card_discloses_an_unmeasured_book_gate_instead_of_silently_passing_it(tmp_path):
+    """A cold-start admission must not read like a measured one.
+
+    The card listed every gate except the book benchmark, so a ticket admitted
+    at ``n_book_games=5`` of a 30-game floor showed ``calibrated n>=30`` and
+    nothing that said the model-vs-book comparison never ran.
+    """
+    league, rows = _pool(tmp_path)
+    receipt, _ = _freeze(tmp_path, rows, league=league)
+    receipt["selection_policy"]["min_book_brier_games"] = 30
+    receipt["selection_policy"]["require_model_beats_book_brier"] = True
+    legs = receipt["accas"][0]["legs"]
+    for leg in legs:
+        leg["eligibility"] = {
+            "beats_book": None,
+            "cold_start_admitted": True,
+            "prior_roi_cold_start_provisional": True,
+            "brier_delta_vs_book": -0.017061,
+        }
+        leg["calibration"] = {"beats_book": None, "n_book_games": 5, "n": 3292}
+    card = render_card(receipt)
+    # The gate itself is now named, conditionally on the frozen policy.
+    assert "book n>=30 & must beat book" in card
+    # The per-leg state says the floor was not reached, with both numbers.
+    assert "book: UNMEASURED (5 of 30 paired games)" in card
+    assert "cold-start admission" in card
+    assert "ROI cold start (0 settled rows)" in card
+    # The -0.017 delta over five games is noise and must not be presented as a
+    # verdict about the book.
+    assert "-0.0171" not in card
+    total = len(legs)
+    assert f"book benchmark UNMEASURED on {total} of {total} leg(s)" in card
+    # The disclosure is additive: every gate that was already named still is.
+    assert "calibrated n>=30" in card
+    assert "named-book pre-tip only" in card
+
+
+def test_card_prints_a_measured_book_verdict_with_its_sample_and_sign(tmp_path):
+    league, rows = _pool(tmp_path)
+    receipt, _ = _freeze(tmp_path, rows, league=league)
+    receipt["selection_policy"]["min_book_brier_games"] = 30
+    receipt["selection_policy"]["require_model_beats_book_brier"] = True
+    legs = receipt["accas"][0]["legs"]
+    legs[0]["eligibility"] = {"beats_book": False, "brier_delta_vs_book": 0.010438}
+    legs[0]["calibration"] = {"beats_book": False, "n_book_games": 36}
+    legs[1]["eligibility"] = {"beats_book": True, "brier_delta_vs_book": -0.020014}
+    legs[1]["calibration"] = {"beats_book": True, "n_book_games": 40}
+    card = render_card(receipt)
+    # Sign follows the ledger convention: positive delta means the model trails.
+    assert "book: trails (+0.0104 over 36 paired games)" in card
+    assert "book: beaten (-0.0200 over 40 paired games)" in card
+    assert "UNMEASURED" not in card
+
+
+def test_receipt_without_book_fields_renders_exactly_as_before(tmp_path):
+    """Old receipts carry no calibration/eligibility: no invented verdicts."""
+    league, rows = _pool(tmp_path)
+    receipt, _ = _freeze(tmp_path, rows, league=league)
+    for leg in receipt["accas"][0]["legs"]:
+        leg.pop("calibration", None)
+        leg.pop("eligibility", None)
+    card = render_card(receipt)
+    assert "book:" not in card
+    assert "book n>=" not in card
+    assert "UNMEASURED" not in card
+    assert "calibrated n>=30" in card
+    assert "MONEYLINE" in card

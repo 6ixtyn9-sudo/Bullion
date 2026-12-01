@@ -1985,6 +1985,67 @@ def _books(position: Dict[str, Any]) -> str:
     return ", ".join(position.get("bookmakers") or []) or "multiple/no book"
 
 
+def _book_gate_text(policy: Dict[str, Any]) -> str:
+    """The book-benchmark gate as the frozen policy states it, or ``""``.
+
+    The card lists the gates a ticket had to clear. Until this line existed the
+    book gate was the one gate that never appeared: a reader of a cold-start
+    ticket saw ``calibrated n>=30`` and nothing that said the model-vs-book
+    comparison — a separate floor — had never been evaluated.
+    """
+    floor = policy.get("min_book_brier_games")
+    if not isinstance(floor, int) or isinstance(floor, bool) or floor <= 0:
+        return ""
+    text = f"book n>={floor}"
+    if policy.get("require_model_beats_book_brier"):
+        text += " & must beat book"
+    return text
+
+
+def _book_verdict_line(leg: Dict[str, Any], policy: Dict[str, Any]) -> Optional[str]:
+    """Per-leg book-benchmark state, including ``UNMEASURED``.
+
+    ``beats_book`` is ``None`` whenever fewer than ``min_book_brier_games``
+    paired model-vs-book settlements exist, and the gate then admits the leg
+    without the comparison ever running. Printing that state is the disclosure:
+    an unmeasured admission must not read like a measured one. Old receipts
+    that carry neither field render nothing rather than guessing.
+    """
+    calibration = leg.get("calibration") or {}
+    eligibility = leg.get("eligibility") or {}
+    beats = eligibility.get("beats_book")
+    if beats is None:
+        beats = calibration.get("beats_book")
+    n_book = calibration.get("n_book_games")
+    floor = policy.get("min_book_brier_games")
+    delta = eligibility.get("brier_delta_vs_book")
+    if delta is None:
+        delta = calibration.get("brier_delta_vs_book")
+    paired = isinstance(n_book, int) and not isinstance(n_book, bool)
+    floored = isinstance(floor, int) and not isinstance(floor, bool)
+    if beats is None and not paired:
+        return None
+    if beats is True or beats is False:
+        verdict = "beaten" if beats is True else "trails"
+        over = f"over {n_book:g} paired games" if paired else "over paired games"
+        try:
+            verdict = f"book: {verdict} ({float(delta):+.4f} {over})"
+        except (TypeError, ValueError):
+            verdict = f"book: {verdict} ({over})"
+    elif paired and floored and n_book < floor:
+        verdict = f"book: UNMEASURED ({n_book} of {floor} paired games)"
+    elif paired:
+        verdict = f"book: no verdict ({n_book} paired games)"
+    else:
+        verdict = "book: UNMEASURED (no paired games)"
+    parts = [verdict]
+    if eligibility.get("cold_start_admitted"):
+        parts.append("cold-start admission")
+    if eligibility.get("prior_roi_cold_start_provisional"):
+        parts.append("ROI cold start (0 settled rows)")
+    return " · ".join(parts)
+
+
 def render_card(
     receipt: Dict[str, Any],
     *,
@@ -2026,6 +2087,8 @@ def render_card(
     if not positions:
         lines.extend(["NO PAPER BET — no single or multi-leg paper ticket at publication.", ""])
     indexes: Dict[str, int] = {}
+    policy = receipt.get("selection_policy") or {}
+    unmeasured_legs = 0
     for position in positions:
         status = str(position.get("grade_status") or "pending")
         profit = position.get("profit_units")
@@ -2060,8 +2123,12 @@ def render_card(
                 f"TIP-OFF {_sast(leg.get('scheduled_utc'))}"
             )
             lines.append(f"      {_selection_label(leg)} {price_text} {detail}")
+            book_line = _book_verdict_line(leg, policy)
+            if book_line:
+                lines.append(f"      {book_line}")
+                if book_line.startswith("book: UNMEASURED"):
+                    unmeasured_legs += 1
         lines.append("")
-    policy = receipt.get("selection_policy") or {}
     leg_range = _leg_range_label(policy)
     ranking = (
         f"{policy.get('ranking_metric')} · "
@@ -2070,15 +2137,30 @@ def render_card(
         if policy.get("ranking_metric")
         else ""
     )
+    book_gate = _book_gate_text(policy)
+    gates_line = (
+        "gates: named-book pre-tip only · calibrated n>="
+        f"{policy.get('min_samples', DEFAULT_MIN_SAMPLES)} · "
+        f"brier<={policy.get('brier_cap') or DEFAULT_BRIER_CAP_2WAY} · "
+        + (f"{book_gate} · " if book_gate else "")
+        + f"legs {policy.get('min_leg_odds')}-{policy.get('max_leg_odds')} · "
+        f"accas {leg_range} · limit {policy.get('limit')}"
+    )
     lines.extend(
         [
             f"DECISION FROZEN AT {_clock(receipt.get('frozen_at'))}",
-            "gates: named-book pre-tip only · calibrated n>="
-            f"{policy.get('min_samples', DEFAULT_MIN_SAMPLES)} · "
-            f"brier<={policy.get('brier_cap') or DEFAULT_BRIER_CAP_2WAY} · "
-            f"legs {policy.get('min_leg_odds')}-{policy.get('max_leg_odds')} · "
-            f"accas {leg_range} · limit {policy.get('limit')}"
-            + (f"\nranking: {ranking} · staking flat" if ranking else ""),
+            gates_line + (f"\nranking: {ranking} · staking flat" if ranking else ""),
+        ]
+    )
+    if unmeasured_legs:
+        total_legs = sum(len(position.get("legs") or []) for position in positions)
+        lines.append(
+            f"book benchmark UNMEASURED on {unmeasured_legs} of {total_legs} leg(s): "
+            "the book gate could not be evaluated, so admission rested on "
+            "calibration, price, and cold-start rules alone."
+        )
+    lines.extend(
+        [
             "Selections, prices, and stakes stay frozen; displayed grades refresh "
             "when reconciled results arrive.",
             "No profit, edge, or readiness claim is made from an unsettled paper card.",
