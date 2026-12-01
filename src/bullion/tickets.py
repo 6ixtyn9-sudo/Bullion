@@ -1598,7 +1598,12 @@ def settle_lane(
             or receipt.get("target_date")
             or (receipt_match or no_bet_match).group(1)
         )
-        if schema == TICKET_SCHEMA:
+        # A no-bet day is a frozen decision too, and the receipt alone is not
+        # readable evidence for anyone who is not going to parse JSON: the pool
+        # it priced, the gate line it failed, and the counts it failed on all
+        # belong on a card. Ticket receipts win if a lane ever has both for one
+        # day, so a published ticket is never shadowed by a no-bet view.
+        if schema in {TICKET_SCHEMA, NO_BET_SCHEMA}:
             graded_receipts.append((str(day), receipt))
         history.append(
             {
@@ -2076,9 +2081,26 @@ def render_card(
             f"CURRENT PAPER BANK (all dates): {bank:.3f} units · "
             f"free {free:.3f} / reserved {reserved:.3f}"
         )
+    decision = receipt.get("ticket_decision") or {}
+    no_bet_day = not positions and str(receipt.get("schema_version")) == NO_BET_SCHEMA
+    if no_bet_day:
+        priced = decision.get("candidate_count")
+        eligible = decision.get("eligible_count")
+        counts = (
+            f"pool {priced} priced · {eligible} eligible · "
+            if isinstance(priced, int) and isinstance(eligible, int)
+            else ""
+        )
+        reason = str(receipt.get("reason") or "")
+        header = (
+            f"no paper bet · {counts}day frozen · times in SAST"
+            + (f"\nreason: {reason}" if reason else "")
+        )
+    else:
+        header = f"{', '.join(labels) or '0 paper positions'} · 1 ticket publication · times in SAST"
     lines.extend(
         [
-            f"{', '.join(labels) or '0 paper positions'} · 1 ticket publication · times in SAST",
+            header,
             "PAPER ONLY — flat one unit per position; no automatic betting writes.",
             "Frozen tickets retain their original decision basis; empty scans do not cancel them.",
             "",

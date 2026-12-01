@@ -32,6 +32,7 @@ from bullion.tickets import (
     RANKING_METRIC_BLEND,
     RANKING_METRIC_KELLY,
     GatePolicy,
+    NO_BET_SCHEMA,
     attach_quotes,
     build_accas,
     eligible_rows,
@@ -2860,3 +2861,71 @@ def test_receipt_without_book_fields_renders_exactly_as_before(tmp_path):
     assert "UNMEASURED" not in card
     assert "calibrated n>=30" in card
     assert "MONEYLINE" in card
+
+
+def _no_bet_receipt(*, priced: int = 7, eligible: int = 0) -> dict:
+    return {
+        "schema_version": NO_BET_SCHEMA,
+        "date": "2026-12-01",
+        "target_date": "2026-12-01",
+        "league": "eng.1",
+        "decision_id": "a" * 20,
+        "frozen_at": "2026-12-01T10:15:21Z",
+        "captured_at": "2026-12-01T10:15:21Z",
+        "status": "frozen_no_bet",
+        "paper_only": True,
+        "reason": "no_qualifying_pre_tip_ticket_at_decision_cutoff",
+        "candidate_pool": [],
+        "positions": [],
+        "ticket_decision": {"candidate_count": priced, "eligible_count": eligible},
+        "selection_policy": {
+            "min_samples": 30,
+            "brier_cap": 0.22,
+            "min_book_brier_games": 30,
+            "require_model_beats_book_brier": True,
+            "min_leg_odds": 1.2,
+            "max_leg_odds": 3.0,
+            "min_legs": 2,
+            "max_legs": 3,
+            "limit": 3,
+            "ranking_metric": "kelly_log_growth",
+        },
+    }
+
+
+def test_a_no_bet_day_renders_a_card_naming_what_it_priced(tmp_path):
+    """A no-bet receipt is a decision, and it must be readable as one.
+
+    The eng.1 2026-12-01 receipt froze ``pool 7 / 0 eligible`` and shipped as
+    JSON only — no card — so the one artifact the zero-ticket audit is about
+    had no human-readable statement of the gate basis it failed.
+    """
+    card = render_card(_no_bet_receipt())
+    assert "no paper bet · pool 7 priced · 0 eligible · day frozen" in card
+    assert "reason: no_qualifying_pre_tip_ticket_at_decision_cutoff" in card
+    assert "NO PAPER BET — no single or multi-leg paper ticket" in card
+    # The gate line is the same one a ticket card would show.
+    assert "book n>=30 & must beat book" in card
+    assert "calibrated n>=30" in card
+    # No positions, so no leg lines and no unmeasured-leg footnote.
+    assert "UNMEASURED on" not in card
+    assert "MONEYLINE" not in card
+
+
+def test_settle_lane_writes_a_card_for_a_frozen_no_bet_day(tmp_path):
+    """The card is written by the settle pass, so no-bet days need to be in it."""
+    lane = tmp_path / "eng.1"
+    lane.mkdir(parents=True)
+    receipt = _no_bet_receipt()
+    (lane / "auto_tickets_2026-12-01_no_bet.json").write_text(
+        json.dumps(receipt), encoding="utf-8"
+    )
+    settle_lane(tmp_path, LEAGUES["eng.1"], {})
+    card_path = lane / "auto_tickets_2026-12-01.txt"
+    assert card_path.exists(), "a frozen no-bet day must publish a card"
+    card = card_path.read_text(encoding="utf-8")
+    assert "pool 7 priced · 0 eligible" in card
+    assert "gates:" in card
+    # The receipt itself is evidence and must not be rewritten by the render.
+    frozen = json.loads((lane / "auto_tickets_2026-12-01_no_bet.json").read_text())
+    assert frozen["decision_id"] == receipt["decision_id"]
