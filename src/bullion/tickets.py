@@ -653,6 +653,12 @@ def roi_band(
             "status": "cold_start",
             "n": 0,
             "roi": None,
+            # The floor travels with the count on every other status; a cold
+            # start that omits it made the coverage dump read
+            # ``{"n": 0, "minimum_samples": null}``, which is a count with no
+            # standard to judge it against — the exact pairing the diagnostic
+            # exists to preserve.
+            "minimum_samples": min_samples,
             "weight": 0.0,
             "provisional": True,
             "flag": "prior_roi_cold_start_provisional",
