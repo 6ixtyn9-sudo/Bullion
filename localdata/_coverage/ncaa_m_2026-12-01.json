@@ -12,22 +12,30 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-01T19:16:03Z",
+  "generated_utc": "2026-12-01T21:16:06Z",
   "run": {
     "candidate_pool": 306,
     "cutoff_utc": null,
     "day": "2026-12-01",
     "diagnostics": {
-      "earliest_quote_observed_utc": "2026-12-01T19:15:28Z",
+      "any_blocker_counts": {
+        "brier_above_lane_cap": 306,
+        "calibration_not_sufficient_for_accas": 306,
+        "edge_above_sanity_cap": 7,
+        "non_positive_expected_value": 214,
+        "prior_roi_insufficient_sample": 306,
+        "worse_than_book": 306
+      },
+      "earliest_quote_observed_utc": "2026-12-01T21:15:42Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 81,
-        "edge_above_sanity_cap": 9,
-        "non_positive_expected_value": 216
+        "calibration_not_sufficient_for_accas": 85,
+        "edge_above_sanity_cap": 7,
+        "non_positive_expected_value": 214
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-01T06:15:55Z",
-        "latest_created_utc": "2026-12-01T19:16:02Z",
-        "n": 824,
+        "latest_created_utc": "2026-12-01T21:16:06Z",
+        "n": 854,
         "observed_day": "2026-12-01"
       },
       "frozen_scan_pool": {
@@ -35,10 +43,10 @@
         "sample": [
           {
             "book": "DraftKings",
-            "line": 148.5,
+            "line": 149.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.900900900900901,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9433962264150944,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -50,10 +58,10 @@
           },
           {
             "book": "DraftKings",
-            "line": 148.5,
+            "line": 149.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.925925925925926,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8771929824561404,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -67,8 +75,8 @@
             "book": "DraftKings",
             "line": -8.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8928571428571428,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8620689655172413,
             "reasons": [
               "calibration_not_sufficient_for_accas",
               "brier_above_lane_cap",
@@ -81,8 +89,8 @@
             "book": "DraftKings",
             "line": -8.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.925925925925926,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9615384615384617,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -96,8 +104,8 @@
             "book": "DraftKings",
             "line": -8.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8928571428571428,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8620689655172413,
             "reasons": [
               "calibration_not_sufficient_for_accas",
               "brier_above_lane_cap",
@@ -110,8 +118,8 @@
             "book": "DraftKings",
             "line": -8.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.925925925925926,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9615384615384617,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -123,9 +131,96 @@
           },
           {
             "book": "DraftKings",
-            "line": 148.5,
+            "line": 147.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8695652173913042,
+            "reasons": [
+              "non_positive_expected_value",
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "over"
+          },
+          {
+            "book": "DraftKings",
+            "line": 147.5,
+            "market": "total",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9523809523809523,
+            "reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "under"
+          },
+          {
+            "book": "DraftKings",
+            "line": -2.5,
+            "market": "spread",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
+            "reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "home"
+          },
+          {
+            "book": "DraftKings",
+            "line": -2.5,
+            "market": "spread",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9345794392523366,
+            "reasons": [
+              "non_positive_expected_value",
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "away"
+          },
+          {
+            "book": "DraftKings",
+            "line": -2.5,
+            "market": "spread",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
+            "reasons": [
+              "non_positive_expected_value",
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "home"
+          },
+          {
+            "book": "DraftKings",
+            "line": -2.5,
+            "market": "spread",
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9345794392523366,
+            "reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book",
+              "prior_roi_insufficient_sample"
+            ],
+            "selection": "away"
+          },
+          {
+            "book": "DraftKings",
+            "line": 155.5,
+            "market": "total",
+            "observed_utc": "2026-12-01T21:15:42Z",
             "price": 1.9345794392523366,
             "reasons": [
               "non_positive_expected_value",
@@ -138,9 +233,9 @@
           },
           {
             "book": "DraftKings",
-            "line": 148.5,
+            "line": 155.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
+            "observed_utc": "2026-12-01T21:15:42Z",
             "price": 1.8849557522123894,
             "reasons": [
               "non_positive_expected_value",
@@ -153,39 +248,10 @@
           },
           {
             "book": "DraftKings",
-            "line": -3.5,
+            "line": -26.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.970873786407767,
-            "reasons": [
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "home"
-          },
-          {
-            "book": "DraftKings",
-            "line": -3.5,
-            "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.847457627118644,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "away"
-          },
-          {
-            "book": "DraftKings",
-            "line": -3.5,
-            "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.970873786407767,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -197,71 +263,11 @@
           },
           {
             "book": "DraftKings",
-            "line": -3.5,
+            "line": -26.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.847457627118644,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "away"
-          },
-          {
-            "book": "DraftKings",
-            "line": 156.5,
-            "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
+            "observed_utc": "2026-12-01T21:15:42Z",
             "price": 1.9345794392523366,
             "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "over"
-          },
-          {
-            "book": "DraftKings",
-            "line": 156.5,
-            "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8849557522123894,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "under"
-          },
-          {
-            "book": "DraftKings",
-            "line": -27.5,
-            "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.9433962264150944,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "worse_than_book",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "home"
-          },
-          {
-            "book": "DraftKings",
-            "line": -27.5,
-            "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8771929824561404,
-            "reasons": [
               "calibration_not_sufficient_for_accas",
               "brier_above_lane_cap",
               "worse_than_book",
@@ -271,10 +277,10 @@
           },
           {
             "book": "DraftKings",
-            "line": -27.5,
+            "line": -26.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.9433962264150944,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -286,10 +292,10 @@
           },
           {
             "book": "DraftKings",
-            "line": -27.5,
+            "line": -26.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8771929824561404,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9345794392523366,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -303,7 +309,7 @@
             "book": "DraftKings",
             "line": 146.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
+            "observed_utc": "2026-12-01T21:15:42Z",
             "price": 1.9090909090909092,
             "reasons": [
               "non_positive_expected_value",
@@ -318,7 +324,7 @@
             "book": "DraftKings",
             "line": 146.5,
             "market": "total",
-            "observed_utc": "2026-12-01T19:15:28Z",
+            "observed_utc": "2026-12-01T21:15:42Z",
             "price": 1.9090909090909092,
             "reasons": [
               "non_positive_expected_value",
@@ -333,8 +339,8 @@
             "book": "DraftKings",
             "line": 9.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8547008547008548,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9345794392523366,
             "reasons": [
               "edge_above_sanity_cap",
               "calibration_not_sufficient_for_accas",
@@ -348,8 +354,8 @@
             "book": "DraftKings",
             "line": 9.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.9615384615384617,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -363,8 +369,8 @@
             "book": "DraftKings",
             "line": 9.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.8547008547008548,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.9345794392523366,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -378,9 +384,10 @@
             "book": "DraftKings",
             "line": 9.5,
             "market": "spread",
-            "observed_utc": "2026-12-01T19:15:28Z",
-            "price": 1.9615384615384617,
+            "observed_utc": "2026-12-01T21:15:42Z",
+            "price": 1.8849557522123894,
             "reasons": [
+              "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
               "brier_above_lane_cap",
               "worse_than_book",
@@ -391,7 +398,7 @@
         ],
         "sample_size": 24
       },
-      "latest_quote_observed_utc": "2026-12-01T19:15:28Z",
+      "latest_quote_observed_utc": "2026-12-01T21:15:42Z",
       "prior_roi_bands": {
         "spread": {
           "minimum_samples": 20,
@@ -501,6 +508,12 @@
       },
       {
         "field": "pickcenter",
+        "game_id": "401921159",
+        "league": "ncaa_m",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
         "game_id": "401917906",
         "league": "ncaa_m",
         "reason": "no odds offers on event"
@@ -508,12 +521,6 @@
       {
         "field": "pickcenter",
         "game_id": "401928361",
-        "league": "ncaa_m",
-        "reason": "no odds offers on event"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401921159",
         "league": "ncaa_m",
         "reason": "no odds offers on event"
       },
@@ -532,12 +539,6 @@
       {
         "field": "pickcenter",
         "game_id": "401929440",
-        "league": "ncaa_m",
-        "reason": "no odds offers on event"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401925081",
         "league": "ncaa_m",
         "reason": "no odds offers on event"
       },
@@ -567,6 +568,12 @@
       },
       {
         "field": "pickcenter",
+        "game_id": "401925081",
+        "league": "ncaa_m",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
         "game_id": "401929412",
         "league": "ncaa_m",
         "reason": "no odds offers on event"
@@ -591,18 +598,6 @@
       },
       {
         "field": "pickcenter.absent",
-        "game_id": "401921159",
-        "league": "ncaa_m",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401921159",
-        "league": "ncaa_m",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
         "game_id": "401929615",
         "league": "ncaa_m",
         "reason": "no pickcenter/odds entries"
@@ -639,18 +634,6 @@
       },
       {
         "field": "pickcenter.absent",
-        "game_id": "401925081",
-        "league": "ncaa_m",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401925081",
-        "league": "ncaa_m",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
         "game_id": "401926107",
         "league": "ncaa_m",
         "reason": "no pickcenter/odds entries"
@@ -682,6 +665,18 @@
       {
         "field": "pickcenter",
         "game_id": "401918457",
+        "league": "ncaa_m",
+        "reason": "no pre-tip quote for forecast"
+      },
+      {
+        "field": "pickcenter.absent",
+        "game_id": "401925081",
+        "league": "ncaa_m",
+        "reason": "no pickcenter/odds entries"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401925081",
         "league": "ncaa_m",
         "reason": "no pre-tip quote for forecast"
       },
