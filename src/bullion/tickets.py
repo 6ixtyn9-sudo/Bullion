@@ -1996,6 +1996,46 @@ def _books(position: Dict[str, Any]) -> str:
     return ", ".join(position.get("bookmakers") or []) or "multiple/no book"
 
 
+def _basis_gap_line(receipt: Dict[str, Any]) -> Optional[str]:
+    """Say when the deciding tick was later than the planned cutoff.
+
+    ``decision_cutoff`` is a floor, not a timestamp: the freeze happens on the
+    first tick at or after it, using *that* tick's board. With a 15-minute cron
+    the gap is 15 minutes; with an hour's gap in the schedule (nba's 18:00Z
+    cutoff, whose next tick is 19:15Z) the frozen prices are 75 minutes newer
+    than the cutoff the receipt records. Nothing on the card said so, and a
+    reader would take ``planned_cutoff_utc`` for the basis of the decision.
+    """
+    planned = (receipt.get("ticket_decision") or {}).get("planned_cutoff_utc")
+    if not planned:
+        return None
+    stamps: List[str] = []
+    for leg in _positions(receipt):
+        for row in leg.get("legs") or []:
+            stamp = (row.get("price_evidence") or {}).get("observed_utc")
+            if isinstance(stamp, str) and stamp:
+                stamps.append(stamp)
+    if not stamps:
+        fallback = receipt.get("captured_at")
+        if isinstance(fallback, str) and fallback:
+            stamps.append(fallback)
+    if not stamps:
+        return None
+    basis = max(stamps)
+    try:
+        gap_minutes = int(
+            (parse_utc(basis) - parse_utc(planned)).total_seconds() // 60
+        )
+    except (TypeError, ValueError):
+        return None
+    if gap_minutes < 1:
+        return None
+    return (
+        f"decision basis {_clock(basis)} from quotes observed then · "
+        f"planned cutoff {_clock(planned)} (+{gap_minutes} min later)"
+    )
+
+
 def _book_gate_text(policy: Dict[str, Any]) -> str:
     """The book-benchmark gate as the frozen policy states it, or ``""``.
 
@@ -2185,6 +2225,9 @@ def render_card(
             gates_line + (f"\nranking: {ranking} · staking flat" if ranking else ""),
         ]
     )
+    gap_line = _basis_gap_line(receipt)
+    if gap_line:
+        lines.append(gap_line)
     if unmeasured_legs:
         total_legs = sum(len(position.get("legs") or []) for position in positions)
         lines.append(
