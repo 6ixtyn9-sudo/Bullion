@@ -815,3 +815,77 @@ def test_refresh_drains_the_newest_backlog_first(tmp_path, monkeypatch):
     assert client.calls == ["old3", "old2"], "yesterday's finals drain before the tail"
     backlog = [gap for gap in gaps if gap.field == "summary.refresh.backlog"]
     assert backlog and "drains the newest 2" in backlog[0].reason
+
+
+def test_coverage_records_first_blocker_funnel_and_band_floors(tmp_path):
+    """A receipt lists every reason a leg carries, so "which gate stopped this
+    lane" is unreadable; the first blocker makes the funnel additive, and a band
+    is only meaningful next to the floor it is judged against."""
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        run = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T10:00:00Z",
+            probe_report=_probe_report(),
+        )
+    coverage = json.loads(
+        (tmp_path / "_coverage" / f"nhl_{DAY}.json").read_text(encoding="utf-8")
+    )
+    diagnostics = coverage["run"]["diagnostics"]
+    counts = diagnostics["first_blocker_counts"]
+    assert sum(counts.values()) == run.candidate_pool, "counts must partition the pool"
+    assert run.candidate_pool > 0, "the synthetic slate is priced, so there is a funnel"
+    for band in diagnostics["prior_roi_bands"].values():
+        assert band["status"] is not None
+        assert "minimum_samples" in band
+
+
+def test_frozen_rescan_persists_the_pool_it_discarded(tmp_path):
+    """Write-once means a later tick's pool is thrown away. Without this sample a
+    leg that turns eligible after the lock leaves only a count behind."""
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T15:00:00Z",
+            probe_report=_probe_report(),
+        )
+        frozen = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:30:00Z",
+            probe_report=_probe_report(),
+        )
+    assert frozen.status in {"already_frozen_no_bet", "already_frozen"}
+    coverage = json.loads(
+        (tmp_path / "_coverage" / f"nhl_{DAY}.json").read_text(encoding="utf-8")
+    )
+    scan = coverage["run"]["diagnostics"]["frozen_scan_pool"]
+    assert scan["legs_total"] == frozen.candidate_pool
+    assert scan["sample_size"] == len(scan["sample"]) <= 24
+    for leg in scan["sample"]:
+        assert set(leg) == {"market", "selection", "line", "price", "book", "observed_utc", "reasons"}
+    blockers = [bool(leg["reasons"]) for leg in scan["sample"]]
+    assert blockers == sorted(blockers), "eligible legs lead the sample"
+
+
+def test_malformed_pool_rows_cannot_break_diagnostics():
+    """Instrumentation is not allowed to cost the lane that carries it."""
+    run = runner_module.LaneRun(lane="nhl", day=DAY, status="pre_cutoff_scan")
+    runner_module._record_pool_diagnostics(
+        run, [None, 5, {"eligibility": None}], {"moneyline": None}  # type: ignore[list-item]
+    )
+    runner_module._record_frozen_scan_sample(run, [None, 7, {"market": "moneyline"}])
+    assert run.diagnostics["first_blocker_counts"] == {"malformed_row": 2, "eligible": 1}
+    assert run.diagnostics["frozen_scan_pool"]["legs_total"] == 3
