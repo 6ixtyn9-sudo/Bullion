@@ -94,6 +94,9 @@ class LaneRun:
     cutoff_utc: Optional[str] = None
     receipt_path: Optional[str] = None
     gaps: List[CoverageGap] = field(default_factory=list)
+    #: Why this lane's pool became a ticket or did not. Instrumentation only:
+    #: nothing downstream reads it back, and it never decides anything.
+    diagnostics: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         payload = {key: value for key, value in self.__dict__.items() if key != "gaps"}
@@ -747,6 +750,7 @@ def run_lane(
     run.candidate_pool = len(pool_rows)
     eligible = eligible_rows(pool_rows, policy=policy)
     run.eligible_legs = len(eligible)
+    _record_pool_diagnostics(run, pool_rows, prior_roi_by_market)
     tickets = build_accas(
         eligible,
         min_legs=eff_min_legs,
@@ -775,6 +779,7 @@ def run_lane(
     if locked is not None:
         run.status = locked
         run.reason = f"{day} already frozen under a write-once receipt"
+        _record_frozen_scan_sample(run, pool_rows)
         return finish()
 
     tips = [forecast.scheduled_utc for forecast in forecasts] or [
@@ -923,6 +928,102 @@ def _existing_lock(localdata: Path, league: League, day: str) -> Optional[str]:
     if (lane_dir / f"auto_tickets_{day}_decision.json").exists():
         return "already_frozen"
     return None
+
+
+#: A frozen day is re-scanned by every later tick and that pool is then thrown
+#: away, so "a leg became eligible after the lock" survives only as a count.
+#: Bounded because the file is rewritten on every tick and the sample is ordered
+#: eligible-first, so the row that raised the question can never fall off the end.
+FROZEN_SCAN_SAMPLE = 24
+
+
+def _diagnostic_blocker(row: Dict[str, Any]) -> str:
+    """First reason a pool row was refused, or ``eligible`` when none applied."""
+    reasons = (row.get("eligibility") or {}).get("reasons") or []
+    return str(reasons[0]) if reasons else "eligible"
+
+
+def _record_pool_diagnostics(
+    run: LaneRun,
+    pool_rows: Sequence[Dict[str, Any]],
+    prior_roi_by_market: Optional[Dict[str, Dict[str, Any]]],
+) -> None:
+    """Record why this lane's pool did or did not become a ticket. Never decides.
+
+    A leg carries every reason at once, so "which gate stopped this lane" is not
+    readable from a receipt — every audit of a zero-ticket day has had to
+    reconstruct it by hand. Counting only the FIRST blocker keeps the funnel
+    additive (the counts sum to the pool size) without inventing a precedence the
+    gates do not have: it is the order ``score_forecasts`` appends them in, which
+    is the order they are evaluated in.
+
+    The bands are recorded with the floor they are judged against, because a
+    band's ``n`` is only meaningful next to ``minimum_samples``.
+    """
+    try:
+        counts: Dict[str, int] = {}
+        observed: List[str] = []
+        for row in pool_rows:
+            if not isinstance(row, dict):
+                counts["malformed_row"] = counts.get("malformed_row", 0) + 1
+                continue
+            key = _diagnostic_blocker(row)
+            counts[key] = counts.get(key, 0) + 1
+            stamp = (row.get("price_evidence") or {}).get("observed_utc")
+            if isinstance(stamp, str) and stamp:
+                observed.append(stamp)
+        bands: Dict[str, Any] = {}
+        for market, band in sorted((prior_roi_by_market or {}).items()):
+            if not isinstance(band, dict):
+                continue
+            bands[str(market)] = {
+                "n": band.get("n"),
+                "status": band.get("status"),
+                "minimum_samples": band.get("minimum_samples"),
+            }
+        run.diagnostics["first_blocker_counts"] = dict(
+            sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        )
+        run.diagnostics["prior_roi_bands"] = bands
+        if observed:
+            run.diagnostics["earliest_quote_observed_utc"] = min(observed)
+            run.diagnostics["latest_quote_observed_utc"] = max(observed)
+    except Exception:  # noqa: BLE001 - diagnostics must never cost a lane
+        run.diagnostics["pool_diagnostics_error"] = True
+
+
+def _record_frozen_scan_sample(run: LaneRun, pool_rows: Sequence[Dict[str, Any]]) -> None:
+    """Persist a bounded sample of the pool a frozen day's re-scan discarded.
+
+    A write-once lock means every later scan of that day is dropped, so a leg
+    that turns eligible at 14:15Z leaves behind only ``eligible_legs: 1``. That
+    count cannot say which leg, at what price, or what changed — which is the
+    question a lane frozen on a cold start leaves open every day.
+    """
+    try:
+        rows = [row for row in pool_rows if isinstance(row, dict)]
+        rows.sort(key=lambda row: 0 if _diagnostic_blocker(row) == "eligible" else 1)
+        sample: List[Dict[str, Any]] = []
+        for row in rows[:FROZEN_SCAN_SAMPLE]:
+            evidence = row.get("price_evidence") or {}
+            sample.append(
+                {
+                    "market": row.get("market"),
+                    "selection": row.get("selection"),
+                    "line": row.get("line"),
+                    "price": evidence.get("selected_decimal_price"),
+                    "book": evidence.get("book"),
+                    "observed_utc": evidence.get("observed_utc"),
+                    "reasons": list((row.get("eligibility") or {}).get("reasons") or []),
+                }
+            )
+        run.diagnostics["frozen_scan_pool"] = {
+            "legs_total": len(pool_rows),
+            "sample_size": len(sample),
+            "sample": sample,
+        }
+    except Exception:  # noqa: BLE001 - diagnostics must never cost a lane
+        run.diagnostics["frozen_scan_error"] = True
 
 
 def _write_coverage(localdata: Path, league: League, day: str, run: LaneRun) -> None:
