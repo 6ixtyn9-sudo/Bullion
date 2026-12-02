@@ -12,49 +12,50 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-02T06:15:36Z",
+  "generated_utc": "2026-12-02T10:15:29Z",
   "run": {
     "candidate_pool": 66,
     "cutoff_utc": "2026-12-02T18:00:00Z",
     "day": "2026-12-02",
     "diagnostics": {
       "any_blocker_counts": {
+        "book_benchmark_implausible": 44,
         "brier_above_lane_cap": 44,
         "calibration_not_sufficient_for_accas": 44,
-        "edge_above_sanity_cap": 14,
-        "non_positive_expected_value": 42,
+        "edge_above_sanity_cap": 11,
+        "non_positive_expected_value": 46,
         "price_outside_ticket_band": 10,
-        "prior_roi_insufficient_sample": 66
+        "prior_roi_insufficient_sample": 66,
+        "worse_than_book": 66
       },
-      "earliest_quote_observed_utc": "2026-12-02T06:15:31Z",
+      "earliest_quote_observed_utc": "2026-12-02T10:15:24Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 9,
-        "edge_above_sanity_cap": 8,
-        "non_positive_expected_value": 38,
-        "price_outside_ticket_band": 10,
-        "prior_roi_insufficient_sample": 1
+        "edge_above_sanity_cap": 5,
+        "non_positive_expected_value": 42,
+        "price_outside_ticket_band": 10
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-02T06:15:34Z",
-        "latest_created_utc": "2026-12-02T06:15:34Z",
-        "n": 132,
+        "latest_created_utc": "2026-12-02T10:15:28Z",
+        "n": 184,
         "observed_day": "2026-12-02"
       },
-      "latest_quote_observed_utc": "2026-12-02T06:15:31Z",
+      "latest_quote_observed_utc": "2026-12-02T10:15:24Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 20,
-          "n": 6,
+          "n": 8,
           "status": "insufficient_sample"
         },
         "spread": {
           "minimum_samples": 20,
-          "n": 9,
+          "n": 15,
           "status": "insufficient_sample"
         },
         "total": {
           "minimum_samples": 20,
-          "n": 4,
+          "n": 6,
           "status": "insufficient_sample"
         }
       }
@@ -110,6 +111,30 @@
         "game_id": "401910074",
         "league": "nba",
         "reason": "no odds offers on event"
+      },
+      {
+        "field": "calibration.book_benchmark_implausible",
+        "game_id": "",
+        "league": "nba",
+        "reason": "moneyline book Brier 0.2620 on 30 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+      },
+      {
+        "field": "calibration.book_benchmark_implausible",
+        "game_id": "",
+        "league": "nba",
+        "reason": "moneyline book Brier 0.2620 on 30 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+      },
+      {
+        "field": "calibration.book_benchmark_implausible",
+        "game_id": "",
+        "league": "nba",
+        "reason": "spread book Brier 0.2502 on 30 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+      },
+      {
+        "field": "calibration.book_benchmark_implausible",
+        "game_id": "",
+        "league": "nba",
+        "reason": "spread book Brier 0.2502 on 30 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
       }
     ],
     "lane": "nba",
