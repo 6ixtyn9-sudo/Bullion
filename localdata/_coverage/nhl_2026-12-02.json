@@ -1,0 +1,137 @@
+{
+  "gate": {
+    "brier_cap": 0.25,
+    "brier_cap_three_way": 0.22,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
+    "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
+    "min_leg_odds": 1.2,
+    "min_roi_samples": 20,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
+    "require_named_book": true
+  },
+  "generated_utc": "2026-12-02T06:15:27Z",
+  "run": {
+    "candidate_pool": 18,
+    "cutoff_utc": "2026-12-02T14:00:00Z",
+    "day": "2026-12-02",
+    "diagnostics": {
+      "any_blocker_counts": {
+        "book_benchmark_implausible": 6,
+        "brier_above_lane_cap": 6,
+        "calibration_not_sufficient_for_accas": 6,
+        "non_positive_expected_value": 13,
+        "prior_roi_insufficient_sample": 18,
+        "worse_than_book": 12
+      },
+      "earliest_quote_observed_utc": "2026-12-02T06:15:19Z",
+      "first_blocker_counts": {
+        "non_positive_expected_value": 13,
+        "worse_than_book": 5
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-02T06:15:25Z",
+        "latest_created_utc": "2026-12-02T06:15:25Z",
+        "n": 18,
+        "observed_day": "2026-12-02"
+      },
+      "latest_quote_observed_utc": "2026-12-02T06:15:19Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 20,
+          "n": 2,
+          "status": "insufficient_sample"
+        },
+        "spread": {
+          "minimum_samples": 20,
+          "n": 2,
+          "status": "insufficient_sample"
+        },
+        "total": {
+          "minimum_samples": 20,
+          "n": 6,
+          "status": "insufficient_sample"
+        }
+      }
+    },
+    "eligible_legs": 0,
+    "forecasts": 18,
+    "games": 12,
+    "gaps": [
+      {
+        "field": "pickcenter",
+        "game_id": "401892831",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892833",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892834",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892832",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892835",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892836",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892837",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892838",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892839",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "calibration.book_benchmark_implausible",
+        "game_id": "",
+        "league": "nhl",
+        "reason": "total book Brier 0.2567 on 30 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+      }
+    ],
+    "lane": "nhl",
+    "reason": "decision cutoff 2026-12-02T14:00:00Z not reached; scan only",
+    "receipt_path": null,
+    "refreshed_finals": 0,
+    "status": "pre_cutoff_scan",
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 0
+  },
+  "schema_version": "bullion.lane_run"
+}
