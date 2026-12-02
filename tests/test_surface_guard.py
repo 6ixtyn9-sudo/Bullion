@@ -290,7 +290,17 @@ def test_no_surface_evidence_excludes_duplicates_in_actual_frozen_pool(tmp_path,
         _forecast(EMPIRICAL_SOURCE, market='total', selection='over', line=220.5),
     ]
     monkeypatch.setattr(runner, '_forecasts_for_game', lambda *args, **kwargs: forecasts)
-    # ML is unpermitted: no ML report can resolve the lane's source.
+    # No historical ML evidence: the fail-closed guard still applies.
+    original_reports = runner._reports
+
+    def no_surface_history(*args, **kwargs):
+        if kwargs.get('extra_segments'):
+            from types import SimpleNamespace
+
+            return {segment: SimpleNamespace(brier=None) for segment in kwargs['extra_segments']}
+        return original_reports(*args, **kwargs)
+
+    monkeypatch.setattr(runner, '_reports', no_surface_history)
     run = _run(tmp_path, probe=_probe('spread', 'total'), monkeypatch=monkeypatch, prefer=None)
     receipt = _receipt(tmp_path)
     assert receipt['selection_policy']['surface_resolution'] == 'no_surface_evidence'
@@ -300,3 +310,67 @@ def test_no_surface_evidence_excludes_duplicates_in_actual_frozen_pool(tmp_path,
     assert any(g.field == 'surface.ambiguous_wager' and '1 wager identities' in g.reason
                for g in run.gaps)
     assert run.candidate_pool == 1
+
+
+def test_unpermitted_moneyline_history_resolves_surface_without_admitting_moneyline(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    import bullion.runner as runner
+
+    forecasts = [
+        _forecast(EMPIRICAL_SOURCE), _forecast(BPI_SOURCE),
+        _forecast(EMPIRICAL_SOURCE, market="total", selection="over", line=220.5),
+    ]
+    monkeypatch.setattr(runner, "_forecasts_for_game", lambda *args, **kwargs: forecasts)
+    original_reports = runner._reports
+    seen = []
+
+    def reports_with_history(*args, **kwargs):
+        segments = kwargs.get("extra_segments", ())
+        if segments:
+            seen.extend(segments)
+            return {
+                segment: SimpleNamespace(brier=0.18 if segment[3] == EMPIRICAL_SOURCE else 0.22)
+                for segment in segments
+            }
+        return original_reports(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_reports", reports_with_history)
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_calibration(store)
+        run = run_lane(
+            league=LEAGUES["nba"], day=DAY, store=store, localdata=tmp_path,
+            client=_client(), as_of_utc="2026-11-28T19:00:00Z",
+            probe_report=_probe("spread", "total"),
+        )
+    receipt = _receipt(tmp_path)
+    assert {s[3] for s in seen} == {EMPIRICAL_SOURCE, BPI_SOURCE}
+    assert all(s[1:3] == ("moneyline", "full_game") for s in seen)
+    assert receipt["selection_policy"]["surface_resolution"] == EMPIRICAL_SOURCE
+    assert set(receipt["selection_policy"]["ticket_markets"]) == {"spread", "total"}
+    assert receipt["candidate_pool"]
+    assert {r["market"] for r in receipt["candidate_pool"]} <= {"spread", "total"}
+    assert {r["source"] for r in receipt["candidate_pool"]} == {EMPIRICAL_SOURCE}
+    assert not any(g.field == "surface.ambiguous_wager" for g in run.gaps)
+
+
+def test_research_moneyline_reports_use_ncaa_history_without_today_moneyline():
+    from bullion.runner import _reports
+
+    calls = []
+
+    class Book:
+        def report(self, segment, day, **kwargs):
+            calls.append((segment, day, kwargs))
+            return segment
+
+    league = LEAGUES["ncaa_m"]
+    segments = [
+        (league.key, "moneyline", "full_game", EMPIRICAL_SOURCE),
+        (league.key, "moneyline", "full_game", BPI_SOURCE),
+    ]
+    reports = _reports(Book(), league, [], DAY, extra_segments=segments)
+    assert set(reports) == set(segments)
+    assert all(day == DAY and kwargs["cap_vs_base_rate"] for _, day, kwargs in calls)
