@@ -12,18 +12,24 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-02T10:16:22Z",
+  "generated_utc": "2026-12-02T14:16:43Z",
   "run": {
     "candidate_pool": 0,
-    "cutoff_utc": "2026-12-02T14:00:00Z",
+    "cutoff_utc": "2026-12-02T18:00:00Z",
     "day": "2026-12-02",
     "diagnostics": {
       "any_blocker_counts": {},
       "first_blocker_counts": {},
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-02T14:16:43Z",
+        "latest_created_utc": "2026-12-02T14:16:43Z",
+        "n": 10,
+        "observed_day": "2026-12-02"
+      },
       "prior_roi_bands": {}
     },
     "eligible_legs": 0,
-    "forecasts": 0,
+    "forecasts": 10,
     "games": 96,
     "gaps": [
       {
@@ -377,12 +383,6 @@
       {
         "field": "pickcenter",
         "game_id": "401911742",
-        "league": "ncaa_w",
-        "reason": "no odds offers on event"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401927083",
         "league": "ncaa_w",
         "reason": "no odds offers on event"
       },
@@ -1031,18 +1031,6 @@
       {
         "field": "pickcenter",
         "game_id": "401911742",
-        "league": "ncaa_w",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
-        "game_id": "401927083",
-        "league": "ncaa_w",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401927083",
         "league": "ncaa_w",
         "reason": "no pre-tip quote for forecast"
       },
@@ -1480,7 +1468,7 @@
       }
     ],
     "lane": "ncaa_w",
-    "reason": "decision cutoff 2026-12-02T14:00:00Z not reached; scan only",
+    "reason": "decision cutoff 2026-12-02T18:00:00Z not reached; scan only",
     "receipt_path": null,
     "refreshed_finals": 0,
     "status": "pre_cutoff_scan",

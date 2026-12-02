@@ -12,32 +12,39 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-02T10:16:08Z",
+  "generated_utc": "2026-12-02T14:16:36Z",
   "run": {
-    "candidate_pool": 126,
+    "candidate_pool": 252,
     "cutoff_utc": "2026-12-02T14:00:00Z",
     "day": "2026-12-02",
     "diagnostics": {
       "any_blocker_counts": {
-        "brier_above_lane_cap": 126,
-        "calibration_not_sufficient_for_accas": 126,
-        "non_positive_expected_value": 106,
+        "brier_above_lane_cap": 252,
+        "calibration_not_sufficient_for_accas": 252,
+        "edge_above_sanity_cap": 21,
+        "non_positive_expected_value": 178,
         "prior_roi_not_positive": 126,
-        "worse_than_book": 126
+        "worse_than_book": 252
       },
-      "earliest_quote_observed_utc": "2026-12-02T10:15:29Z",
+      "earliest_quote_observed_utc": "2026-12-02T14:15:33Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 20,
-        "non_positive_expected_value": 106
+        "calibration_not_sufficient_for_accas": 53,
+        "edge_above_sanity_cap": 21,
+        "non_positive_expected_value": 178
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-02T06:16:15Z",
-        "latest_created_utc": "2026-12-02T10:16:08Z",
-        "n": 674,
+        "latest_created_utc": "2026-12-02T14:16:22Z",
+        "n": 780,
         "observed_day": "2026-12-02"
       },
-      "latest_quote_observed_utc": "2026-12-02T10:15:29Z",
+      "latest_quote_observed_utc": "2026-12-02T14:15:33Z",
       "prior_roi_bands": {
+        "spread": {
+          "minimum_samples": null,
+          "n": 57,
+          "status": "positive"
+        },
         "total": {
           "minimum_samples": null,
           "n": 24,
@@ -590,17 +597,17 @@
         "reason": "no pre-tip quote for forecast"
       },
       {
-        "field": "surface.ambiguous_wager",
+        "field": "surface.market_coverage",
         "game_id": "",
         "league": "ncaa_m",
-        "reason": "excluded 126 wager identities claimed by multiple sources because no surface was resolved"
+        "reason": "espn_bpi cannot price permitted markets ['total']; demoted to empirical_score"
       }
     ],
     "lane": "ncaa_m",
-    "reason": "decision cutoff 2026-12-02T14:00:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "spread",
       "total"
