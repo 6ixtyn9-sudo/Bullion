@@ -250,6 +250,8 @@ def _reports(
     forecasts: Sequence[Forecast],
     day: str,
     policy: Optional[GatePolicy] = None,
+    *,
+    extra_segments: Sequence[Tuple[str, str, str, str]] = (),
 ) -> Dict[Tuple[str, str, str, str], Any]:
     """One walk-forward report per segment, capped by that market's cardinality.
 
@@ -260,7 +262,7 @@ def _reports(
     """
     policy = policy or GatePolicy()
     reports = {}
-    for segment in _segments(forecasts):
+    for segment in sorted(set(_segments(forecasts)) | set(extra_segments)):
         reports[segment] = book.report(
             segment,
             day,
@@ -690,10 +692,23 @@ def run_lane(
         surface_mod = (
             basketball_engine if league.sport is Sport.BASKETBALL else football_engine
         )
+        # Surface evidence is research-only: a moneyline need not be a
+        # permitted wager (or even quoted today) for its settled history to
+        # inform the existing lane-wide source selection. Keep these reports
+        # separate from scoring reports and never add moneyline to the pool.
+        surface_reports = reports
+        if "moneyline" not in permission_markets and ticket_forecasts:
+            surface_reports = _reports(
+                book, league, [], day, policy,
+                extra_segments=[
+                    (league.key, "moneyline", "full_game", source)
+                    for source in {f.source for f in ticket_forecasts}
+                ],
+            )
         brier_by_source = {
-            source: reports[(league.key, "moneyline", "full_game", source)].brier
+            source: surface_reports[(league.key, "moneyline", "full_game", source)].brier
             for source in {forecast.source for forecast in ticket_forecasts}
-            if (league.key, "moneyline", "full_game", source) in reports
+            if (league.key, "moneyline", "full_game", source) in surface_reports
         }
         winner = surface_mod.resolve_surface(brier_by_source)
         if winner is None:
