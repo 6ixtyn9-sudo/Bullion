@@ -60,6 +60,7 @@ from .tickets import (
     DEFAULT_MAX_LEGS,
     DEFAULT_MIN_COMBINED_ODDS,
     DEFAULT_MIN_LEGS,
+    MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
     RANKING_METRIC_KELLY,
     VALID_RANKING_METRICS,
@@ -772,14 +773,27 @@ def run_lane(
     # Prior ROI is scoped per market: a lane's markets do not share an edge, and
     # pooling them let a bleeding uncalibrated ``total`` book veto a profitable
     # calibrated ``moneyline`` one. The lane-wide band stays for reporting.
+    # ``clean_only``: the band must be built from picks the gates would have
+    # acted on (frozen ``acca_eligible`` or a segment calibrated for accas).
+    # Pooling refused rows let a band read ``positive`` off bets that were never
+    # made, and it inherits the bookmaker's vig rather than the model's record.
+    suppressed: Dict[str, int] = {}
     history_by_market = settled_pick_history_by_market(
-        localdata, league, max_claimed_edge=policy.max_claimed_edge
+        localdata,
+        league,
+        max_claimed_edge=policy.max_claimed_edge,
+        clean_only=True,
+        suppressed=suppressed,
     )
     prior_roi = roi_band(
         [row for rows in history_by_market.values() for row in rows], as_of_day=day
     )
     prior_roi_by_market = {
-        market: roi_band(history_by_market.get(market, []), as_of_day=day)
+        market: _prior_band_after_cleaning(
+            roi_band(history_by_market.get(market, []), as_of_day=day),
+            suppressed.get(market, 0),
+            day,
+        )
         for market in {str(forecast.market) for forecast in ticket_forecasts}
     }
     scored = score_forecasts(
@@ -894,6 +908,7 @@ def run_lane(
         "max_claimed_edge": policy.max_claimed_edge,
         "edge_flag_threshold": policy.edge_flag_threshold,
         "prior_roi_scope": "per_market",
+        "clean_roi_history": True,
         "limit": limit,
         "allow_provisional": False,
         "require_disjoint_legs": True,
@@ -986,6 +1001,36 @@ def _diagnostic_blocker(row: Dict[str, Any]) -> str:
     """First reason a pool row was refused, or ``eligible`` when none applied."""
     reasons = (row.get("eligibility") or {}).get("reasons") or []
     return str(reasons[0]) if reasons else "eligible"
+
+
+def _prior_band_after_cleaning(
+    band: Dict[str, Any], suppressed_rows: int, day: str
+) -> Dict[str, Any]:
+    """A band with zero admissible rows is not a cold start.
+
+    ``cold_start`` means nothing has settled yet, and it is admitted
+    provisionally on purpose. A market that has settled plenty and had every row
+    refused by the gates is the opposite case — in this window NCAA_M spread and
+    total are 135 refused rows and zero clean ones — so admitting it the moment
+    its calibration flips would provision a market on no evidence at all. It is
+    reported as ``insufficient_sample`` instead: it waits for clean rows, which
+    begin accruing the same day the market becomes ticketable.
+    """
+    if band.get("status") != "cold_start" or suppressed_rows <= 0:
+        return band
+    payload = dict(band)
+    payload.update(
+        {
+            "status": "insufficient_sample",
+            "n": 0,
+            "roi": None,
+            "weight": 0.0,
+            "minimum_samples": MIN_ROI_SAMPLES,
+            "suppressed_refused_rows": suppressed_rows,
+            "as_of_day": day,
+        }
+    )
+    return payload
 
 
 def _record_pool_diagnostics(

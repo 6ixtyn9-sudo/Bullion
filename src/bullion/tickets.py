@@ -697,6 +697,12 @@ def roi_band(
         "unshrunk_roi": (
             round(weighted_profit / weight_sum, 6) if weight_sum > 0 else None
         ),
+        # The floor travels with the count here too. A decided band is the one
+        # status a reader is most likely to compare across days, and omitting
+        # the floor made ``{"n": 21, "minimum_samples": null, "status":
+        # "positive"}`` the normal shape of a passing band in the coverage dump:
+        # a verdict with no standard printed beside it.
+        "minimum_samples": min_samples,
         "minimum_shrunk_roi": MIN_SHRUNK_ROI,
         "method": "recency_weighted_shrunk_roi_dual_floor",
     }
@@ -1716,6 +1722,8 @@ def _settled_pick_rows(
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
+    clean_only: bool = False,
+    suppressed: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[str, str, float, str]]:
     """``(result_day, market, price, outcome)`` for settled *model-favoured* picks.
 
@@ -1735,6 +1743,14 @@ def _settled_pick_rows(
     freezes another no-bet, which settles nothing, forever.
 
     ``market`` restricts the scan to one market; ``None`` spans the lane.
+
+    ``clean_only`` keeps only rows the gates would have acted on — frozen
+    ``acca_eligible``, or a segment calibrated enough for accas — so the band
+    measures the model's record instead of the bookmaker's vig on bets that were
+    never made. It is opt-in per caller rather than default-on: a replay of
+    receipts frozen before this filter existed must reproduce the old counts
+    exactly, so the legacy path stays the default and only the deciding lane run
+    asks for the clean one.
     """
     lane_dir = localdata / league.lane
     perf_path = lane_dir / "auto_tickets_performance.json"
@@ -1798,6 +1814,28 @@ def _settled_pick_rows(
             value = expected_value(float(probability), push_probability, price)
             if value <= 0.0:
                 continue
+            if clean_only:
+                # A pick the gates REFUSED is the bookmaker's vig, not the
+                # model's ROI. Pooling both made a band read ``positive`` off
+                # rows that were never ticketable (ncaa_m spread, 2026-12-02,
+                # n=57, zero of them eligible) and would have admitted the
+                # market on a history composed entirely of refused bets. Only
+                # evidence the system would actually have acted on counts here;
+                # an empty result is ``cold_start``, which is the honest answer
+                # to "we have no clean history", not a negative verdict.
+                eligibility = row.get("eligibility") or {}
+                calibration = row.get("calibration") or {}
+                if not (
+                    eligibility.get("acca_eligible")
+                    or calibration.get("sufficient_for_accas")
+                ):
+                    # Tell the caller the market was suppressed rather than
+                    # empty: "nothing settled yet" (a cold start, admitted
+                    # provisionally) and "everything settled was refused" are
+                    # different states and must not collapse into one verdict.
+                    if suppressed is not None:
+                        suppressed[row_market] = suppressed.get(row_market, 0) + 1
+                    continue
             marker = (
                 str(row.get("game_id")),
                 row_market,
@@ -1826,15 +1864,22 @@ def settled_pick_history(
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
+    clean_only: bool = False,
 ) -> List[Tuple[str, float, str]]:
     """``(result_day, price, outcome)`` for every settled model-favoured pick.
 
     Lane-wide by default; pass ``market`` to restrict the band to one market.
+    ``clean_only`` keeps only picks the gates would have acted on — see
+    :func:`_settled_pick_rows`.
     """
     return [
         (date, price, outcome)
         for date, _market, price, outcome in _settled_pick_rows(
-            localdata, league, max_claimed_edge=max_claimed_edge, market=market
+            localdata,
+            league,
+            max_claimed_edge=max_claimed_edge,
+            market=market,
+            clean_only=clean_only,
         )
     ]
 
@@ -1844,6 +1889,8 @@ def settled_pick_history_by_market(
     league: League,
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+    clean_only: bool = False,
+    suppressed: Optional[Dict[str, int]] = None,
 ) -> Dict[str, List[Tuple[str, float, str]]]:
     """Per-market ``(result_day, price, outcome)`` bands for one lane.
 
@@ -1853,7 +1900,11 @@ def settled_pick_history_by_market(
     """
     grouped: Dict[str, List[Tuple[str, float, str]]] = {}
     for date, market, price, outcome in _settled_pick_rows(
-        localdata, league, max_claimed_edge=max_claimed_edge
+        localdata,
+        league,
+        max_claimed_edge=max_claimed_edge,
+        clean_only=clean_only,
+        suppressed=suppressed,
     ):
         grouped.setdefault(market, []).append((date, price, outcome))
     return grouped

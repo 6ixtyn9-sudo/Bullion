@@ -31,6 +31,27 @@ _OOS_FOLDS = 5
 #: segments therefore keep the strict, deterministic raw verdict; only a segment
 #: with room for the comparison gets the benefit of its own fit.
 _OOS_BASE_RATE_MIN_GAMES = 200
+#: How far a paired book Brier may sit above the uninformative uniform split
+#: before the benchmark is declared "not a book": ``uniform + max(FLOOR, K*SE)``.
+#:
+#: The verdict used to be zero-tolerance: any book a hair worse than uniform was
+#: refused, and it refused real ones — NBA spread 2026-12-02 at 0.250151 (an
+#: excess of 0.00015 over 0.25, on 30 paired games) and NHL total 2026-12-03 at
+#: 0.258314, a book the model BEAT by 0.0041 on the same fixtures. A tolerance
+#: that grows with the Brier's own sampling error is the fix, but the plug-in SE
+#: alone is not enough: on a coin-flip market (every total, and any market priced
+#: near even money) each contribution is ~0.25 whatever the outcome, so the SE
+#: collapses to a few thousandths of a Brier and the test loses all tolerance
+#: exactly where the false positives live — the NHL total above has SE 0.0028 on
+#: 33 games, so 3*SE is 0.0084 against that book's 0.0083 excess, a margin of one
+#: ten-thousandth. FLOOR is what protects those markets. 0.01 costs no detection:
+#: on a coin-flip market a flipped benchmark is indistinguishable from a real one
+#: at any threshold, so there is nothing there to catch, and moneyline-scale
+#: corruption is caught by the dispersion term instead.
+BOOK_BENCHMARK_SE_FLOOR = 0.01
+#: One-sided ~99.9% band under n >= 30 normality. Do not tune per segment: a
+#: per-segment k is just a threshold in disguise.
+BOOK_BENCHMARK_SE_K = 3.0
 _EPS = 1e-6
 
 #: Two-way complementary markets are mirror images: the away side of a 2-way
@@ -76,6 +97,25 @@ def brier_score(
     if not values or total <= 0.0:
         return None
     return sum(w * (p - y) ** 2 for p, y, w in values) / total
+
+
+def _weighted_se(values: Sequence[float], weights: Sequence[float]) -> Optional[float]:
+    """Standard error of a weighted mean, taken from the spread of its own terms.
+
+    ``None`` when there are fewer than two contributions to measure a spread
+    with. Callers that size a *tolerance* on this must fall back to a floor, not
+    to zero: "no spread measurable" is not "no noise possible".
+    """
+    if len(values) < 2:
+        return None
+    if len(weights) != len(values):
+        weights = [1.0] * len(values)
+    total = sum(weights)
+    if total <= 0.0:
+        return None
+    mean = sum(w * v for v, w in zip(values, weights)) / total
+    variance = sum(w * (v - mean) ** 2 for v, w in zip(values, weights)) / max(total - 1.0, 1.0)
+    return math.sqrt(max(variance, 0.0) / total)
 
 
 def base_rate_brier(
@@ -520,6 +560,12 @@ class CalibrationReport:
     #: caller supplies ``uniform_brier`` (two-way markets): the 3-way analogue
     #: has a different scale and is deliberately not covered.
     book_benchmark_implausible: bool = False
+    #: Plug-in SE of the paired book Brier over the fixtures it priced, and the
+    #: threshold that verdict was compared against. Persisted so an audit can
+    #: recompute "was this benchmark refused fairly?" from the receipt without
+    #: refitting anything.
+    book_benchmark_se: Optional[float] = None
+    book_benchmark_threshold: Optional[float] = None
     reasons: List[str] = field(default_factory=list)
 
     @property
@@ -632,6 +678,14 @@ class CalibrationReport:
             ),
             "beats_book": self.beats_book,
             "book_benchmark_implausible": self.book_benchmark_implausible,
+            "book_benchmark_se": (
+                None if self.book_benchmark_se is None else round(self.book_benchmark_se, 6)
+            ),
+            "book_benchmark_threshold": (
+                None
+                if self.book_benchmark_threshold is None
+                else round(self.book_benchmark_threshold, 6)
+            ),
             "oos_brier": None if self.oos_brier is None else round(self.oos_brier, 6),
             "reasons": list(self.reasons),
         }
@@ -826,12 +880,33 @@ class CalibrationBook:
         # so the paired prices must have come from the wrong snapshot or the
         # wrong side. Beating THAT proves nothing, and the gate fails closed on
         # it rather than admitting a ticket on a broken benchmark.
+        #
+        # The test carries a tolerance, and the tolerance has two parts. The
+        # plug-in SE scales with exactly the sampling noise that made the old
+        # zero-tolerance rule reject real books — NHL total 2026-12-03 was
+        # refused at 0.2583 against a uniform 0.25 while the model BEAT that
+        # book by 0.0041 on the same fixtures. The floor covers the markets the
+        # SE cannot: on a coin-flip market every contribution is ~0.25 whatever
+        # the outcome, so the SE collapses and 3*SE alone would still sit within
+        # a few thousandths of a real book's excess. Below the arming count
+        # nothing is judged and the flag stays ``False``.
         if (
             uniform_brier is not None
             and report.book_brier is not None
             and n_book_games >= max(report.min_book_brier_games, 1)
         ):
-            report.book_benchmark_implausible = report.book_brier > float(uniform_brier)
+            contributions = [
+                (float(row.book_probability) - int(row.outcome)) ** 2 for row in book_rows
+            ]
+            se = _weighted_se(contributions, book_weights)
+            report.book_benchmark_se = se
+            report.book_benchmark_threshold = float(uniform_brier) + max(
+                BOOK_BENCHMARK_SE_FLOOR,
+                (BOOK_BENCHMARK_SE_K * se) if se is not None else 0.0,
+            )
+            report.book_benchmark_implausible = (
+                report.book_brier > report.book_benchmark_threshold
+            )
         return report
 
     def ledger(self) -> Dict[str, int]:
