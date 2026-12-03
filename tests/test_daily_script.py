@@ -199,3 +199,37 @@ def test_census_failure_cannot_fail_the_run(daily, tmp_path, monkeypatch, capsys
     err = capsys.readouterr().err
     assert code == 0, "a census failure must never fail the run"
     assert "[census] unavailable: RuntimeError: no such table" in err
+
+
+def test_the_run_summary_records_what_the_warehouse_holds(daily, tmp_path, monkeypatch):
+    """Stocks, not just flows.
+
+    `seeded_ml rows=0` is what a warm, already-seeded tick looks like — it says
+    nothing about how much history the warehouse holds. Reading it as "no stored
+    finals" is what sent a whole day of diagnosis down the wrong path, so the
+    committed run summary carries the habitus itself: table counts plus each
+    lane's settled-final count, straight from the database the tick just used.
+    """
+
+    def fake_run_lane(*, league, day, **kwargs):
+        return LaneRun(lane=league.key, day=day, status="pre_cutoff_scan")
+
+    monkeypatch.setattr(daily, "run_lane", fake_run_lane)
+    localdata = tmp_path / "localdata"
+    db = tmp_path / "db.sqlite"
+    code = daily.main(
+        [
+            "--league", "soccer",
+            "--date", "2026-11-28",
+            "--localdata", str(localdata),
+            "--db", str(db),
+        ]
+    )
+    assert code == 0
+    summary = json.loads((localdata / "_runs" / "daily_2026-11-28.json").read_text())
+    warehouse = summary["warehouse"]
+    assert set(warehouse["counts"]) >= {"games", "forecast_snapshots", "book_snapshots"}
+    assert set(warehouse["lane_finals"]) == {
+        "eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"
+    }, "one entry per requested lane, not per registered lane"
+    assert all(count == 0 for count in warehouse["lane_finals"].values())

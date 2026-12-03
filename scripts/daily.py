@@ -43,7 +43,11 @@ from bullion.tickets import (  # noqa: E402
     GatePolicy,
 )
 
-from backfill import rehydrate_forecasts, seed_walk_forward_ml  # noqa: E402  (same directory)
+from backfill import (  # noqa: E402  (same directory)
+    lane_finals_count,
+    rehydrate_forecasts,
+    seed_walk_forward_ml,
+)
 
 
 def load_probe(path: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -289,6 +293,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                 file=sys.stderr,
             )
         _print_store_census(store)
+        # Stocks, not just flows. This summary reported what the tick DID
+        # (rows seeded, receipts restored) but never what the warehouse HELD,
+        # so a warm, already-seeded tick (`seeded_ml rows=0`) was read as "no
+        # stored finals" — the exact misreading that cost a day. Per-lane finals
+        # and table counts make that question answerable from the committed
+        # artifact alone, without the cache or the Actions log.
+        warehouse = {
+            "counts": store.counts(),
+            "lane_finals": {
+                league.key: lane_finals_count(store, league.key)
+                for league in select_leagues(args.league)
+            },
+        }
 
     summary = {
         "schema_version": "bullion.daily_run",
@@ -299,6 +316,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "runs": [run.to_dict() for run in runs],
         "rehydrated": rehydrated,
         "seeded_ml": seeded,
+        "warehouse": warehouse,
     }
     out_dir = localdata / "_runs"
     out_dir.mkdir(parents=True, exist_ok=True)
