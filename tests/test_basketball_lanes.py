@@ -1492,3 +1492,41 @@ def test_lane_run_asks_for_clean_history_and_prints_the_band_floor(tmp_path):
     assert bands, "the lane priced a pool, so it must have recorded its bands"
     for market, band in bands.items():
         assert band["minimum_samples"] == MIN_ROI_SAMPLES, market
+
+
+def test_seed_lane_sets_agree_with_each_league_sport(backfill):
+    """The engine dispatch is three hand-kept lists; keep them honest.
+
+    ``_score_matchday_moneyline`` sends a lane to the basketball engine, the
+    soccer engine, or (implicitly, by falling through) the hockey/football one.
+    A lane added to ``SEED_LANES`` without its sport set would be scored by an
+    engine that never priced that league, and nothing would raise: the rows are
+    just wrong. uefa.champions sat in exactly that hole — absent from both the
+    seed list and the backfill's cold set.
+    """
+    from bullion.models import LEAGUES, Sport
+
+    for lane in backfill.SEED_LANES:
+        assert lane in LEAGUES, lane
+        sport = LEAGUES[lane].sport
+        if sport is Sport.BASKETBALL:
+            assert lane in backfill.BASKETBALL_SEED_LANES, lane
+            assert lane not in backfill.SOCCER_SEED_LANES, lane
+        elif sport is Sport.SOCCER:
+            assert lane in backfill.SOCCER_SEED_LANES, lane
+            assert lane not in backfill.BASKETBALL_SEED_LANES, lane
+        else:
+            assert lane not in backfill.SOCCER_SEED_LANES, lane
+            assert lane not in backfill.BASKETBALL_SEED_LANES, lane
+    assert set(backfill.SOCCER_SEED_LANES) | set(backfill.BASKETBALL_SEED_LANES) <= set(
+        backfill.SEED_LANES
+    ), "a dispatched set may not name a lane the seeder never walks"
+
+
+def test_every_lane_that_can_emit_is_seeded(backfill):
+    from bullion.models import LEAGUES
+
+    assert set(LEAGUES) == set(backfill.SEED_LANES), (
+        "a lane that is not seeded has no calibration history to measure, so its "
+        "accas stay blocked on calibration_not_sufficient_for_accas forever"
+    )
