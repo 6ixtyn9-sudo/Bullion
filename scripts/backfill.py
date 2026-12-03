@@ -504,12 +504,20 @@ SEED_LANES = (
     "ger.1",
     "ita.1",
     "fra.1",
+    "uefa.champions",
     "nba",
     "ncaa_m",
     "ncaa_w",
     "wnba",
 )
-SOCCER_SEED_LANES = frozenset({"eng.1", "esp.1", "ger.1", "ita.1", "fra.1"})
+# These two sets are the engine dispatch, not a preference: a lane in SEED_LANES
+# that is in NEITHER of them falls through to the hockey/football model, so a
+# soccer lane added to one list and forgotten in the other would seed history
+# under an engine that never priced it. uefa.champions was in that hole — none
+# of the twelve seeded lanes was UCL, so the one lane the backfill never warmed
+# was also the one lane the seeder never measured. tests/test_basketball_lanes.py
+# pins the three lists to ``LEAGUES[lane].sport`` so it cannot reopen silently.
+SOCCER_SEED_LANES = frozenset({"eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"})
 BASKETBALL_SEED_LANES = frozenset({"nba", "ncaa_m", "ncaa_w", "wnba"})
 #: Minimum settled finals a matchday must have behind it before the seeder
 #: scores it. Mirrors the study's warmup floor; the production gates stay the
