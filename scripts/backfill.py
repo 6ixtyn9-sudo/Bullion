@@ -987,27 +987,39 @@ def run(
         ),
     }
     for league in leagues:
-        if league.sport is Sport.BASKETBALL:
-            # Basketball history comes from scoreboards, one request per ET day,
-            # not from a season event index: the index is thousands of ids and
-            # the summary that carries a score costs one request per game.
-            if manifest["stopped_early"]:
-                manifest["leagues"][league.key] = {"status": "skipped_budget_exhausted"}
-                continue
-            counters = backfill_scoreboard_days(
-                store,
-                client,
-                league,
-                days_back=scoreboard_days,
-                deadline=deadline,
-                workers=workers,
-            )
-            counters["espn_season_keys"] = espn_season_keys(league, ordered_seasons)
-            manifest["leagues"][league.key] = {"scoreboard": counters}
-            if counters["stopped_early"]:
-                manifest["stopped_early"] = True
+        if manifest["stopped_early"]:
+            manifest["leagues"][league.key] = {"status": "skipped_budget_exhausted"}
             continue
-        league_manifest: Dict[str, Any] = {}
+        # A cold lane is swept from scoreboards whatever its sport, because that
+        # is the cheap route to a warm lane: one request per ET day returns every
+        # final on the slate, where the season index costs one summary per game.
+        # Only basketball used to do this, so every other cold lane fell straight
+        # through to the expensive path and stayed cold — CFB in particular has
+        # four thin matchdays in the warehouse and 0 seeded rows, months after it
+        # was the best-scoring lane in the audit. The scoreboard parser is
+        # sport-agnostic (the live scan already uses it for all thirteen lanes),
+        # and an empty ``leagues[]`` block is not an identity contradiction, so
+        # this cannot refuse a payload it should have accepted.
+        entry: Dict[str, Any] = {}
+        counters = backfill_scoreboard_days(
+            store,
+            client,
+            league,
+            days_back=scoreboard_days,
+            deadline=deadline,
+            workers=workers,
+        )
+        counters["espn_season_keys"] = espn_season_keys(league, ordered_seasons)
+        entry["scoreboard"] = counters
+        if counters["stopped_early"]:
+            manifest["stopped_early"] = True
+        if league.sport is Sport.BASKETBALL:
+            # Basketball has no season index worth walking; the sweep IS the
+            # history. Everything else keeps the deep path below for seasons the
+            # scoreboard window cannot reach.
+            manifest["leagues"][league.key] = entry
+            continue
+        league_manifest: Dict[str, Any] = entry
         for season in ordered_seasons:
             counters = {"stored": 0, "failed": 0}
             season_started = time.monotonic()
@@ -1102,6 +1114,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--league", default="all")
     parser.add_argument("--seasons", default="2024,2025,2026")
+    parser.add_argument(
+        "--scoreboard-only",
+        action="store_true",
+        help=(
+            "Sweep scoreboards and skip the season-index walk. The sweep is one "
+            "request per ET day for every final on the slate; the index walk is "
+            "one summary per game and only earns its cost for seasons older "
+            "than the scoreboard window."
+        ),
+    )
     parser.add_argument("--max-events", type=int, default=400)
     parser.add_argument("--db", default="localdata/bullion.db")
     parser.add_argument(
@@ -1123,7 +1145,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--days-back",
         type=int,
         default=SCOREBOARD_BACKFILL_DAYS,
-        help="ET days of scoreboards to walk per basketball lane (default 400)",
+        help="ET days of scoreboards to walk for every lane (default 400)",
     )
     parser.add_argument(
         "--min-finals",
@@ -1163,6 +1185,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     seasons = sorted(
         {int(item) for item in args.seasons.split(",") if item.strip()}, reverse=True
     )
+    if args.scoreboard_only:
+        seasons = []
     db_path = Path(args.db)
     if not db_path.is_absolute():
         db_path = ROOT / db_path
