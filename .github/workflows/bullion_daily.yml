@@ -117,8 +117,8 @@ jobs:
             echo "ran=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Basketball scoreboard backfill (cold lanes only)
-        id: bball_backfill
+      - name: Scoreboard backfill (cold lanes, every sport)
+        id: cold_lane_backfill
         env:
           LEAGUE: ${{ github.event.client_payload.league || inputs.league }}
         run: |
@@ -127,17 +127,7 @@ jobs:
           import os
           from pathlib import Path
 
-          from bullion.models import BASKETBALL_LEAGUES
-          from bullion.runner import select_leagues
           from bullion.store import Store
-
-          requested = {
-              league.key
-              for league in select_leagues(os.environ.get("LEAGUE") or "all")
-              if league.key in BASKETBALL_LEAGUES
-          }
-          if not requested:
-              raise SystemExit(0)
 
           spec = importlib.util.spec_from_file_location("bullion_backfill", "scripts/backfill.py")
           backfill = importlib.util.module_from_spec(spec)
@@ -145,21 +135,35 @@ jobs:
           db = Path("localdata/bullion.db")
           db.parent.mkdir(parents=True, exist_ok=True)
           with Store(db) as store:
-              cold = backfill.cold_lanes(store, min_finals=50)
-          print(",".join(key for key in BASKETBALL_LEAGUES if key in requested and key in cold))
+              cold = set(backfill.cold_lanes(store, min_finals=backfill.COLD_LANE_MIN_FINALS))
+              requested = [
+                  league.key
+                  for league in backfill.select_leagues(os.environ.get("LEAGUE") or "all")
+              ]
+              # Emptiest lane first, so a budget stop leaves short lanes finished
+              # instead of the same long lane half-swept on every tick.
+              ordered = sorted(
+                  (key for key in requested if key in cold),
+                  key=lambda key: backfill.lane_finals_count(store, key),
+              )
+          print(",".join(ordered))
           PY
           )
           if [ -z "${LANES}" ]; then
-            echo "all requested basketball lanes are warm or fully swept; nothing to backfill"
+            echo "no cold lanes for this selector; nothing to backfill"
             echo "ran=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "cold basketball lanes: ${LANES}"
-          python3 scripts/backfill.py --league "${LANES}" --days-back 400 --max-seconds 600
+          echo "cold lanes: ${LANES}"
+          python3 scripts/backfill.py \
+            --league "${LANES}" \
+            --scoreboard-only \
+            --days-back 400 \
+            --max-seconds 900
           echo "ran=true" >> "$GITHUB_OUTPUT"
 
       - name: Warehouse integrity gate (post-backfill)
-        if: always() && (steps.cold_backfill.outputs.ran == 'true' || steps.bball_backfill.outputs.ran == 'true')
+        if: always() && (steps.cold_backfill.outputs.ran == 'true' || steps.cold_lane_backfill.outputs.ran == 'true')
         run: |
           python3 - <<'PY'
           import os, pathlib, shutil, sqlite3
@@ -181,7 +185,7 @@ jobs:
           PY
 
       - name: Save warehouse checkpoint (post-backfill, cold runs only)
-        if: always() && (steps.cold_backfill.outputs.ran == 'true' || steps.bball_backfill.outputs.ran == 'true') && hashFiles('localdata/bullion.db') != ''
+        if: always() && (steps.cold_backfill.outputs.ran == 'true' || steps.cold_lane_backfill.outputs.ran == 'true') && hashFiles('localdata/bullion.db') != ''
         uses: actions/cache/save@v4
         with:
           path: localdata/bullion.db
