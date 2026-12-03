@@ -7,12 +7,12 @@
     "max_leg_odds": 3.0,
     "min_book_brier_games": 30,
     "min_leg_odds": 1.2,
-    "min_roi_samples": 20,
+    "min_roi_samples": 10,
     "require_disjoint_games": true,
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-03T17:15:28Z",
+  "generated_utc": "2026-12-03T19:15:31Z",
   "run": {
     "candidate_pool": 7,
     "cutoff_utc": null,
@@ -26,7 +26,7 @@
         "price_outside_ticket_band": 2,
         "prior_roi_insufficient_sample": 7
       },
-      "earliest_quote_observed_utc": "2026-12-03T17:15:24Z",
+      "earliest_quote_observed_utc": "2026-12-03T19:15:28Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 1,
         "edge_above_sanity_cap": 1,
@@ -46,8 +46,8 @@
             "book": "DraftKings",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 1.7692307692307692,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 1.8695652173913042,
             "reasons": [
               "non_positive_expected_value",
               "prior_roi_insufficient_sample"
@@ -58,8 +58,8 @@
             "book": "DraftKings",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 3.7,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 3.55,
             "reasons": [
               "price_outside_ticket_band",
               "edge_above_sanity_cap",
@@ -71,8 +71,8 @@
             "book": "DraftKings",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 4.7,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 4.3,
             "reasons": [
               "price_outside_ticket_band",
               "edge_above_sanity_cap",
@@ -84,8 +84,8 @@
             "book": "DraftKings",
             "line": 2.5,
             "market": "total",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 1.9090909090909092,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 2.0,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -98,8 +98,8 @@
             "book": "DraftKings",
             "line": 2.5,
             "market": "total",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 1.8695652173913042,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 1.8,
             "reasons": [
               "calibration_not_sufficient_for_accas",
               "brier_above_lane_cap",
@@ -111,8 +111,8 @@
             "book": "DraftKings",
             "line": -0.5,
             "market": "spread",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 1.6896551724137931,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 1.8,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -125,8 +125,8 @@
             "book": "DraftKings",
             "line": -0.5,
             "market": "spread",
-            "observed_utc": "2026-12-03T17:15:24Z",
-            "price": 2.05,
+            "observed_utc": "2026-12-03T19:15:28Z",
+            "price": 1.8695652173913042,
             "reasons": [
               "edge_above_sanity_cap",
               "calibration_not_sufficient_for_accas",
@@ -138,21 +138,21 @@
         ],
         "sample_size": 7
       },
-      "latest_quote_observed_utc": "2026-12-03T17:15:24Z",
+      "latest_quote_observed_utc": "2026-12-03T19:15:28Z",
       "prior_roi_bands": {
         "moneyline": {
-          "minimum_samples": 20,
+          "minimum_samples": 10,
           "n": 1,
           "status": "insufficient_sample"
         },
         "spread": {
-          "minimum_samples": 20,
-          "n": 6,
+          "minimum_samples": 10,
+          "n": 0,
           "status": "insufficient_sample"
         },
         "total": {
-          "minimum_samples": 20,
-          "n": 6,
+          "minimum_samples": 10,
+          "n": 0,
           "status": "insufficient_sample"
         }
       }
