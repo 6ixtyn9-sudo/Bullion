@@ -6,8 +6,10 @@
 # Subset runs (e.g. `leagues: basketball`) merge into espn_probe_latest.json
 # without erasing other lanes' captured coverage.
 #
-# Scheduled Mon/Thu at 07:00 SAST (05:00 UTC) so per-league probe evidence
-# stays inside PROBE_MAX_AGE_HOURS (168h / 7 days).
+# Scheduled DAILY at 07:00 SAST (05:00 UTC). It ran Mon/Thu, which left 11.7h of
+# slack between the last scheduled attempt and the 168h staleness deadline — and
+# the Thu 2026-12-03 run did not land at all, leaving an 11.7h margin on a missed
+# cron and a ~60h all-lane shutdown behind it. Daily caps staleness at ~24-30h.
 #
 # Deliberately NOT here: any claim that a route resolving means a market is
 # priced. A window with no upcoming fixture reports status "no_pre_match_events"
@@ -17,7 +19,7 @@ name: probe-espn
 
 on:
   schedule:
-    - cron: "0 5 * * 1,4"   # Mon & Thu 07:00 SAST (05:00 UTC)
+    - cron: "0 5 * * *"   # daily 07:00 SAST (05:00 UTC)
   workflow_dispatch:
     inputs:
       date:
@@ -27,7 +29,7 @@ on:
       days_ahead:
         description: "How many extra SAST days to probe after that day."
         required: false
-        default: "2"
+        default: "5"
       leagues:
         description: "Lane keys comma list, 'soccer', 'basketball', or 'all'."
         required: false
@@ -68,12 +70,12 @@ jobs:
       - name: Run live ESPN probe
         env:
           PROBE_DATE: ${{ inputs.date }}
-          PROBE_DAYS: ${{ inputs.days_ahead || '2' }}
+          PROBE_DAYS: ${{ inputs.days_ahead || '5' }}
           PROBE_LEAGUES: ${{ inputs.leagues || 'all' }}
           PROBE_SEASON: ${{ inputs.season }}
         run: |
           mkdir -p localdata/_probes
-          ARGS=(--days-ahead "${PROBE_DAYS:-2}" --leagues "${PROBE_LEAGUES:-all}")
+          ARGS=(--days-ahead "${PROBE_DAYS:-5}" --leagues "${PROBE_LEAGUES:-all}")
           ARGS+=(--summary-samples 8 --predictor-samples 3)
           if [ -n "${PROBE_DATE}" ]; then ARGS+=(--date "${PROBE_DATE}"); fi
           if [ -n "${PROBE_SEASON}" ]; then ARGS+=(--season "${PROBE_SEASON}"); fi
