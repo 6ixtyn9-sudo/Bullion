@@ -1,0 +1,215 @@
+"""R2 integrity fixes: benchmark tolerance, clean ROI history, band provenance.
+
+Every number pinned here is either a measured production value or a fixture built
+to sit on the exact boundary the rule is meant to decide, so a future edit that
+reverts the behaviour fails loudly instead of drifting.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from bullion.calibration import (
+    BOOK_BENCHMARK_SE_FLOOR,
+    _OOS_BASE_RATE_MIN_GAMES,
+    CalibrationBook,
+)
+from bullion.models import LEAGUES
+from bullion.tickets import (
+    MIN_LEG_ODDS,
+    MIN_ROI_SAMPLES,
+    NO_BET_SCHEMA,
+    GatePolicy,
+    roi_band,
+    settled_pick_history,
+    settled_pick_history_by_market,
+)
+
+SEGMENT = ("nhl", "total", "full_game", "nhl_poisson")
+DAY = "2026-12-01"
+
+
+def _book_with_totals(n_games: int, *, home_price: float, home_losses: int) -> CalibrationBook:
+    """A paired book whose Brier sits just above uniform, as a real one does.
+
+    Two rows per fixture priced at ``home_price`` / ``1 - home_price``, so the
+    per-fixture contribution is tiny and the plug-in SE stays below the floor —
+    the coin-flip shape that produced the false vetoes.
+    """
+    book = CalibrationBook()
+    for index in range(n_games):
+        home_won = index >= home_losses
+        game = f"g{index}"
+        book.add(SEGMENT, 0.5, int(home_won), DAY, game_id=game, selection="home",
+                 book_probability=home_price)
+        book.add(SEGMENT, 0.5, 0 if home_won else 1, DAY, game_id=game, selection="away",
+                 book_probability=1.0 - home_price)
+    return book
+
+
+def _report(book: CalibrationBook, **kwargs):
+    return book.report(SEGMENT, "2026-12-02", uniform_brier=0.25, min_book_brier_games=30, **kwargs)
+
+
+def test_a_real_coin_flip_book_is_no_longer_declared_fake():
+    """0.2583 against a 0.25 uniform is a real book on a 33-fixture sample.
+
+    This is the NHL-total shape (receipt: 0.258314, n_book 33) where the model
+    BEAT that same book by 0.0041 — the veto was refusing the benchmark, and via
+    ``book_benchmark_implausible`` the ticket, on sampling noise alone.
+    """
+    report = _report(_book_with_totals(33, home_price=0.505, home_losses=22))
+    assert report.book_brier > 0.25, "fixture must trip the old zero-tolerance rule"
+    assert report.book_benchmark_implausible is False
+    assert report.book_benchmark_threshold == pytest.approx(0.25 + BOOK_BENCHMARK_SE_FLOOR)
+    assert report.book_benchmark_se is not None
+    assert report.book_brier < report.book_benchmark_threshold
+
+
+def test_an_inverted_benchmark_is_still_refused():
+    """A benchmark that is confidently wrong is not a book and must not admit."""
+    book = CalibrationBook()
+    for index in range(33):
+        game = f"g{index}"
+        book.add(SEGMENT, 0.5, 0, DAY, game_id=game, selection="home", book_probability=0.90)
+        book.add(SEGMENT, 0.5, 1, DAY, game_id=game, selection="away", book_probability=0.10)
+    report = _report(book)
+    assert report.book_brier > 0.5
+    assert report.book_benchmark_implausible is True
+
+
+def test_below_the_arming_count_nothing_is_judged():
+    report = _report(_book_with_totals(12, home_price=0.505, home_losses=8))
+    assert report.book_benchmark_implausible is False
+    assert report.book_benchmark_threshold is None
+    assert report.book_benchmark_se is None
+
+
+def test_the_tolerance_and_its_inputs_are_persisted():
+    report = _report(_book_with_totals(33, home_price=0.505, home_losses=22))
+    payload = report.to_dict()
+    assert payload["book_benchmark_threshold"] == pytest.approx(
+        report.book_benchmark_threshold, abs=1e-6
+    )
+    assert payload["book_benchmark_se"] == pytest.approx(report.book_benchmark_se, abs=1e-6)
+
+
+def test_platt_floor_is_untouched():
+    assert _OOS_BASE_RATE_MIN_GAMES == 200
+
+
+@pytest.mark.parametrize("outcome,expected", [("win", "positive"), ("loss", "non_positive")])
+def test_a_decided_band_prints_the_floor_beside_the_count(outcome, expected):
+    """A verdict with no standard next to it is not auditable — on any status."""
+    rows = [(DAY, 1.90, outcome)] * MIN_ROI_SAMPLES
+    band = roi_band(rows, as_of_day="2026-12-02")
+    assert band["status"] == expected
+    assert band["n"] == MIN_ROI_SAMPLES
+    assert band["minimum_samples"] == MIN_ROI_SAMPLES
+
+
+def test_every_band_status_carries_the_floor():
+    cold = roi_band([], as_of_day="2026-12-02")
+    short = roi_band([(DAY, 1.90, "win")], as_of_day="2026-12-02")
+    decided = roi_band([(DAY, 1.90, "win")] * MIN_ROI_SAMPLES, as_of_day="2026-12-02")
+    for band in (cold, short, decided):
+        assert band["minimum_samples"] == MIN_ROI_SAMPLES
+
+
+def _write_lane(root: Path, *, eligible: bool, calibrated: bool) -> None:
+    lane_dir = root / "nhl"
+    lane_dir.mkdir(parents=True, exist_ok=True)
+    row = {
+        "forecast_id": "fid-1",
+        "game_id": "g1",
+        "market": "moneyline",
+        "period": "full_game",
+        "selection": "home",
+        "line": None,
+        "calibrated_probability": 0.55,
+        "push_probability": 0.0,
+        "book": {"selected_decimal_price": 1.95},
+        "eligibility": {"acca_eligible": eligible, "reasons": [] if eligible else ["edge_above_sanity_cap"]},
+        "calibration": {"sufficient_for_accas": calibrated},
+    }
+    (lane_dir / f"auto_tickets_{DAY}_no_bet.json").write_text(
+        json.dumps(
+            {
+                "schema_version": NO_BET_SCHEMA,
+                "selection_policy": {"min_leg_odds": 1.20, "max_leg_odds": 3.00},
+                "candidate_pool": [row],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (lane_dir / "auto_tickets_performance.json").write_text(
+        json.dumps({"history": [{"date": DAY, "candidate_pool_outcomes": {"fid-1": "win"}}]}),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("eligible,calibrated", [(True, False), (False, True)])
+def test_a_pick_the_gates_would_have_taken_still_counts(tmp_path, eligible, calibrated):
+    _write_lane(tmp_path, eligible=eligible, calibrated=calibrated)
+    assert settled_pick_history(tmp_path, LEAGUES["nhl"], clean_only=True) != []
+
+
+def test_a_pick_the_gates_refused_never_enters_the_band(tmp_path):
+    """The ncaa_m 12-02 shape: n=57 reading ``positive`` off 0 eligible rows."""
+    _write_lane(tmp_path, eligible=False, calibrated=False)
+    assert settled_pick_history(tmp_path, LEAGUES["nhl"], clean_only=False) != []
+    assert settled_pick_history(tmp_path, LEAGUES["nhl"], clean_only=True) == []
+
+
+def test_the_legacy_replay_is_the_default(tmp_path):
+    """Replays of receipts frozen before the filter must reproduce old counts."""
+    _write_lane(tmp_path, eligible=False, calibrated=False)
+    assert len(settled_pick_history(tmp_path, LEAGUES["nhl"])) == 1
+
+
+def test_no_threshold_moved():
+    assert MIN_ROI_SAMPLES == 20
+    assert MIN_LEG_ODDS == 1.20
+    assert not hasattr(GatePolicy(), "min_leg_probability")
+
+
+
+
+def test_a_market_whose_whole_record_was_refused_is_not_a_cold_start(tmp_path):
+    """0 clean rows off 1 refused row is "no admissible evidence", not "new lane".
+
+    A cold start is admitted provisionally; a market with a settled record that
+    the gates refused must instead wait for clean rows. ncaa_m spread and total
+    are the live case (135 refused, 0 clean).
+    """
+    from bullion.runner import _prior_band_after_cleaning
+
+    _write_lane(tmp_path, eligible=False, calibrated=False)
+    suppressed: dict = {}
+    clean = settled_pick_history_by_market(tmp_path, LEAGUES["nhl"], clean_only=True, suppressed=suppressed)
+    assert clean == {}
+    assert suppressed == {"moneyline": 1}
+
+    band = _prior_band_after_cleaning(roi_band([], as_of_day="2026-12-02"), 1, "2026-12-02")
+    assert band["status"] == "insufficient_sample"
+    assert band["n"] == 0
+    assert band["minimum_samples"] == MIN_ROI_SAMPLES
+    assert band["suppressed_refused_rows"] == 1
+
+
+def test_a_lane_with_no_settled_record_is_still_a_cold_start():
+    from bullion.runner import _prior_band_after_cleaning
+
+    band = _prior_band_after_cleaning(roi_band([], as_of_day="2026-12-02"), 0, "2026-12-02")
+    assert band["status"] == "cold_start"
+    assert band["minimum_samples"] == MIN_ROI_SAMPLES
+
+
+def test_a_decided_band_is_never_rewritten():
+    from bullion.runner import _prior_band_after_cleaning
+
+    decided = roi_band([(DAY, 1.90, "win")] * MIN_ROI_SAMPLES, as_of_day="2026-12-02")
+    assert _prior_band_after_cleaning(decided, 7, "2026-12-02") is decided
