@@ -260,6 +260,21 @@ class Store:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def scoreboard_last_captured_day(self, league: str) -> Optional[str]:
+        """Newest recorded ET day for ``league``, or ``None`` if nothing is captured.
+
+        ``scoreboard_days_captured`` only counts, and counts never decrease, so
+        it cannot say how RECENT a completed sweep's coverage is. The newest
+        recorded day can: a sweep whose last captured day is weeks old has left
+        every day since unwalked, which is exactly where any new-season finals
+        would appear.
+        """
+        row = self.conn.execute(
+            "SELECT MAX(et_date) FROM scoreboard_backfill_days WHERE league=?",
+            (league,),
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     def scoreboard_finals_captured(self, league: str) -> int:
         row = self.conn.execute(
             "SELECT COALESCE(SUM(finals), 0) FROM scoreboard_backfill_days WHERE league=?",
