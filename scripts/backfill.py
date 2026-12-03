@@ -232,6 +232,16 @@ SCOREBOARD_BACKFILL_DAYS = 400
 COLD_LANE_MIN_FINALS = 50
 #: A sweep counts as complete once this many past ET days are recorded as done.
 SWEEP_COMPLETE_DAYS = 365
+#: How many ET days a completed sweep's coverage may lag ``today_ET`` before the
+#: lane becomes selectable again. ``--days-back 400`` records 400 past days per
+#: completed sweep, so any completed sweep crosses ``SWEEP_COMPLETE_DAYS`` (365)
+#: immediately and the count never decreases — without a staleness bound, one
+#: off-season sweep would exclude a short lane from warming until its next
+#: season accumulates ``min_finals`` finals through the daily card path alone.
+#: Resume keeps the retry cheap: re-selecting such a lane re-fetches only the
+#: days recorded since its last capture (a 30-day-old sweep leaves ~30 pending
+#: days, not 400), so the budget-burn the exclusion fears cannot recur.
+SWEEP_STALE_DAYS = 7
 
 
 def _today_et() -> str:
@@ -239,6 +249,13 @@ def _today_et() -> str:
     from zoneinfo import ZoneInfo
 
     return datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
+
+
+def _et_day_gap(from_day: str, to_day: str) -> int:
+    """Calendar days between two ``YYYYMMDD`` ET days (``to_day`` - ``from_day``)."""
+    from datetime import datetime
+
+    return (datetime.strptime(to_day, "%Y%m%d") - datetime.strptime(from_day, "%Y%m%d")).days
 
 
 def et_days_back(today_et: str, days_back: int) -> List[str]:
@@ -380,14 +397,88 @@ def cold_lanes(store: Store, *, min_finals: int = COLD_LANE_MIN_FINALS) -> List[
         if lane_finals_count(store, lane) >= min_finals:
             continue
         if store.scoreboard_days_captured(lane, before=today_et) >= SWEEP_COMPLETE_DAYS:
-            print(
-                f"[backfill] {lane} is sparse: full sweep complete, still under "
-                f"{min_finals} finals (off-season or short schedule)",
-                file=sys.stderr,
-            )
-            continue
+            last_day = store.scoreboard_last_captured_day(lane)
+            if last_day is not None and _et_day_gap(last_day, today_et) <= SWEEP_STALE_DAYS:
+                print(
+                    f"[backfill] {lane} is sparse: full sweep complete within the last "
+                    f"{SWEEP_STALE_DAYS} days, still under {min_finals} finals "
+                    "(off-season or short schedule)",
+                    file=sys.stderr,
+                )
+                continue
+            # The completed sweep's coverage has gone stale: every day since it
+            # ran was never walked, and that is exactly where new-season finals
+            # appear. Resume re-fetches only those uncovered days, so the lane
+            # is selectable again instead of being locked out until warm.
         cold.append(lane)
     return cold
+
+
+LANE_SELECTION_SCHEMA = "bullion.lane_selection"
+
+
+def select_cold_lanes(
+    store: Store,
+    *,
+    selector: str = "all",
+    min_finals: int = COLD_LANE_MIN_FINALS,
+    receipt_path: Optional[Path] = None,
+) -> Tuple[List[str], Dict[str, Any]]:
+    """Per-lane verdicts plus the ordered cold-lane retry list, as a receipt.
+
+    The workflow's selector used to live in an inline heredoc whose only output
+    was the comma-joined lane list: a decision with no evidence trail, where
+    "nothing cold" and "never checked" were indistinguishable from git. This is
+    the same decision moved into the module and written to a committed receipt
+    so a run that backfilled nothing is reviewable without Actions log access.
+    Ordering is unchanged: emptiest lane first, so a budget stop leaves short
+    lanes finished instead of the same long lane half-swept on every tick.
+    """
+    today_et = _today_et()
+    requested = [league.key for league in select_leagues(selector)]
+    cold = set(cold_lanes(store, min_finals=min_finals))
+    lanes: Dict[str, Dict[str, Any]] = {}
+    for lane in requested:
+        finals = lane_finals_count(store, lane)
+        lanes[lane] = {
+            "finals": finals,
+            "swept_days": store.scoreboard_days_captured(lane, before=today_et),
+            # The staleness verdict is decided by this day, so the receipt has
+            # to carry it: without it a reader can see "swept_sparse" but not
+            # why, which is the same blindness the receipt exists to remove.
+            "last_swept_day": store.scoreboard_last_captured_day(lane),
+            "verdict": (
+                "warm"
+                if finals >= min_finals
+                else "cold"
+                if lane in cold
+                else "swept_sparse"
+            ),
+        }
+    ordered = sorted(
+        (lane for lane in requested if lane in cold),
+        key=lambda lane: lanes[lane]["finals"],
+    )
+    receipt: Dict[str, Any] = {
+        "schema_version": LANE_SELECTION_SCHEMA,
+        "generated_utc": now_utc(),
+        "selector": selector,
+        "min_finals": min_finals,
+        "sweep_complete_days": SWEEP_COMPLETE_DAYS,
+        "sweep_stale_days": SWEEP_STALE_DAYS,
+        "scoreboard_days_back": SCOREBOARD_BACKFILL_DAYS,
+        "selected": ordered,
+        "lanes": lanes,
+    }
+    if receipt_path is not None:
+        path = Path(receipt_path)
+        if not path.is_absolute():
+            path = ROOT / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    return ordered, receipt
 
 
 def rehydrate_forecasts(store: Store, localdata: Path) -> Dict[str, int]:
@@ -1170,6 +1261,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--select-cold-lanes",
+        action="store_true",
+        help=(
+            "print the comma-joined cold-lane retry list (exactly one stdout line, "
+            "empty when every requested lane is warm) and write the per-lane "
+            "decision receipt; any error exits non-zero and records the failure in "
+            "the receipt — never as 'no cold lanes'"
+        ),
+    )
+    parser.add_argument(
+        "--receipt",
+        default="localdata/_backfill/lane_selection.json",
+        help="where --select-cold-lanes writes its committed decision receipt",
+    )
+    parser.add_argument(
         "--max-seconds",
         type=float,
         default=1800.0,
@@ -1198,6 +1304,41 @@ def main(argv: Optional[List[str]] = None) -> int:
     db_path = Path(args.db)
     if not db_path.is_absolute():
         db_path = ROOT / db_path
+    if args.select_cold_lanes:
+        receipt_path = Path(args.receipt)
+        if not receipt_path.is_absolute():
+            receipt_path = ROOT / receipt_path
+        try:
+            with Store(db_path) as store:
+                ordered, _ = select_cold_lanes(
+                    store,
+                    selector=args.league,
+                    min_finals=args.min_finals,
+                    receipt_path=receipt_path,
+                )
+        except Exception as exc:  # the receipt must record the failure, not hide it
+            receipt_path.parent.mkdir(parents=True, exist_ok=True)
+            receipt_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": LANE_SELECTION_SCHEMA,
+                        "generated_utc": now_utc(),
+                        "selector": args.league,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            print(
+                f"::error::cold-lane selector failed: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        print(",".join(ordered))
+        return 0
     if args.detect_cold:
         selected = select_leagues(args.league)
         allowed = {league.key for league in selected}

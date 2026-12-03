@@ -1530,3 +1530,118 @@ def test_every_lane_that_can_emit_is_seeded(backfill):
         "a lane that is not seeded has no calibration history to measure, so its "
         "accas stay blocked on calibration_not_sufficient_for_accas forever"
     )
+def test_stale_completed_sweep_gets_reselected_when_finals_are_short(tmp_path, backfill):
+    """A sweep completed long ago must not exclude a lane from warming forever.
+
+    ``--days-back 400`` records 400 past ET days per completed sweep, so any
+    completed sweep crosses ``SWEEP_COMPLETE_DAYS`` (365) and the count never
+    decreases. The exclusion therefore needs a recency bound: a lane whose
+    coverage stopped more than ``SWEEP_STALE_DAYS`` ago has never walked the
+    days since it ran -- exactly where new-season finals appear -- and resume
+    makes re-walking it cost only those uncovered days.
+    """
+    from datetime import date, timedelta
+
+    today = date.today()
+    stale_end = today - timedelta(days=backfill.SWEEP_STALE_DAYS + 1)
+    with Store(tmp_path / "bullion.db") as store:
+        for offset in range(backfill.SWEEP_COMPLETE_DAYS + 1):
+            store.record_scoreboard_day(
+                "wnba", (stale_end - timedelta(days=offset)).strftime("%Y%m%d"), 0
+            )
+        assert (
+            store.scoreboard_days_captured("wnba", before=backfill._today_et())
+            >= backfill.SWEEP_COMPLETE_DAYS
+        )
+        assert backfill.lane_finals_count(store, "wnba") < 50
+        # Coverage stopped SWEEP_STALE_DAYS+1 days ago: selectable again.
+        assert "wnba" in backfill.cold_lanes(store, min_finals=50)
+
+
+def test_recent_completed_sweep_still_excludes_short_lanes(tmp_path, backfill):
+    """The unchanged protection: a sweep completed this week still skips."""
+    from datetime import date, timedelta
+
+    today = date.today()
+    with Store(tmp_path / "bullion.db") as store:
+        for offset in range(backfill.SWEEP_COMPLETE_DAYS + 1):
+            store.record_scoreboard_day(
+                "wnba", (today - timedelta(days=offset)).strftime("%Y%m%d"), 0
+            )
+        assert "wnba" not in backfill.cold_lanes(store, min_finals=50)
+        assert store.scoreboard_last_captured_day("wnba") is not None
+        assert (
+            backfill._et_day_gap(
+                store.scoreboard_last_captured_day("wnba"), backfill._today_et()
+            )
+            <= backfill.SWEEP_STALE_DAYS
+        )
+
+
+def test_select_cold_lanes_writes_reviewable_receipt(tmp_path, backfill):
+    receipt_path = tmp_path / "_backfill" / "lane_selection.json"
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_history(store, days=30)  # 60 finals clears the bar
+        ordered, receipt = backfill.select_cold_lanes(store, receipt_path=receipt_path)
+        expected = [lane for lane in LEAGUES if lane != "nba"]
+        # Emptiest first; every non-nba lane sits at 0 finals, so the tie keeps
+        # registration order.
+        assert ordered == expected
+        assert receipt["schema_version"] == "bullion.lane_selection"
+        assert receipt["generated_utc"]
+        assert receipt["selector"] == "all"
+        assert receipt["min_finals"] == backfill.COLD_LANE_MIN_FINALS
+        assert receipt["selected"] == ordered
+        assert receipt["lanes"]["nba"] == {
+            "finals": 60,
+            "swept_days": 0,
+            "last_swept_day": None,
+            "verdict": "warm",
+        }
+        assert receipt["lanes"]["wnba"]["verdict"] == "cold"
+        assert receipt["lanes"]["wnba"]["finals"] == 0
+        assert receipt["lanes"]["wnba"]["swept_days"] == 0
+        # The committed copy is the receipt, byte-for-byte.
+        assert json.loads(receipt_path.read_text(encoding="utf-8")) == receipt
+
+
+def test_select_cold_lanes_cli_prints_exactly_one_lane_line(tmp_path, backfill, capsys):
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_history(store, days=30)
+        ret = backfill.main(
+            [
+                "--select-cold-lanes",
+                "--db",
+                str(tmp_path / "bullion.db"),
+                "--receipt",
+                str(tmp_path / "lane_selection.json"),
+            ]
+        )
+        assert ret == 0
+        lines = capsys.readouterr().out.strip().splitlines()
+        assert lines == [",".join(lane for lane in LEAGUES if lane != "nba")]
+
+
+def test_selector_failure_writes_error_receipt_and_exits_nonzero(
+    tmp_path, backfill, capsys
+):
+    """A crashed selector must be reported, never read as 'no cold lanes'."""
+    receipt_path = tmp_path / "lane_selection.json"
+    (tmp_path / "bullion.db").write_bytes(b"this is not a sqlite database" * 64)
+    ret = backfill.main(
+        [
+            "--select-cold-lanes",
+            "--db",
+            str(tmp_path / "bullion.db"),
+            "--receipt",
+            str(receipt_path),
+        ]
+    )
+    assert ret == 1
+    assert "::error::" in capsys.readouterr().err
+    payload = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == "bullion.lane_selection"
+    assert "error" in payload
+    # Fail closed: a failed run can never parse as a healthy selection.
+    assert "selected" not in payload
+    assert "lanes" not in payload
