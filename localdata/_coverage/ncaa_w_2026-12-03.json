@@ -12,19 +12,24 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-03T19:16:43Z",
+  "generated_utc": "2026-12-03T21:16:26Z",
   "run": {
     "candidate_pool": 0,
-    "cutoff_utc": "2026-12-03T18:00:00Z",
+    "cutoff_utc": null,
     "day": "2026-12-03",
     "diagnostics": {
       "any_blocker_counts": {},
       "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-03T14:16:32Z",
-        "latest_created_utc": "2026-12-03T19:16:43Z",
-        "n": 160,
+        "latest_created_utc": "2026-12-03T21:15:20Z",
+        "n": 172,
         "observed_day": "2026-12-03"
+      },
+      "frozen_scan_pool": {
+        "legs_total": 0,
+        "sample": [],
+        "sample_size": 0
       },
       "prior_roi_bands": {}
     },
@@ -472,12 +477,6 @@
       },
       {
         "field": "pickcenter",
-        "game_id": "401918663",
-        "league": "ncaa_w",
-        "reason": "no odds offers on event"
-      },
-      {
-        "field": "pickcenter",
         "game_id": "401927979",
         "league": "ncaa_w",
         "reason": "no odds offers on event"
@@ -503,6 +502,12 @@
       {
         "field": "pickcenter",
         "game_id": "401918801",
+        "league": "ncaa_w",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401918663",
         "league": "ncaa_w",
         "reason": "no odds offers on event"
       },
@@ -1339,19 +1344,13 @@
         "game_id": "401917737",
         "league": "ncaa_w",
         "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "slate.tipped_before_freeze",
-        "game_id": "",
-        "league": "ncaa_w",
-        "reason": "7 of 65 day games tipped before freeze"
       }
     ],
     "lane": "ncaa_w",
-    "reason": "research_only: named_book_coverage_below_50pct",
+    "reason": "2026-12-03 already frozen under a write-once receipt",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "frozen_no_bet",
+    "status": "already_frozen_no_bet",
     "ticket_markets": [],
     "tickets": 0
   },
