@@ -161,7 +161,10 @@ class FakeClient:
         self.threads = []
 
     def get(self, url: str) -> dict:
-        season = int(url.split("dates=")[1].split("&")[0])
+        stamp = url.split("dates=")[1].split("&")[0]
+        if len(stamp) == 8:  # scoreboard day: no finals on this synthetic calendar
+            return {"events": []}
+        season = int(stamp)
         self.season_calls.append(season)
         items = [{"$ref": f"http://x/events/{i}?lang=en"} for i in self.ids_by_season[season]]
         return {"count": len(items), "pageCount": 1, "items": items}
@@ -183,6 +186,8 @@ class FakeClient:
 
 def _run(backfill, tmp_path, client, *, seasons=(2024, 2025, 2026), max_events=10,
          workers=4, max_seconds=900.0):
+    # scoreboard_days=1 keeps the sweep off these cases: they are about the
+    # season-index path, and the sweep has its own tests.
     with Store(tmp_path / "db.sqlite") as store:
         manifest = backfill.run(
             store=store,
@@ -192,6 +197,7 @@ def _run(backfill, tmp_path, client, *, seasons=(2024, 2025, 2026), max_events=1
             max_events=max_events,
             workers=workers,
             max_seconds=max_seconds,
+            scoreboard_days=1,
         )
         stored = sorted(
             game.game_id for game in store.games_for_league("nhl") if game.status.value == "final"
@@ -242,6 +248,7 @@ def test_sqlite_writes_happen_on_the_main_thread_only(backfill, tmp_path):
             max_events=10,
             workers=4,
             max_seconds=900.0,
+            scoreboard_days=1,
         )
         stored = sorted(game.game_id for game in store.games_for_league("nhl"))
     assert len(stored) == 8
@@ -252,8 +259,17 @@ def test_sqlite_writes_happen_on_the_main_thread_only(backfill, tmp_path):
     )
 
 
-def test_wall_clock_budget_stops_cleanly_and_reports_the_remainder(backfill, tmp_path):
+def test_wall_clock_budget_stops_cleanly_and_reports_the_remainder(backfill, tmp_path, monkeypatch):
     client = FakeClient({2026: [str(700 + index) for index in range(5)]})
+    # The scoreboard sweep is not what this case is about: stub it out so the
+    # budget is spent, and the remainder reported, by the season-index pass.
+    monkeypatch.setattr(
+        backfill,
+        "backfill_scoreboard_days",
+        lambda *a, **k: {
+            "days": 0, "skipped": 0, "stored": 0, "failed": 0, "stopped_early": False
+        },
+    )
     manifest, stored = _run(
         backfill, tmp_path, client, seasons=(2026,), workers=4, max_seconds=1e-9
     )
@@ -311,6 +327,56 @@ def test_sequential_mode_still_works_and_honours_delay(backfill, tmp_path):
     assert manifest["leagues"]["nhl"]["2026"]["stored"] == 2
 
 
+def test_scoreboard_only_skips_the_season_index_walk(backfill, tmp_path, monkeypatch):
+    client = FakeClient({2026: ["1501"]})
+    monkeypatch.setattr(backfill, "EspnClient", lambda *a, **k: client)
+    db, out = tmp_path / "db.sqlite", tmp_path / "manifest.json"
+    code = backfill.main(
+        [
+            "--league", "cfb",
+            "--scoreboard-only",
+            "--days-back", "2",
+            "--db", str(db),
+            "--out", str(out),
+            "--localdata", str(tmp_path / "ld"),
+        ]
+    )
+    assert code == 0
+    payload = json.loads(out.read_text())
+    assert client.season_calls == [], "no per-game season index on a scorebook-only sweep"
+    assert payload["seasons"] == []
+    # et_days_back is inclusive of today, so "--days-back 2" walks 3 days.
+    assert payload["leagues"]["cfb"]["scoreboard"]["days"] == 3
+
+
+def test_every_lane_is_swept_from_scoreboards_not_just_basketball(backfill, tmp_path, monkeypatch):
+    """A cold football or soccer lane has to warm up the same cheap way a cold
+    basketball lane always did: one scoreboard request per ET day. Before this,
+    only basketball reached that path, so CFB sat with four thin matchdays and
+    zero seeded rows while the other twelve lanes got whatever the expensive
+    season-index walk managed."""
+    swept = []
+
+    def fake_sweep(store, client, league, *, days_back=400, deadline=None, workers=6):
+        swept.append((league.key, days_back))
+        return {"days": 0, "skipped": 0, "stored": 0, "failed": 0, "stopped_early": False}
+
+    monkeypatch.setattr(backfill, "backfill_scoreboard_days", fake_sweep)
+    with Store(tmp_path / "db.sqlite") as store:
+        manifest = backfill.run(
+            store=store,
+            client=FakeClient({2026: ["1401"]}),
+            leagues=[LEAGUES["cfb"], LEAGUES["nba"], LEAGUES["eng.1"]],
+            seasons=(2026,),
+            max_events=10,
+            workers=2,
+            max_seconds=900.0,
+            scoreboard_days=7,
+        )
+    assert swept == [("cfb", 7), ("nba", 7), ("eng.1", 7)], "every lane, not just basketball"
+    for key in ("cfb", "nba", "eng.1"):
+        assert manifest["leagues"][key]["scoreboard"]["stopped_early"] is False
+
 def test_default_budget_is_thirty_minutes_and_under_the_job_timeout(backfill):
     import inspect
 
@@ -331,8 +397,17 @@ def test_manifest_records_rate_and_projection(backfill, tmp_path):
     assert entry["processed_per_second"] > 0
 
 
-def test_projection_estimates_what_a_budget_stop_left_behind(backfill, tmp_path):
+def test_projection_estimates_what_a_budget_stop_left_behind(backfill, tmp_path, monkeypatch):
     client = FakeClient({2026: [str(1200 + index) for index in range(4)]})
+    # The scoreboard sweep is not what this case is about: stub it out so the
+    # budget is spent, and the remainder reported, by the season-index pass.
+    monkeypatch.setattr(
+        backfill,
+        "backfill_scoreboard_days",
+        lambda *a, **k: {
+            "days": 0, "skipped": 0, "stored": 0, "failed": 0, "stopped_early": False
+        },
+    )
     manifest, _ = _run(
         backfill, tmp_path, client, seasons=(2026,), workers=4, max_seconds=1e-9
     )
