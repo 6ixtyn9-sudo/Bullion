@@ -662,12 +662,13 @@ def test_roi_band_requires_samples_and_recency():
     # The one admission that spends no evidence says so out loud.
     assert empty["flag"] == "prior_roi_cold_start_provisional"
     assert empty["provisional"] is True
-    few = [("2026-11-01", 1.9, "win")] * 19
+    few = [("2026-11-01", 1.9, "win")] * (MIN_ROI_SAMPLES - 1)
     assert roi_band(few, as_of_day=DAY)["status"] == "insufficient_sample"
-    wins = [("2026-11-01", 1.9, "win")] * 20
+    wins = [("2026-11-01", 1.9, "win")] * MIN_ROI_SAMPLES
     band = roi_band(wins, as_of_day=DAY)
     assert band["status"] == "positive"
-    losses = [("2026-11-01", 1.9, "loss")] * 20
+    assert band["minimum_samples"] == MIN_ROI_SAMPLES
+    losses = [("2026-11-01", 1.9, "loss")] * MIN_ROI_SAMPLES
     assert roi_band(losses, as_of_day=DAY)["status"] == "non_positive"
 
 
@@ -1117,15 +1118,16 @@ def test_no_bet_day_replays_as_a_zero_ticket_day_with_parity(tmp_path):
 
 
 def test_prior_roi_escapes_insufficient_sample_through_no_bet_pools(tmp_path):
-    """1 <= n < 5 must be escapable: graded no-bet pools keep adding picks.
+    """n < floor must be escapable: graded no-bet pools keep adding picks.
 
-    Day 1 settles three picks and freezes no-bet (blocked by
+    Day 1 settles part of the floor and freezes no-bet (blocked by
     ``prior_roi_insufficient_sample``). Without grading that day's pool, day 2
     would freeze no-bet for the same reason, add nothing, and deadlock forever.
     """
     from bullion.tickets import settled_pick_history
 
-    league, rows = _pool(tmp_path, n=20)
+    half = MIN_ROI_SAMPLES // 2
+    league, rows = _pool(tmp_path, n=MIN_ROI_SAMPLES + 2)
     games = _final_games([row["game_id"] for row in rows])
     policy = {"min_leg_odds": 1.20, "max_leg_odds": 3.00}
 
@@ -1134,27 +1136,27 @@ def test_prior_roi_escapes_insufficient_sample_through_no_bet_pools(tmp_path):
         league=league,
         day="2026-11-26",
         captured_utc="2026-11-26T15:00:00Z",
-        candidate_pool=rows[:12],
+        candidate_pool=rows[:half],
         accas=[],
         selection_policy=policy,
     )
     settle_lane(tmp_path, league, games)
     blocked = roi_band(settled_pick_history(tmp_path, league), as_of_day="2026-11-28")
     assert blocked["status"] == "insufficient_sample"
-    assert blocked["n"] == 12
+    assert blocked["n"] == half
 
     freeze_receipt(
         tmp_path,
         league=league,
         day="2026-11-27",
         captured_utc="2026-11-27T15:00:00Z",
-        candidate_pool=rows[12:],
+        candidate_pool=rows[half:],
         accas=[],
         selection_policy=policy,
     )
     settle_lane(tmp_path, league, games)
     escaped = roi_band(settled_pick_history(tmp_path, league), as_of_day="2026-11-29")
-    assert escaped["n"] == 20
+    assert escaped["n"] == MIN_ROI_SAMPLES + 2
     assert escaped["status"] in {"positive", "non_positive"}, escaped
 
 
