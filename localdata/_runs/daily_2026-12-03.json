@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-03T06:16:30Z",
+  "generated_utc": "2026-12-03T10:16:03Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
@@ -18,19 +18,19 @@
           "book_benchmark_implausible": 24,
           "brier_above_lane_cap": 24,
           "calibration_not_sufficient_for_accas": 24,
-          "edge_above_sanity_cap": 11,
+          "edge_above_sanity_cap": 12,
           "non_positive_expected_value": 44,
           "price_outside_ticket_band": 3,
           "prior_roi_insufficient_sample": 72,
           "worse_than_book": 48
         },
-        "earliest_quote_observed_utc": "2026-12-03T06:15:30Z",
+        "earliest_quote_observed_utc": "2026-12-03T10:15:28Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 6,
-          "edge_above_sanity_cap": 10,
+          "edge_above_sanity_cap": 11,
           "non_positive_expected_value": 42,
           "price_outside_ticket_band": 3,
-          "worse_than_book": 11
+          "worse_than_book": 10
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-03T06:15:31Z",
@@ -38,21 +38,21 @@
           "n": 72,
           "observed_day": "2026-12-03"
         },
-        "latest_quote_observed_utc": "2026-12-03T06:15:30Z",
+        "latest_quote_observed_utc": "2026-12-03T10:15:28Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 20,
-            "n": 6,
+            "n": 8,
             "status": "insufficient_sample"
           },
           "spread": {
             "minimum_samples": 20,
-            "n": 6,
+            "n": 9,
             "status": "insufficient_sample"
           },
           "total": {
             "minimum_samples": 20,
-            "n": 12,
+            "n": 13,
             "status": "insufficient_sample"
           }
         }
@@ -159,7 +159,7 @@
           "price_outside_ticket_band": 2,
           "prior_roi_insufficient_sample": 7
         },
-        "earliest_quote_observed_utc": "2026-12-03T06:15:32Z",
+        "earliest_quote_observed_utc": "2026-12-03T10:15:29Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 1,
           "edge_above_sanity_cap": 1,
@@ -172,7 +172,7 @@
           "n": 7,
           "observed_day": "2026-12-03"
         },
-        "latest_quote_observed_utc": "2026-12-03T06:15:32Z",
+        "latest_quote_observed_utc": "2026-12-03T10:15:29Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 20,
@@ -245,10 +245,10 @@
         }
       ],
       "lane": "eng.1",
-      "reason": "decision cutoff 2026-12-03T10:00:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -390,10 +390,10 @@
           "edge_above_sanity_cap": 1,
           "non_positive_expected_value": 12,
           "price_outside_ticket_band": 2,
-          "prior_roi_insufficient_sample": 18,
+          "prior_roi_insufficient_sample": 12,
           "worse_than_book": 12
         },
-        "earliest_quote_observed_utc": "2026-12-03T06:15:36Z",
+        "earliest_quote_observed_utc": "2026-12-03T10:15:32Z",
         "first_blocker_counts": {
           "book_benchmark_implausible": 1,
           "calibration_not_sufficient_for_accas": 3,
@@ -403,25 +403,25 @@
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-03T06:15:38Z",
-          "latest_created_utc": "2026-12-03T06:15:38Z",
-          "n": 36,
+          "latest_created_utc": "2026-12-03T10:15:32Z",
+          "n": 48,
           "observed_day": "2026-12-03"
         },
-        "latest_quote_observed_utc": "2026-12-03T06:15:36Z",
+        "latest_quote_observed_utc": "2026-12-03T10:15:32Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 20,
-            "n": 8,
+            "n": 9,
             "status": "insufficient_sample"
           },
           "spread": {
-            "minimum_samples": 20,
-            "n": 15,
-            "status": "insufficient_sample"
+            "minimum_samples": null,
+            "n": 21,
+            "status": "positive"
           },
           "total": {
             "minimum_samples": 20,
-            "n": 6,
+            "n": 12,
             "status": "insufficient_sample"
           }
         }
@@ -500,25 +500,25 @@
           "field": "calibration.book_benchmark_implausible",
           "game_id": "",
           "league": "nba",
-          "reason": "moneyline book Brier 0.2654 on 40 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+          "reason": "moneyline book Brier 0.2622 on 41 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
         },
         {
           "field": "calibration.book_benchmark_implausible",
           "game_id": "",
           "league": "nba",
-          "reason": "moneyline book Brier 0.2654 on 40 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+          "reason": "moneyline book Brier 0.2622 on 41 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
         },
         {
           "field": "calibration.book_benchmark_implausible",
           "game_id": "",
           "league": "nba",
-          "reason": "spread book Brier 0.2503 on 40 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+          "reason": "spread book Brier 0.2503 on 41 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
         },
         {
           "field": "calibration.book_benchmark_implausible",
           "game_id": "",
           "league": "nba",
-          "reason": "spread book Brier 0.2503 on 40 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
+          "reason": "spread book Brier 0.2503 on 41 games is worse than an uninformative split: the paired devigged prices cannot gate this segment"
         }
       ],
       "lane": "nba",
@@ -541,33 +541,33 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 96,
           "calibration_not_sufficient_for_accas": 96,
-          "edge_above_sanity_cap": 12,
+          "edge_above_sanity_cap": 11,
           "non_positive_expected_value": 67,
-          "prior_roi_not_positive": 48,
+          "prior_roi_not_positive": 96,
           "worse_than_book": 96
         },
-        "earliest_quote_observed_utc": "2026-12-03T06:15:40Z",
+        "earliest_quote_observed_utc": "2026-12-03T10:15:34Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 17,
-          "edge_above_sanity_cap": 12,
+          "calibration_not_sufficient_for_accas": 18,
+          "edge_above_sanity_cap": 11,
           "non_positive_expected_value": 67
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-03T06:16:00Z",
-          "latest_created_utc": "2026-12-03T06:16:00Z",
-          "n": 240,
+          "latest_created_utc": "2026-12-03T10:15:48Z",
+          "n": 244,
           "observed_day": "2026-12-03"
         },
-        "latest_quote_observed_utc": "2026-12-03T06:15:40Z",
+        "latest_quote_observed_utc": "2026-12-03T10:15:34Z",
         "prior_roi_bands": {
           "spread": {
             "minimum_samples": null,
-            "n": 58,
-            "status": "positive"
+            "n": 94,
+            "status": "non_positive"
           },
           "total": {
             "minimum_samples": null,
-            "n": 24,
+            "n": 40,
             "status": "non_positive"
           }
         }
@@ -1031,12 +1031,6 @@
           "game_id": "401920850",
           "league": "ncaa_m",
           "reason": "no odds offers on event"
-        },
-        {
-          "field": "boxscore.linescores",
-          "game_id": "401919810",
-          "league": "ncaa_m",
-          "reason": "no period data"
         },
         {
           "field": "pickcenter.absent",
@@ -2771,7 +2765,7 @@
   "sast_day": "2026-12-03",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 0.17,
+    "fit_seconds": 0.35,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -2837,16 +2831,18 @@
         "rows": 0
       },
       "ncaa_m": {
-        "inserted": 0,
+        "inserted": 14,
         "matchdays_below_min_history": 1,
-        "matchdays_scored": 0,
+        "matchdays_scored": 1,
         "refit_cadence_days": 7,
-        "refit_days_sample": [],
-        "refits": 0,
-        "rows": 0
+        "refit_days_sample": [
+          "2026-11-29"
+        ],
+        "refits": 1,
+        "rows": 14
       },
       "ncaa_w": {
-        "inserted": 2,
+        "inserted": 98,
         "matchdays_below_min_history": 1,
         "matchdays_scored": 1,
         "refit_cadence_days": 7,
@@ -2854,7 +2850,7 @@
           "2026-11-30"
         ],
         "refits": 1,
-        "rows": 2
+        "rows": 98
       },
       "nfl": {
         "inserted": 0,
@@ -2884,6 +2880,6 @@
         "rows": 0
       }
     },
-    "seconds": 0.47
+    "seconds": 0.66
   }
 }
