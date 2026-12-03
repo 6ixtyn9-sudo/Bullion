@@ -59,12 +59,35 @@ from bullion.models import (  # noqa: E402
     LEAGUES,
     Sport,
     espn_season_keys,
+    parse_utc,
     sast_day,
     to_utc_z,
 )
 
 MAX_PATHS = 120
 MARKETS = ("moneyline", "moneyline_draw", "spread", "total")
+
+
+def report_age_hours(path: Path) -> Optional[float]:
+    """Age in hours of a committed probe report, or ``None`` when unusable.
+
+    ``None`` covers absent, unparsable and untimestamped alike, because all three
+    mean the same thing to a caller: nothing here can certify a lane, so the
+    evidence has to be captured again. Returning 0.0 for a missing file would be
+    the worst possible answer — it reads as "captured this second".
+    """
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    captured = report.get("captured_utc") if isinstance(report, dict) else None
+    if not captured:
+        return None
+    try:
+        stamp = parse_utc(str(captured))
+    except (TypeError, ValueError):
+        return None
+    return (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0
 
 
 def _paths(value: Any, prefix: str = "", limit: int = MAX_PATHS) -> List[str]:
@@ -565,7 +588,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--season", type=int, default=None, help="season year for backfill probe")
     parser.add_argument("--predictor-samples", type=int, default=3)
     parser.add_argument("--summary-samples", type=int, default=8)
+    parser.add_argument(
+        "--refresh-if-stale",
+        type=float,
+        metavar="HOURS",
+        default=None,
+        help=(
+            "Exit without touching the network when the report at --out was "
+            "captured less than HOURS ago; capture when it is older, absent or "
+            "unreadable. The scheduled capture is a GitHub cron, which this repo "
+            "distrusts everywhere else, so the daily run asks for a refresh "
+            "instead of assuming one landed."
+        ),
+    )
     args = parser.parse_args(argv)
+
+    out_path = Path(args.out)
+    if not out_path.is_absolute():
+        out_path = ROOT / out_path
+    if args.refresh_if_stale is not None:
+        age_hours = report_age_hours(out_path)
+        if age_hours is not None and age_hours < args.refresh_if_stale:
+            print(
+                f"[probe] {out_path} captured {age_hours:.1f}h ago "
+                f"(< {args.refresh_if_stale:g}h): nothing to refresh"
+            )
+            return 0
+        reason = "absent or unreadable" if age_hours is None else f"{age_hours:.1f}h old"
+        print(f"[probe] committed report is {reason}: capturing fresh evidence")
 
     if args.date:
         first_day = datetime.strptime(args.date, "%Y-%m-%d").date()

@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
 from bullion.espn import PROBE_MIN_SAMPLE, lane_permission
-from bullion.models import LEAGUES
+from bullion.models import LEAGUES, to_utc_z
 
 from .factories import close, event, offer, summary
 
@@ -40,6 +42,18 @@ def _pre_offers() -> list:
             total={"over": close(-110, "o6.5"), "under": close(-110, "u6.5")},
         )
     ]
+
+
+def _upcoming_day(days: int = 2) -> str:
+    """A SAST day whose fixtures have not started yet.
+
+    Hard-coding the day (it was ``2026-12-02``) rots the test rather than failing
+    it honestly: once that day is past, every quote is stamped after tip-off, so
+    ``pre_match`` is false everywhere, coverage reads 0.0 and the assertion stops
+    measuring what it claims to measure. The fixture has to be in the future for
+    a pre-tip test to have any subject.
+    """
+    return (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d")
 
 
 def _live_scoreboard(day: str) -> dict:
@@ -92,8 +106,9 @@ def _predictor_payload() -> dict:
 
 
 class FakeProbeClient:
-    def __init__(self) -> None:
+    def __init__(self, day: Optional[str] = None) -> None:
         self.urls: list[str] = []
+        self.day = day or _upcoming_day()
 
     def get(self, url: str) -> dict:
         self.urls.append(url)
@@ -128,18 +143,23 @@ class FakeProbeClient:
                 }
             ]
             return payload
-        return _live_scoreboard("2026-12-02")
+        return _live_scoreboard(self.day)
 
 
 def test_probe_report_unlocks_a_lane_only_when_it_measured_pre_match_coverage(probe):
     client = FakeProbeClient()
     entry = probe.probe_league(
-        client, LEAGUES["cfb"], ["2026-12-02"], summary_samples=4, predictor_samples=2
+        client, LEAGUES["cfb"], [client.day], summary_samples=4, predictor_samples=2
     )
     report = {
         "schema_version": probe.PROBE_SCHEMA,
         "mode": "live",
-        "captured_utc": entry["summary"]["field_presence"] and "2026-12-02T12:00:00Z",
+        # Stamped now, not on the fixture day: ``lane_permission`` reads this as
+        # the measurement time, so a frozen date would expire the permission
+        # this test is about within a week of being written.
+        "captured_utc": (
+            to_utc_z(datetime.now(timezone.utc)) if entry["summary"]["field_presence"] else None
+        ),
         "leagues": {"cfb": entry},
     }
     json.dumps(report)  # the probe output must always be serialisable
@@ -237,3 +257,64 @@ def test_probe_does_not_request_a_predictor_for_lanes_that_have_none(probe):
         assert entry["predictor"]["attempts"] == 0
         assert "HTTP 400" in entry["predictor"]["note"]
         assert not any("/predictor" in url for url in client.urls), key
+
+
+# ---------------------------------------------------------------------------
+# --refresh-if-stale: the daily run asks for fresh evidence instead of
+# assuming the GitHub cron landed (this repo distrusts that cron everywhere
+# else, and the 2026-12-03 Thursday run did not land at all).
+# ---------------------------------------------------------------------------
+
+
+def _report(captured: Optional[str]) -> str:
+    return json.dumps(
+        {
+            "schema_version": "bullion.espn_probe",
+            "mode": "live",
+            "captured_utc": captured,
+            "leagues": {},
+        }
+    )
+
+
+def test_refresh_if_stale_leaves_a_fresh_report_untouched(probe, tmp_path, monkeypatch):
+    out = tmp_path / "probe.json"
+    out.write_text(_report(to_utc_z(datetime.now(timezone.utc))), encoding="utf-8")
+    before = out.read_text(encoding="utf-8")
+
+    def never(*args, **kwargs):
+        raise AssertionError("a report inside the window must not hit the network")
+
+    monkeypatch.setattr(probe, "EspnClient", never)
+    assert probe.main(["--out", str(out), "--refresh-if-stale", "30"]) == 0
+    assert out.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("captured", ["2020-01-01T00:00:00Z", None])
+def test_refresh_if_stale_recaptures_a_stale_or_untimestamped_report(
+    probe, tmp_path, monkeypatch, captured
+):
+    out = tmp_path / "probe.json"
+    out.write_text(_report(captured), encoding="utf-8")
+    monkeypatch.setattr(probe, "EspnClient", lambda *a, **k: FakeProbeClient())
+    monkeypatch.setattr(probe, "probe_backfill", lambda *a, **k: {})
+    assert probe.main(["--out", str(out), "--leagues", "cfb", "--refresh-if-stale", "30"]) == 0
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["captured_utc"] != captured
+    assert "cfb" in report["leagues"]
+    assert report["probed_lanes"] == ["cfb"]
+
+
+def test_refresh_if_stale_treats_an_unreadable_report_as_needing_capture(probe, tmp_path):
+    out = tmp_path / "probe.json"
+    out.write_text("{not json", encoding="utf-8")
+    assert probe.report_age_hours(out) is None
+    assert probe.report_age_hours(tmp_path / "absent.json") is None
+
+
+def test_report_age_hours_measures_the_commit_stamp(probe, tmp_path):
+    out = tmp_path / "probe.json"
+    stamp = to_utc_z(datetime.now(timezone.utc) - timedelta(hours=50))
+    out.write_text(_report(stamp), encoding="utf-8")
+    age = probe.report_age_hours(out)
+    assert age is not None and 49.5 < age < 50.5
