@@ -44,10 +44,18 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
 PRICE_WEIGHT = 0.15
-#: Settled picks a lane must have before its prior ROI may gate anything. Five
-#: samples cannot separate a profitable band from a lucky week, and it let a
-#: 4W-1L run at @1.80 (ROI +0.44) admit a lane whose band was still unknown.
-MIN_ROI_SAMPLES = 20
+#: Settled ADMISSIBLE picks a lane must have before its prior ROI may gate
+#: anything. Five samples cannot separate a profitable band from a lucky week,
+#: and it let a 4W-1L run at @1.80 (ROI +0.44) admit a lane whose band was still
+#: unknown. Twenty was chosen while the band counted every settled +EV pick,
+#: including ones the gates refused; now that the band is built only from rows
+#: the system would have acted on (``clean_only``), the count accrues far more
+#: slowly — NBA moneyline had 9 clean rows after four settled days — and at 20 a
+#: market with no admissible history is refused for roughly a fortnight past the
+#: point it would have had ten independent observations. Ten is that point, and
+#: the dual floor below is unchanged: ten rows still have to make money AND
+#: survive the 5-unit shrinkage at +2%, which is what stops a lucky week.
+MIN_ROI_SAMPLES = 10
 #: A shrunk ROI must clear this, not just zero. The 5-pseudo-unit prior pulls a
 #: small sample toward 0, so a band sitting at +0.01 is noise wearing a plus
 #: sign; +0.02 is the smallest edge worth acting on.
@@ -1740,7 +1748,9 @@ def _settled_pick_rows(
 
     No-bet locks contribute their graded pool too: otherwise a small slate that
     settles fewer than ``MIN_ROI_SAMPLES`` picks blocks the next day, which
-    freezes another no-bet, which settles nothing, forever.
+    freezes another no-bet, which settles nothing, forever. Under ``clean_only``
+    that matters more, not less: a no-bet day whose picks were eligible is the
+    main way a clean band ever grows.
 
     ``market`` restricts the scan to one market; ``None`` spans the lane.
 

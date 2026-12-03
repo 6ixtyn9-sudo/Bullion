@@ -19,8 +19,10 @@ from bullion.calibration import (
 )
 from bullion.models import LEAGUES
 from bullion.tickets import (
+    MAX_CLAIMED_EDGE,
     MIN_LEG_ODDS,
     MIN_ROI_SAMPLES,
+    MIN_SHRUNK_ROI,
     NO_BET_SCHEMA,
     GatePolicy,
     roi_band,
@@ -170,10 +172,48 @@ def test_the_legacy_replay_is_the_default(tmp_path):
     assert len(settled_pick_history(tmp_path, LEAGUES["nhl"])) == 1
 
 
-def test_no_threshold_moved():
-    assert MIN_ROI_SAMPLES == 20
+def test_only_the_roi_floor_moved_and_only_that_one():
+    """10 replaces 20; every other admission constant is where it was.
+
+    The floor was lowered once the band stopped counting refused picks (see
+    ``_settled_pick_rows``): at 20 a market needed ~1.5 weeks of admissible rows
+    past the point it had ten independent observations. The dual floor is what
+    carries the safety, so pin both halves.
+    """
+    assert MIN_ROI_SAMPLES == 10
+    assert MIN_SHRUNK_ROI == 0.02
     assert MIN_LEG_ODDS == 1.20
+    assert MAX_CLAIMED_EDGE == 0.15
     assert not hasattr(GatePolicy(), "min_leg_probability")
+
+
+def test_the_benchmark_rule_can_only_ever_un_flag():
+    """Sweep every book shape: a flag always means "worse than uniform + floor".
+
+    This is the property that makes the tolerance safe to ship without a
+    population of live receipts to validate against -- whatever the dispersion,
+    the new verdict is never stricter than the old zero-tolerance one, so no
+    benchmark that passed before is refused now.
+    """
+    for price in (0.30, 0.40, 0.45, 0.50, 0.505, 0.55, 0.60, 0.70):
+        for losses in range(0, 34, 4):
+            report = _report(_book_with_totals(33, home_price=price, home_losses=losses))
+            threshold = report.book_benchmark_threshold
+            assert threshold >= 0.25 + BOOK_BENCHMARK_SE_FLOOR
+            if report.book_benchmark_implausible:
+                assert report.book_brier > threshold
+                assert report.book_brier > 0.25
+
+
+def test_the_probe_runs_daily_with_a_wider_window():
+    """The cadence fix is a one-line edit anywhere outside CI, so pin it here."""
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/probe_espn.yml"
+    ).read_text(encoding="utf-8")
+    assert 'cron: "0 5 * * *"' in workflow
+    assert "1,4" not in workflow.split("jobs:")[0]
+    assert 'default: "5"' in workflow
+    assert "${PROBE_DAYS:-5}" in workflow
 
 
 

@@ -909,6 +909,11 @@ def run_lane(
         "edge_flag_threshold": policy.edge_flag_threshold,
         "prior_roi_scope": "per_market",
         "clean_roi_history": True,
+        # The floor the band was judged against, on the receipt. A band's ``n``
+        # is only meaningful beside it, and the floor is now a live decision
+        # (10, lowered from 20 once the band stopped counting refused picks), so
+        # a receipt frozen under either must say which one applied.
+        "min_roi_samples": policy.min_roi_samples,
         "limit": limit,
         "allow_provisional": False,
         "require_disjoint_legs": True,

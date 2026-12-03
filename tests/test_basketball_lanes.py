@@ -1456,3 +1456,39 @@ def test_full_probe_clears_stale_carry_over_metadata(tmp_path, probe_script):
     assert "carried_over_lanes" not in merged
     assert "carried_over_from_utc" not in merged
     assert merged["probed_lanes"] == ["cfb", "nba"]
+
+
+def test_lane_run_asks_for_clean_history_and_prints_the_band_floor(tmp_path):
+    """The deciding call site must keep both halves of the R2 integrity wiring.
+
+    Unit tests on ``_settled_pick_rows`` and ``roi_band`` stay green if
+    ``run_lane`` forgets to pass ``clean_only=True`` or stops recording the
+    floor -- the receipts would quietly go back to counting picks the gates
+    refused. Only an end-to-end lane run catches that.
+    """
+    from bullion.espn import EspnClient
+    from bullion.runner import run_lane
+    from bullion.tickets import MIN_ROI_SAMPLES
+
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_calibration(store)
+        run = run_lane(
+            league=LEAGUES["nba"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=_BasketballEspn()),
+            as_of_utc="2026-11-28T19:00:00Z",
+            probe_report=_nba_probe_report(),
+        )
+
+    receipt_path = Path(run.receipt_path or tmp_path / "nba" / f"auto_tickets_{DAY}_no_bet.json")
+    receipt = json.loads(receipt_path.read_text())
+    policy = receipt["selection_policy"]
+    assert policy["clean_roi_history"] is True
+    assert policy["min_roi_samples"] == MIN_ROI_SAMPLES
+
+    bands = run.diagnostics.get("prior_roi_bands") or {}
+    assert bands, "the lane priced a pool, so it must have recorded its bands"
+    for market, band in bands.items():
+        assert band["minimum_samples"] == MIN_ROI_SAMPLES, market
