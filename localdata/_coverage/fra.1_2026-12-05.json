@@ -1,0 +1,84 @@
+{
+  "gate": {
+    "brier_cap": 0.25,
+    "brier_cap_three_way": 0.22,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
+    "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
+    "min_leg_odds": 1.2,
+    "min_roi_samples": 10,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
+    "require_named_book": true
+  },
+  "generated_utc": "2026-12-04T22:15:41Z",
+  "run": {
+    "candidate_pool": 35,
+    "cutoff_utc": "2026-12-05T10:00:00Z",
+    "day": "2026-12-05",
+    "diagnostics": {
+      "any_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 20,
+        "edge_above_sanity_cap": 2,
+        "non_positive_expected_value": 25,
+        "price_outside_ticket_band": 10
+      },
+      "earliest_quote_observed_utc": "2026-12-04T22:15:39Z",
+      "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 5,
+        "edge_above_sanity_cap": 1,
+        "eligible": 1,
+        "non_positive_expected_value": 18,
+        "price_outside_ticket_band": 10
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-04T22:15:39Z",
+        "latest_created_utc": "2026-12-04T22:15:39Z",
+        "n": 35,
+        "observed_day": "2026-12-05"
+      },
+      "latest_quote_observed_utc": "2026-12-04T22:15:39Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        },
+        "spread": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        },
+        "total": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        }
+      }
+    },
+    "eligible_legs": 1,
+    "forecasts": 35,
+    "games": 6,
+    "gaps": [
+      {
+        "field": "pickcenter",
+        "game_id": "401876378",
+        "league": "fra.1",
+        "reason": "no odds offers on event"
+      }
+    ],
+    "lane": "fra.1",
+    "reason": "decision cutoff 2026-12-05T10:00:00Z not reached; scan only",
+    "receipt_path": null,
+    "refreshed_finals": 0,
+    "status": "pre_cutoff_scan",
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 0
+  },
+  "schema_version": "bullion.lane_run"
+}
