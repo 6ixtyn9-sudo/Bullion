@@ -14,12 +14,14 @@ import pytest
 
 from bullion.calibration import (
     BOOK_BENCHMARK_SE_FLOOR,
+    DEFAULT_MIN_BOOK_BRIER_GAMES,
     _OOS_BASE_RATE_MIN_GAMES,
     CalibrationBook,
 )
 from bullion.models import LEAGUES
 from bullion.tickets import (
     MAX_CLAIMED_EDGE,
+    MAX_LEG_ODDS,
     MIN_LEG_ODDS,
     MIN_ROI_SAMPLES,
     MIN_SHRUNK_ROI,
@@ -193,6 +195,12 @@ def test_only_the_roi_floor_moved_and_only_that_one():
     assert MIN_LEG_ODDS == 1.20
     assert MAX_CLAIMED_EDGE == 0.15
     assert not hasattr(GatePolicy(), "min_leg_probability")
+    # The three that were documented but never pinned: a future edit could move
+    # the price ceiling, the book sample at which the Brier comparison arms, or
+    # the flag that arms it at all, and the suite would stay green.
+    assert MAX_LEG_ODDS == 3.00
+    assert DEFAULT_MIN_BOOK_BRIER_GAMES == 30
+    assert GatePolicy().require_model_beats_book_brier is True
 
 
 def test_the_benchmark_rule_can_only_ever_un_flag():
