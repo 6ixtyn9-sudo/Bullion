@@ -12,10 +12,10 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-04T10:15:33Z",
+  "generated_utc": "2026-12-04T14:15:32Z",
   "run": {
     "candidate_pool": 7,
-    "cutoff_utc": "2026-12-04T10:00:00Z",
+    "cutoff_utc": null,
     "day": "2026-12-04",
     "diagnostics": {
       "any_blocker_counts": {
@@ -24,7 +24,7 @@
         "non_positive_expected_value": 3,
         "price_outside_ticket_band": 2
       },
-      "earliest_quote_observed_utc": "2026-12-04T10:15:31Z",
+      "earliest_quote_observed_utc": "2026-12-04T14:15:30Z",
       "first_blocker_counts": {
         "edge_above_sanity_cap": 2,
         "non_positive_expected_value": 3,
@@ -36,7 +36,96 @@
         "n": 7,
         "observed_day": "2026-12-04"
       },
-      "latest_quote_observed_utc": "2026-12-04T10:15:31Z",
+      "frozen_scan_pool": {
+        "legs_total": 7,
+        "sample": [
+          {
+            "book": "DraftKings",
+            "line": null,
+            "market": "moneyline",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 7.0,
+            "reasons": [
+              "price_outside_ticket_band",
+              "edge_above_sanity_cap"
+            ],
+            "selection": "home"
+          },
+          {
+            "book": "DraftKings",
+            "line": null,
+            "market": "moneyline",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 5.25,
+            "reasons": [
+              "price_outside_ticket_band",
+              "edge_above_sanity_cap"
+            ],
+            "selection": "draw"
+          },
+          {
+            "book": "DraftKings",
+            "line": null,
+            "market": "moneyline",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 1.4,
+            "reasons": [
+              "non_positive_expected_value"
+            ],
+            "selection": "away"
+          },
+          {
+            "book": "DraftKings",
+            "line": 3.5,
+            "market": "total",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 2.0,
+            "reasons": [
+              "non_positive_expected_value",
+              "calibration_not_sufficient_for_accas"
+            ],
+            "selection": "over"
+          },
+          {
+            "book": "DraftKings",
+            "line": 3.5,
+            "market": "total",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 1.7692307692307692,
+            "reasons": [
+              "edge_above_sanity_cap",
+              "calibration_not_sufficient_for_accas"
+            ],
+            "selection": "under"
+          },
+          {
+            "book": "DraftKings",
+            "line": 1.5,
+            "market": "spread",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 1.7142857142857144,
+            "reasons": [
+              "edge_above_sanity_cap",
+              "calibration_not_sufficient_for_accas"
+            ],
+            "selection": "home"
+          },
+          {
+            "book": "DraftKings",
+            "line": 1.5,
+            "market": "spread",
+            "observed_utc": "2026-12-04T14:15:30Z",
+            "price": 2.0,
+            "reasons": [
+              "non_positive_expected_value",
+              "calibration_not_sufficient_for_accas"
+            ],
+            "selection": "away"
+          }
+        ],
+        "sample_size": 7
+      },
+      "latest_quote_observed_utc": "2026-12-04T14:15:30Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -60,10 +149,10 @@
     "games": 1,
     "gaps": [],
     "lane": "fra.1",
-    "reason": "no qualifying pre-tip ticket at cutoff",
+    "reason": "2026-12-04 already frozen under a write-once receipt",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "frozen_no_bet",
+    "status": "already_frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
