@@ -166,10 +166,18 @@ def test_a_pick_the_gates_refused_never_enters_the_band(tmp_path):
     assert settled_pick_history(tmp_path, LEAGUES["nhl"], clean_only=True) == []
 
 
-def test_the_legacy_replay_is_the_default(tmp_path):
-    """Replays of receipts frozen before the filter must reproduce old counts."""
+def test_the_clean_band_is_the_default(tmp_path):
+    """The safe filter is what an argument-free caller gets.
+
+    A default of ``False`` meant the next caller would silently inherit a band
+    built from picks the gates refused; the runner passed ``clean_only=True``
+    explicitly, so production was right and only the *default* was wrong. The
+    legacy shape is now opt-in: replay of a receipt frozen before the filter
+    existed must ask for it.
+    """
     _write_lane(tmp_path, eligible=False, calibrated=False)
-    assert len(settled_pick_history(tmp_path, LEAGUES["nhl"])) == 1
+    assert settled_pick_history(tmp_path, LEAGUES["nhl"]) == []
+    assert len(settled_pick_history(tmp_path, LEAGUES["nhl"], clean_only=False)) == 1
 
 
 def test_only_the_roi_floor_moved_and_only_that_one():

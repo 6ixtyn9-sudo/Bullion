@@ -1730,7 +1730,7 @@ def _settled_pick_rows(
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
-    clean_only: bool = False,
+    clean_only: bool = True,
     suppressed: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[str, str, float, str]]:
     """``(result_day, market, price, outcome)`` for settled *model-favoured* picks.
@@ -1757,10 +1757,13 @@ def _settled_pick_rows(
     ``clean_only`` keeps only rows the gates would have acted on — frozen
     ``acca_eligible``, or a segment calibrated enough for accas — so the band
     measures the model's record instead of the bookmaker's vig on bets that were
-    never made. It is opt-in per caller rather than default-on: a replay of
-    receipts frozen before this filter existed must reproduce the old counts
-    exactly, so the legacy path stays the default and only the deciding lane run
-    asks for the clean one.
+    never made. It is **default-on**: the deciding run is the only caller that
+    matters, and a default of ``False`` meant the next caller added would
+    silently inherit a contaminated band (ncaa_m spread read ``positive`` at
+    n=57 off 0 eligible rows that way). A replay that must reproduce counts
+    frozen before this filter existed passes ``clean_only=False`` explicitly —
+    the legacy shape is now something a caller asks for, never something it gets
+    by forgetting an argument.
     """
     lane_dir = localdata / league.lane
     perf_path = lane_dir / "auto_tickets_performance.json"
@@ -1874,7 +1877,7 @@ def settled_pick_history(
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
-    clean_only: bool = False,
+    clean_only: bool = True,
 ) -> List[Tuple[str, float, str]]:
     """``(result_day, price, outcome)`` for every settled model-favoured pick.
 
@@ -1899,7 +1902,7 @@ def settled_pick_history_by_market(
     league: League,
     *,
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
-    clean_only: bool = False,
+    clean_only: bool = True,
     suppressed: Optional[Dict[str, int]] = None,
 ) -> Dict[str, List[Tuple[str, float, str]]]:
     """Per-market ``(result_day, price, outcome)`` bands for one lane.

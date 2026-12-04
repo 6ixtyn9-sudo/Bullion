@@ -2484,15 +2484,22 @@ def test_a_losing_uncalibrated_market_cannot_veto_a_profitable_one(tmp_path):
         )
     _write_graded_pool(tmp_path, graded)
 
-    by_market = settled_pick_history_by_market(tmp_path, league)
+    # These fixtures carry no ``eligibility``/``calibration`` block: they model
+    # rows frozen before the clean filter existed, which is what this test is
+    # about (per-market isolation). The filter itself is covered in
+    # tests/test_r2_integrity.py, and it is default-on — so asking for the
+    # legacy shape is now explicit.
+    by_market = settled_pick_history_by_market(tmp_path, league, clean_only=False)
     assert set(by_market) == {"moneyline", "total"}
     assert roi_band(by_market["moneyline"], as_of_day=ROI_AS_OF)["status"] == "positive"
     assert roi_band(by_market["total"], as_of_day=ROI_AS_OF)["status"] == "non_positive"
     # The old lane-wide band is exactly the bug: the losing market drags it under.
-    pooled = roi_band(settled_pick_history(tmp_path, league), as_of_day=ROI_AS_OF)
+    pooled = roi_band(
+        settled_pick_history(tmp_path, league, clean_only=False), as_of_day=ROI_AS_OF
+    )
     assert pooled["status"] == "non_positive"
     assert pooled["n"] == 40
-    assert settled_pick_history(tmp_path, league, market="total") == [
+    assert settled_pick_history(tmp_path, league, market="total", clean_only=False) == [
         (ROI_DAY, pytest.approx(1.95), "loss")
     ] * 20
 
@@ -2540,13 +2547,13 @@ def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
     broken = _roi_row("broken", market="moneyline", price=2.95, probability=0.99, game_id="g1")
     _write_graded_pool(tmp_path, [(clean, "win"), (broken, "loss")])
 
-    picks = settled_pick_history(tmp_path, league)
+    picks = settled_pick_history(tmp_path, league, clean_only=False)
     assert picks == [(ROI_DAY, pytest.approx(1.95), "win")], (
         "the capped row must be dropped before the best-side choice"
     )
-    assert settled_pick_history_by_market(tmp_path, league)["moneyline"] == picks
+    assert settled_pick_history_by_market(tmp_path, league, clean_only=False)["moneyline"] == picks
     # Opting the cap out proves the filter — not row order — is what removed it.
-    assert settled_pick_history(tmp_path, league, max_claimed_edge=None) == [
+    assert settled_pick_history(tmp_path, league, max_claimed_edge=None, clean_only=False) == [
         (ROI_DAY, pytest.approx(2.95), "loss")
     ]
 
