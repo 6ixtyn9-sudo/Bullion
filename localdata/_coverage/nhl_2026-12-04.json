@@ -1,0 +1,152 @@
+{
+  "gate": {
+    "brier_cap": 0.25,
+    "brier_cap_three_way": 0.22,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
+    "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
+    "min_leg_odds": 1.2,
+    "min_roi_samples": 10,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
+    "require_named_book": true
+  },
+  "generated_utc": "2026-12-04T06:15:22Z",
+  "run": {
+    "candidate_pool": 24,
+    "cutoff_utc": "2026-12-04T14:00:00Z",
+    "day": "2026-12-04",
+    "diagnostics": {
+      "any_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 16,
+        "edge_above_sanity_cap": 4,
+        "non_positive_expected_value": 12,
+        "price_outside_ticket_band": 1,
+        "prior_roi_insufficient_sample": 24,
+        "worse_than_book": 16
+      },
+      "earliest_quote_observed_utc": "2026-12-04T06:15:18Z",
+      "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 6,
+        "edge_above_sanity_cap": 3,
+        "non_positive_expected_value": 12,
+        "price_outside_ticket_band": 1,
+        "worse_than_book": 2
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-04T06:15:22Z",
+        "latest_created_utc": "2026-12-04T06:15:22Z",
+        "n": 24,
+        "observed_day": "2026-12-04"
+      },
+      "latest_quote_observed_utc": "2026-12-04T06:15:18Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 10,
+          "n": 2,
+          "status": "insufficient_sample"
+        },
+        "spread": {
+          "minimum_samples": 10,
+          "n": 3,
+          "status": "insufficient_sample"
+        },
+        "total": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "insufficient_sample"
+        }
+      }
+    },
+    "eligible_legs": 0,
+    "forecasts": 24,
+    "games": 16,
+    "gaps": [
+      {
+        "field": "pickcenter",
+        "game_id": "401892843",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892844",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892845",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892846",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892848",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892847",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892849",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892850",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892851",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892852",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892853",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892854",
+        "league": "nhl",
+        "reason": "no odds offers on event"
+      }
+    ],
+    "lane": "nhl",
+    "reason": "decision cutoff 2026-12-04T14:00:00Z not reached; scan only",
+    "receipt_path": null,
+    "refreshed_finals": 0,
+    "status": "pre_cutoff_scan",
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 0
+  },
+  "schema_version": "bullion.lane_run"
+}
