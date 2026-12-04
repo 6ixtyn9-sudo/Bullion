@@ -128,40 +128,29 @@ jobs:
             echo "ran=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # ===== THE ONLY CHANGED STEP =====
       - name: Scoreboard backfill (cold lanes, every sport)
         id: cold_lane_backfill
         env:
           LEAGUE: ${{ github.event.client_payload.league || inputs.league }}
         run: |
-          LANES=$(LEAGUE="${LEAGUE:-all}" python3 - <<'PY'
-          import importlib.util
-          import os
-          from pathlib import Path
-
-          from bullion.store import Store
-
-          spec = importlib.util.spec_from_file_location("bullion_backfill", "scripts/backfill.py")
-          backfill = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(backfill)
-          db = Path("localdata/bullion.db")
-          db.parent.mkdir(parents=True, exist_ok=True)
-          with Store(db) as store:
-              cold = set(backfill.cold_lanes(store, min_finals=backfill.COLD_LANE_MIN_FINALS))
-              requested = [
-                  league.key
-                  for league in backfill.select_leagues(os.environ.get("LEAGUE") or "all")
-              ]
-              # Emptiest lane first, so a budget stop leaves short lanes finished
-              # instead of the same long lane half-swept on every tick.
-              ordered = sorted(
-                  (key for key in requested if key in cold),
-                  key=lambda key: backfill.lane_finals_count(store, key),
-              )
-          print(",".join(ordered))
-          PY
-          )
+          # Selection is a decision, so it is made by code that can be tested and
+          # leaves a receipt either way. This step used to inline the selector in a
+          # heredoc and print "nothing to backfill" for a warm warehouse AND for a
+          # crashing selector alike: on 2026-12-03 the tick reported `ran=false` and
+          # nothing on main could say which. `--select-cold-lanes` prints exactly
+          # one line (empty when every requested lane is warm), writes
+          # localdata/_backfill/lane_selection.json on success and on failure, and
+          # exits non-zero on any error -- so a crash fails the step instead of
+          # passing as "no cold lanes". Under `set -e` a failed substitution in an
+          # assignment fails the assignment, which fails the step.
+          set -euo pipefail
+          LANES=$(python3 scripts/backfill.py \
+            --select-cold-lanes \
+            --league "${LEAGUE:-all}" \
+            --receipt localdata/_backfill/lane_selection.json)
           if [ -z "${LANES}" ]; then
-            echo "no cold lanes for this selector; nothing to backfill"
+            echo "every requested lane is warm; nothing to sweep (see localdata/_backfill/lane_selection.json)"
             echo "ran=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
