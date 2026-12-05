@@ -39,6 +39,8 @@ from .models import (
 TICKET_SCHEMA = "magolide.paper_ticket_receipt"
 PERFORMANCE_SCHEMA = "magolide.paper_ticket_performance"
 NO_BET_SCHEMA = "magolide.no_bet_decision"
+# Version of the frozen pick-row shape, independent of receipt kind.
+RECEIPT_SCHEMA_VERSION = 1
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -1424,6 +1426,7 @@ def freeze_receipt(
             no_bet_path,
             {
                 "schema_version": NO_BET_SCHEMA,
+                "receipt_schema_version": RECEIPT_SCHEMA_VERSION,
                 "status": "frozen_no_bet",
                 "league": league.receipt_league,
                 "date": day,
@@ -1476,6 +1479,7 @@ def freeze_receipt(
         ticket_rows[ticket_type].append(row)
     receipt = {
         "schema_version": TICKET_SCHEMA,
+        "receipt_schema_version": RECEIPT_SCHEMA_VERSION,
         "date": day,
         "league": league.receipt_league,
         "decision_id": decision_id,

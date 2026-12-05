@@ -181,13 +181,16 @@ def _results(store: Store, league: League, as_of_utc: str) -> List[engines.Resul
 
 
 def _calibration_book(store: Store, league: League, as_of_utc: str) -> CalibrationBook:
-    book = CalibrationBook()
+    book = CalibrationBook(track_inputs=True)
     # One bulk read of the pre-tip quotes, keyed by the SAME identity the
     # forecast row carries. A row with no usable two-sided quote simply has no
     # book probability: the paired comparison skips it rather than scoring the
     # model against nothing.
     side_prices = store.pre_tip_side_prices(league.key)
     for row in store.calibration_observations(league.key, as_of_utc):
+        segment = (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"]))
+        result_day = league.schedule_day(row["scheduled_utc"])
+        game_id = str(row["game_id"] or "")
         home_score = float(row["home_score"])
         away_score = float(row["away_score"])
         overtime_periods = int(row["overtime_periods"] or 0)
@@ -204,6 +207,7 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             )
             regulation = actual.regulation_scores()
             if regulation is None:
+                book.record_input(segment, result_day, game_id, "no_regulation")
                 continue  # fail closed: never calibrate on ET-inclusive scores
             home_score, away_score = regulation
         outcome = resolve_outcome(
@@ -215,8 +219,9 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             has_draw=league.has_draw,
         )
         if outcome is None:
+            book.record_input(segment, result_day, game_id, "unresolved")
             continue
-        result_day = league.schedule_day(row["scheduled_utc"])
+        book.record_input(segment, result_day, game_id, "push" if outcome == "push" else "scored")
         # A book snapshot carries no period, so only a full-game row can be
         # paired with one. Anything narrower has no quote to devig and is left
         # without a book probability instead of borrowing the full-game price.
@@ -226,7 +231,7 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             else None
         )
         book.add(
-            (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"])),
+            segment,
             float(row["raw_probability"]),
             None if outcome == "push" else (1 if outcome == "win" else 0),
             result_day,
@@ -672,6 +677,7 @@ def run_lane(
     permission_markets = permission.ticket_markets
     ticket_forecasts = [f for f in forecasts if f.market in permission_markets]
     book = _calibration_book(store, league, as_of)
+    run.diagnostics["calibration_inputs"] = book.calibration_inputs(day)
     reports = _reports(book, league, ticket_forecasts, day, policy)
     for segment, report in sorted(reports.items()):
         if not getattr(report, "book_benchmark_implausible", False):
