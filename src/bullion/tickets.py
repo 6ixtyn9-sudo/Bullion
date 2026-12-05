@@ -340,7 +340,6 @@ def pick_row(forecast: Forecast, day: str) -> Dict[str, Any]:
         "expected_margin": forecast.expected_margin,
         "expected_total": forecast.expected_total,
         "training_games": int(forecast.calibration.get("n") or 0),
-        "residual_games": 0,
         "book": _book_row(forecast),
         "prediction": {
             "provider": "espn",

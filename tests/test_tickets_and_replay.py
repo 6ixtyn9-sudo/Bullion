@@ -3001,3 +3001,8 @@ def test_card_states_when_the_freeze_lagged_its_planned_cutoff(tmp_path):
     # No planned cutoff recorded: no line, rather than an invented one.
     receipt["ticket_decision"] = {}
     assert "planned cutoff" not in render_card(receipt)
+
+
+def test_pick_row_does_not_claim_unmeasured_residual_games(tmp_path):
+    _, rows = _pool(tmp_path, n=1)
+    assert "residual_games" not in rows[0]
