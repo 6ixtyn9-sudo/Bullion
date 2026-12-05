@@ -1,7 +1,7 @@
 """Frozen receipt shapes, including an unmodified historical receipt.
 
 Fixture: c154242295ca4cd3de59789262b2201926bf9af7,
-localdata/cfb/auto_tickets_2026-11-27_decision.json.
+localdata/nfl/auto_tickets_2026-11-27_no_bet.json.
 """
 import json
 from pathlib import Path
@@ -34,15 +34,15 @@ def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
 
 
 def test_legacy_and_current_receipts_parse_preserving_shared_fields(tmp_path):
-    fixture = Path(__file__).parent / "fixtures/legacy_cfb_2026-11-27_decision.json"
+    fixture = Path(__file__).parent / "fixtures/legacy_nfl_2026-11-27_no_bet.json"
     legacy = json.loads(fixture.read_text())
     old = legacy["candidate_pool"][0]
     assert "freeze_age_hours" not in old
     assert {"training_games", "residual_games"} <= old.keys()
 
-    legacy_dir = tmp_path / "legacy/cfb"
+    legacy_dir = tmp_path / "legacy/nfl"
     legacy_dir.mkdir(parents=True)
-    (legacy_dir / "auto_tickets_2026-11-27_decision.json").write_bytes(fixture.read_bytes())
+    (legacy_dir / "auto_tickets_2026-11-27_no_bet.json").write_bytes(fixture.read_bytes())
     old_day = load_evidence(tmp_path / "legacy")[0]
     assert old_day.candidate_pool[0] == old
 
@@ -64,7 +64,7 @@ def test_legacy_and_current_receipts_parse_preserving_shared_fields(tmp_path):
     )
     current = pick_row(forecast, old["date"])
     assert PICK_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION] <= current.keys()
-    freeze_receipt(tmp_path / "current", league=LEAGUES["cfb"], day="2026-11-27",
+    freeze_receipt(tmp_path / "current", league=LEAGUES["nfl"], day="2026-11-27",
                    captured_utc=legacy["captured_at"], candidate_pool=[current], accas=[])
     new_day = load_evidence(tmp_path / "current")[0]
     new = new_day.candidate_pool[0]
