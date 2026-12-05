@@ -677,7 +677,7 @@ def run_lane(
     permission_markets = permission.ticket_markets
     ticket_forecasts = [f for f in forecasts if f.market in permission_markets]
     book = _calibration_book(store, league, as_of)
-    run.diagnostics["calibration_inputs"] = book.input_diagnostics(day)
+    run.diagnostics["calibration_inputs"] = book.calibration_inputs(day)
     reports = _reports(book, league, ticket_forecasts, day, policy)
     for segment, report in sorted(reports.items()):
         if not getattr(report, "book_benchmark_implausible", False):

@@ -567,7 +567,7 @@ class CalibrationReport:
     book_benchmark_se: Optional[float] = None
     book_benchmark_threshold: Optional[float] = None
     reasons: List[str] = field(default_factory=list)
-    input_diagnostics: Optional[Dict[str, Optional[int]]] = None
+    calibration_inputs: Optional[Dict[str, Optional[int]]] = None
 
     @property
     def skill(self) -> Optional[float]:
@@ -649,7 +649,7 @@ class CalibrationReport:
             "status": "calibrated" if self.sufficient else "provisional",
             "n": self.n,
             "n_games": self.n_games,
-            "input_diagnostics": self.input_diagnostics,
+            "calibration_inputs": self.calibration_inputs,
             "minimum_samples": self.min_samples,
             "sufficient_for_accas": self.sufficient,
             "brier_score": None if self.brier is None else round(self.brier, 6),
@@ -709,7 +709,7 @@ class CalibrationBook:
         if self._inputs is not None:
             self._inputs.append((tuple(segment), result_day, game_id, status))
 
-    def input_diagnostics(
+    def calibration_inputs(
         self, as_of_day: str, segment: Optional[Tuple[str, str, str, str]] = None
     ) -> Optional[Dict[str, Optional[int]]]:
         """Partition distinct games; rows_offered are scorable rows after expansion.
@@ -838,7 +838,7 @@ class CalibrationBook:
             segment=tuple(segment),
             n=len(pairs),
             n_games=n_games,
-            input_diagnostics=self.input_diagnostics(as_of_day, tuple(segment)),
+            calibration_inputs=self.calibration_inputs(as_of_day, tuple(segment)),
             brier=brier_score(pairs, weights),
             baseline_brier=_class_frequency_baseline(rows, weights)
             or base_rate_brier(pairs, weights),

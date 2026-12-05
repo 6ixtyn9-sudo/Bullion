@@ -25,7 +25,7 @@ def test_game_counts_do_not_multiply_three_way_sides(tmp_path):
                                 for s in ("away", "draw")], "2026-11-25")
         book = _calibration_book(store, LEAGUES[SOCCER], AS_OF)
         report = book.report(SEGMENT, DAY)
-        audit = report.to_dict()["input_diagnostics"]
+        audit = report.to_dict()["calibration_inputs"]
         assert audit == {
             "games_offered": 2, "games_included": 1,
             "games_excluded_no_regulation": 1, "games_excluded_unresolved": 0,
@@ -36,9 +36,9 @@ def test_game_counts_do_not_multiply_three_way_sides(tmp_path):
         assert audit["rows_offered"] == report.n
         assert audit["games_offered"] == (report.n_games + audit["games_excluded_no_regulation"]
                                             + audit["games_excluded_unresolved"])
-        assert book.input_diagnostics(DAY) == audit
+        assert book.calibration_inputs(DAY) == audit
         # Earlier day excludes both fixtures; no offered fixture means zero is correct.
-        assert book.input_diagnostics("2026-11-25")["games_offered"] == 0
+        assert book.calibration_inputs("2026-11-25")["games_offered"] == 0
 
 
 def test_push_and_partial_unresolved_are_not_mislabelled(tmp_path):
@@ -54,7 +54,7 @@ def test_push_and_partial_unresolved_are_not_mislabelled(tmp_path):
         ], "2026-11-25")
         book = _calibration_book(store, LEAGUES[SOCCER], AS_OF)
         report = book.report((SOCCER, "total", "full_game", "dixon_coles"), DAY)
-        audit = report.to_dict()["input_diagnostics"]
+        audit = report.to_dict()["calibration_inputs"]
         assert audit["games_offered"] == 4
         assert audit["games_included"] == report.n_games == 2
         assert audit["games_excluded_unresolved"] == 1
@@ -68,7 +68,7 @@ def test_push_and_partial_unresolved_are_not_mislabelled(tmp_path):
                                          + audit["games_excluded_unresolved"]
                                          + audit["games_excluded_push_only"])
         # Four moneyline rows share these fixtures, not four additional games.
-        lane = book.input_diagnostics(DAY)
+        lane = book.calibration_inputs(DAY)
         assert lane["games_offered"] == 4
         assert lane["games_excluded_unresolved"] == lane["games_excluded_push_only"] == 0
         assert lane["games_with_unresolved_rows"] == 2
@@ -86,7 +86,7 @@ def test_lane_run_and_receipt_expose_input_counts(tmp_path, monkeypatch):
     ))
     receipt = _receipt(tmp_path)
     assert _policy(tmp_path)["surface_resolution"]
-    counts = receipt["candidate_pool"][0]["calibration"]["input_diagnostics"]
+    counts = receipt["candidate_pool"][0]["calibration"]["calibration_inputs"]
     assert counts["rows_offered"] == receipt["candidate_pool"][0]["calibration"]["n"]
     assert counts["games_included"] == receipt["candidate_pool"][0]["calibration"]["n_games"]
 
@@ -98,7 +98,7 @@ def test_missing_ids_make_game_counts_unavailable_without_merging_rows():
         book.record_input(SEGMENT, "2026-11-25", game_id, status)
         if status == "scored":
             book.add(SEGMENT, 0.5, outcome, "2026-11-25", game_id)
-    audit = book.input_diagnostics(DAY, SEGMENT)
+    audit = book.calibration_inputs(DAY, SEGMENT)
     assert audit["rows_missing_game_id"] == 2
     assert audit["rows_seen"] == 3
     assert audit["rows_offered"] == 2
@@ -107,13 +107,13 @@ def test_missing_ids_make_game_counts_unavailable_without_merging_rows():
                 "games_excluded_unresolved", "games_excluded_push_only",
                 "games_with_unresolved_rows"):
         assert audit[key] is None
-    assert book.input_diagnostics(DAY)["games_offered"] is None
+    assert book.calibration_inputs(DAY)["games_offered"] is None
     report = book.report(SEGMENT, DAY)
     assert report.n == 2
     assert report.n_games == 0
     assert "observations_missing_game_id" in report.reasons
-    assert report.to_dict()["input_diagnostics"] == audit
-    earlier = book.input_diagnostics("2026-11-25", SEGMENT)
+    assert report.to_dict()["calibration_inputs"] == audit
+    earlier = book.calibration_inputs("2026-11-25", SEGMENT)
     assert earlier["rows_missing_game_id"] == 0
     assert earlier["games_offered"] == 0
 
@@ -125,12 +125,12 @@ def test_store_missing_id_fails_closed_for_lane_and_report(tmp_path):
         store.record_forecasts([_forecast("", selection="away"),
                                 _forecast("", selection="draw")], "2026-11-25")
         book = _calibration_book(store, LEAGUES[SOCCER], AS_OF)
-        lane = book.input_diagnostics(DAY)
+        lane = book.calibration_inputs(DAY)
         report = book.report(SEGMENT, DAY)
         assert lane["rows_seen"] == 4
         assert lane["rows_missing_game_id"] == 3
         assert lane["games_offered"] is None
-        assert report.to_dict()["input_diagnostics"] == lane
+        assert report.to_dict()["calibration_inputs"] == lane
         assert report.n == 4
         assert report.n_games == 0
         assert "observations_missing_game_id" in report.reasons
