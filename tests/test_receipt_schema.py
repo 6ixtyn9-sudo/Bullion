@@ -34,7 +34,7 @@ def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
 
 
 def test_legacy_and_current_receipts_parse_preserving_shared_fields(tmp_path):
-    fixture = Path(__file__).parent / "fixtures/legacy_nfl_2026-11-27_no_bet.json"
+    fixture = Path(__file__).parent / "fixtures/nfl/auto_tickets_2026-11-27_no_bet.json"
     legacy = json.loads(fixture.read_text())
     old = legacy["candidate_pool"][0]
     assert "freeze_age_hours" not in old
