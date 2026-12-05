@@ -12,19 +12,18 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-05T17:15:28Z",
+  "generated_utc": "2026-12-05T19:15:35Z",
   "run": {
-    "candidate_pool": 14,
+    "candidate_pool": 7,
     "cutoff_utc": null,
     "day": "2026-12-05",
     "diagnostics": {
       "any_blocker_counts": {
-        "brier_above_lane_cap": 4,
-        "calibration_not_sufficient_for_accas": 8,
-        "edge_above_sanity_cap": 2,
-        "non_positive_expected_value": 10,
-        "price_outside_ticket_band": 5,
-        "prior_roi_insufficient_sample": 14
+        "brier_above_lane_cap": 2,
+        "calibration_not_sufficient_for_accas": 4,
+        "non_positive_expected_value": 6,
+        "price_outside_ticket_band": 3,
+        "prior_roi_insufficient_sample": 7
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
@@ -40,12 +39,10 @@
         "rows_seen": 4515,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-05T17:15:25Z",
+      "earliest_quote_observed_utc": "2026-12-05T19:15:33Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 1,
-        "edge_above_sanity_cap": 2,
-        "non_positive_expected_value": 6,
-        "price_outside_ticket_band": 5
+        "non_positive_expected_value": 4,
+        "price_outside_ticket_band": 3
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-04T22:15:32Z",
@@ -54,120 +51,8 @@
         "observed_day": "2026-12-05"
       },
       "frozen_scan_pool": {
-        "legs_total": 14,
+        "legs_total": 7,
         "sample": [
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.680069,
-            "forecast_id": "637d611b6941a81255ce",
-            "game_id": "401882777",
-            "line": null,
-            "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.9523809523809523,
-            "reasons": [
-              "edge_above_sanity_cap",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "home"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.169459,
-            "forecast_id": "29bf59afb90f7530ef01",
-            "game_id": "401882777",
-            "line": null,
-            "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 4.1,
-            "reasons": [
-              "price_outside_ticket_band",
-              "non_positive_expected_value",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "draw"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.150473,
-            "forecast_id": "7fe9945de98b3c1d216c",
-            "game_id": "401882777",
-            "line": null,
-            "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 3.5,
-            "reasons": [
-              "price_outside_ticket_band",
-              "non_positive_expected_value",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "away"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.520228,
-            "forecast_id": "c24dadeda2c47b3cfa98",
-            "game_id": "401882777",
-            "line": 3.5,
-            "market": "total",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 2.1,
-            "reasons": [
-              "calibration_not_sufficient_for_accas",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "over"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.479772,
-            "forecast_id": "53ae5e0c2d10417ca0ef",
-            "game_id": "401882777",
-            "line": 3.5,
-            "market": "total",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.7407407407407407,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "under"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.663516,
-            "forecast_id": "4fc5e91f20d920d6356c",
-            "game_id": "401882777",
-            "line": -0.5,
-            "market": "spread",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.8695652173913042,
-            "reasons": [
-              "edge_above_sanity_cap",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "home"
-          },
-          {
-            "book": "DraftKings",
-            "calibrated_probability": 0.336484,
-            "forecast_id": "0de79a382e8e0b86d1f6",
-            "game_id": "401882777",
-            "line": -0.5,
-            "market": "spread",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.8333333333333335,
-            "reasons": [
-              "non_positive_expected_value",
-              "calibration_not_sufficient_for_accas",
-              "brier_above_lane_cap",
-              "prior_roi_insufficient_sample"
-            ],
-            "selection": "away"
-          },
           {
             "book": "DraftKings",
             "calibrated_probability": 0.80838,
@@ -175,7 +60,7 @@
             "game_id": "401882783",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
+            "observed_utc": "2026-12-05T19:15:33Z",
             "price": 1.1739130434782608,
             "reasons": [
               "price_outside_ticket_band",
@@ -191,7 +76,7 @@
             "game_id": "401882783",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
+            "observed_utc": "2026-12-05T19:15:33Z",
             "price": 8.0,
             "reasons": [
               "price_outside_ticket_band",
@@ -206,7 +91,7 @@
             "game_id": "401882783",
             "line": null,
             "market": "moneyline",
-            "observed_utc": "2026-12-05T17:15:25Z",
+            "observed_utc": "2026-12-05T19:15:33Z",
             "price": 14.0,
             "reasons": [
               "price_outside_ticket_band",
@@ -222,8 +107,8 @@
             "game_id": "401882783",
             "line": 3.5,
             "market": "total",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.9523809523809523,
+            "observed_utc": "2026-12-05T19:15:33Z",
+            "price": 1.8695652173913042,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -238,8 +123,8 @@
             "game_id": "401882783",
             "line": 3.5,
             "market": "total",
-            "observed_utc": "2026-12-05T17:15:25Z",
-            "price": 1.8695652173913042,
+            "observed_utc": "2026-12-05T19:15:33Z",
+            "price": 1.9090909090909092,
             "reasons": [
               "non_positive_expected_value",
               "calibration_not_sufficient_for_accas",
@@ -254,7 +139,7 @@
             "game_id": "401882783",
             "line": -2.5,
             "market": "spread",
-            "observed_utc": "2026-12-05T17:15:25Z",
+            "observed_utc": "2026-12-05T19:15:33Z",
             "price": 2.25,
             "reasons": [
               "non_positive_expected_value",
@@ -271,7 +156,7 @@
             "game_id": "401882783",
             "line": -2.5,
             "market": "spread",
-            "observed_utc": "2026-12-05T17:15:25Z",
+            "observed_utc": "2026-12-05T19:15:33Z",
             "price": 1.5714285714285714,
             "reasons": [
               "non_positive_expected_value",
@@ -282,9 +167,9 @@
             "selection": "away"
           }
         ],
-        "sample_size": 14
+        "sample_size": 7
       },
-      "latest_quote_observed_utc": "2026-12-05T17:15:25Z",
+      "latest_quote_observed_utc": "2026-12-05T19:15:33Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -304,7 +189,7 @@
       }
     },
     "eligible_legs": 0,
-    "forecasts": 14,
+    "forecasts": 7,
     "games": 5,
     "gaps": [
       {
