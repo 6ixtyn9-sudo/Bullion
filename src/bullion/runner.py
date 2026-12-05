@@ -1139,6 +1139,14 @@ def _record_frozen_scan_sample(run: LaneRun, pool_rows: Sequence[Dict[str, Any]]
             evidence = row.get("price_evidence") or {}
             sample.append(
                 {
+                    # Identity plus the decision-time estimate make the sample
+                    # joinable to the frozen receipt row and to the graded
+                    # outcome. Without it a re-scan price is an orphan number:
+                    # you can see that the market moved, never on which leg or
+                    # whether the move predicted the result.
+                    "forecast_id": row.get("forecast_id"),
+                    "game_id": row.get("game_id"),
+                    "calibrated_probability": row.get("calibrated_probability"),
                     "market": row.get("market"),
                     "selection": row.get("selection"),
                     "line": row.get("line"),

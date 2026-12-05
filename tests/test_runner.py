@@ -875,9 +875,32 @@ def test_frozen_rescan_persists_the_pool_it_discarded(tmp_path):
     assert scan["legs_total"] == frozen.candidate_pool
     assert scan["sample_size"] == len(scan["sample"]) <= 24
     for leg in scan["sample"]:
-        assert set(leg) == {"market", "selection", "line", "price", "book", "observed_utc", "reasons"}
+        assert set(leg) == {
+            "forecast_id",
+            "game_id",
+            "calibrated_probability",
+            "market",
+            "selection",
+            "line",
+            "price",
+            "book",
+            "observed_utc",
+            "reasons",
+        }
+        # A re-scan price without identity cannot be joined to the leg it
+        # belongs to, so the market move can be seen but never tested.
+        assert leg["forecast_id"], "every sampled leg must be identifiable"
     blockers = [bool(leg["reasons"]) for leg in scan["sample"]]
     assert blockers == sorted(blockers), "eligible legs lead the sample"
+    receipt_path = tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json"
+    frozen_ids = {
+        row.get("forecast_id")
+        for row in json.loads(receipt_path.read_text(encoding="utf-8"))["candidate_pool"]
+    }
+    joined = [leg for leg in scan["sample"] if leg["forecast_id"] in frozen_ids]
+    assert joined, "the sample must be joinable to the receipt it was discarded against"
+    for leg in joined:
+        assert leg["calibrated_probability"] is not None
 
 
 def test_malformed_pool_rows_cannot_break_diagnostics():
