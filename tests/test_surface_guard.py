@@ -374,3 +374,35 @@ def test_research_moneyline_reports_use_ncaa_history_without_today_moneyline():
     reports = _reports(Book(), league, [], DAY, extra_segments=segments)
     assert set(reports) == set(segments)
     assert all(day == DAY and kwargs["cap_vs_base_rate"] for _, day, kwargs in calls)
+
+
+def test_surface_election_brier_inputs_are_frozen(tmp_path, monkeypatch):
+    import bullion.runner as runner
+
+    original = runner._reports
+    seen = {}
+
+    def reports_with_history(*args, **kwargs):
+        from types import SimpleNamespace
+
+        segments = kwargs.get("extra_segments", ())
+        if segments:
+            return {segment: SimpleNamespace(brier=0.18 if segment[3] == EMPIRICAL_SOURCE
+                                             else None) for segment in segments}
+        return original(*args, **kwargs)
+
+    def elect(scores):
+        seen.update(scores)
+        return EMPIRICAL_SOURCE
+
+    monkeypatch.setattr(runner, "_reports", reports_with_history)
+    monkeypatch.setattr(bb, "resolve_surface", elect)
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_calibration(store)
+        run_lane(
+            league=LEAGUES["nba"], day=DAY, store=store, localdata=tmp_path,
+            client=_client(), as_of_utc="2026-11-28T19:15:00Z",
+            probe_report=_probe("spread", "total"),
+        )
+    assert seen == {EMPIRICAL_SOURCE: 0.18, BPI_SOURCE: None}
+    assert _policy(tmp_path)["surface_election_brier_by_source"] == seen
