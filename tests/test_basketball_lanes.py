@@ -1117,7 +1117,7 @@ def test_nba_lane_runs_end_to_end_and_invents_no_edge_on_a_fair_board(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=_BasketballEspn()),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
             probe_report=_nba_probe_report(),
         )
         sources = {
@@ -1149,7 +1149,7 @@ def test_wnba_stays_research_only_without_a_probe(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=_BasketballEspn()),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
         )
     assert run.status == "frozen_no_bet"
     assert "espn_probe_evidence_missing" in run.reason
@@ -1478,7 +1478,7 @@ def test_lane_run_asks_for_clean_history_and_prints_the_band_floor(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=_BasketballEspn()),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
             probe_report=_nba_probe_report(),
         )
 

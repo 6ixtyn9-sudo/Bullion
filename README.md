@@ -4,24 +4,31 @@ Lean, zero-bloat, ESPN-native quantitative paper-ticket engine covering **13
 lanes across four sports**: Hockey, American Football, Top-6 Soccer, and US
 Basketball.
 
-| Sport | Lane | ESPN path | Markets | Publication cutoff (SAST) |
+| Sport | Lane | ESPN path | Markets | Decision cutoff |
 |---|---|---|---|---|
-| Hockey | `nhl` | `hockey/nhl` | 2-way ML incl. OT/SO, ±1.5 puckline, O/U totals | 16:00, bounded by earliest tip − 120m |
-| Football | `nfl` | `football/nfl` | 2-way ML, spread, total | 16:00, bounded by earliest tip − 120m |
-| Football | `cfb` | `football/college-football` | 2-way ML, spread, total | 16:00, bounded by earliest tip − 120m |
-| Soccer | `eng.1` `esp.1` `ger.1` `ita.1` `fra.1` `uefa.champions` | `soccer/<slug>` | 3-way 1X2, O/U totals, spreads when quoted | 12:00, bounded by earliest kickoff − 120m |
-| Basketball | `nba` | `basketball/nba` | 2-way ML, spread, total | 20:00, bounded by earliest tip − 120m |
-| Basketball | `ncaa_m` | `basketball/mens-college-basketball` (`groups=50`) | 2-way ML, spread, total | 20:00, bounded by earliest tip − 120m |
-| Basketball | `ncaa_w` | `basketball/womens-college-basketball` (`groups=50`) | 2-way ML, spread, total | 20:00, bounded by earliest tip − 120m |
-| Basketball | `wnba` | `basketball/wnba` | 2-way ML, spread, total | 20:00, bounded by earliest tip − 120m |
+| Hockey | `nhl` | `hockey/nhl` | 2-way ML incl. OT/SO, ±1.5 puckline, O/U totals | last scheduled scan ≥15m before the earliest tip |
+| Football | `nfl` | `football/nfl` | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
+| Football | `cfb` | `football/college-football` | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
+| Soccer | `eng.1` `esp.1` `ger.1` `ita.1` `fra.1` `uefa.champions` | `soccer/<slug>` | 3-way 1X2, O/U totals, spreads when quoted | last scheduled scan ≥15m before the earliest tip |
+| Basketball | `nba` | `basketball/nba` | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
+| Basketball | `ncaa_m` | `basketball/mens-college-basketball` (`groups=50`) | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
+| Basketball | `ncaa_w` | `basketball/womens-college-basketball` (`groups=50`) | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
+| Basketball | `wnba` | `basketball/wnba` | 2-way ML, spread, total | last scheduled scan ≥15m before the earliest tip |
 
-The basketball cutoff has two jobs, because a US slate spans two SAST days.
-Overnight ET evening tips (19:00–22:00 EST = `00:00–05:00 SAST` on the next SAST
-day) are bounded by `earliest tip − 120m`, which lands them at **`20:00Z–23:00Z`
-(`22:00–01:00 SAST`)** — the freeze happens before midnight, on the SAST day the
-fixture is filed under. The `20:00 SAST` cap then bounds ET afternoon matinees
-(12:00–16:30 EST), which do fall on the same SAST day and must not wait for the
-evening window.
+The cutoff is anchored to the card's earliest tip, not to a wall-clock
+publication hour: it is the last *scheduled scan* that still starts at least
+`CUTOFF_MIN_LEAD_MINUTES` (15m) before that tip, so the frozen decision sees the
+freshest prices that the scan schedule can guarantee.
+
+This replaced a per-lane publication hour (12:00/16:00/20:00 SAST) on
+2026-12-05. Lane `ger.1` froze at 10:15Z with one admissible leg and, at 14:15Z,
+had two — the builder assembled a card that the write-once lock discarded, roughly
+four hours of price movement too late. Anchoring to the tip keeps the one-scan-
+per-day, write-once contract intact: still exactly one decision, still graded
+once, but taken as late as the schedule allows instead of as early as the clock
+says. A scan that runs late degrades safely — fixtures that have already tipped
+are excluded from the pool and reported under `slate.tipped_before_freeze`,
+never bet post-tip.
 
 Everything is paper-only: 1.00u per position, no real money, no claims of edge
 before 30 settled observations exist per segment.

@@ -19,7 +19,7 @@ from bullion.espn import EspnClient
 from bullion.models import LEAGUES, Game, et_day, sast_day
 from bullion.runner import run_lane
 from bullion.store import Store
-from bullion.tickets import decision_cutoff, freeze_receipt
+from bullion.tickets import SCAN_TICKS_UTC, decision_cutoff, freeze_receipt
 
 from .test_freeze_window import Board, _event
 from .test_runner import DAY, _probe_report, _seed_history
@@ -47,18 +47,19 @@ def test_a_saturday_night_tip_and_a_sunday_matinee_land_on_different_et_days():
     assert league.schedule_day(saturday_night) == "2026-11-28"
     assert league.schedule_day(sunday_matinee) == "2026-11-29"
 
-    # Saturday freezes at its 20:00 SAST publication hour (18:00Z), not at some
-    # first-tip-of-the-SAST-day hour borrowed from Sunday's matinee.
+    # Saturday freezes at the last scheduled scan that still leaves the card
+    # pre-tip (23:15Z, 3h45 before the 03:00Z tip), not at some first-tip-of-the
+    # SAST-day hour borrowed from Sunday's matinee.
     assert decision_cutoff(league, "2026-11-28", [saturday_night]) == (
-        "2026-11-28T18:00:00Z"
+        "2026-11-28T23:15:00Z"
     )
-    # Sunday's 12:00 EST matinee pulls Sunday's cutoff to 17:00 SAST (15:00Z).
+    # Sunday's 12:00 EST matinee (17:00Z) freezes at the 15:15Z scan.
     assert decision_cutoff(league, "2026-11-29", [sunday_matinee]) == (
-        "2026-11-29T15:00:00Z"
+        "2026-11-29T15:15:00Z"
     )
 
 
-def test_a_weekday_19_00_est_tip_freezes_at_20_00_sast_on_its_own_et_day():
+def test_a_weekday_19_00_est_tip_freezes_at_the_last_pre_tip_scan():
     league = LEAGUES["ncaa_m"]
     tip = "2026-12-03T00:00:00Z"  # Wed 19:00 EST == Thu 02:00 SAST
 
@@ -66,12 +67,13 @@ def test_a_weekday_19_00_est_tip_freezes_at_20_00_sast_on_its_own_et_day():
     assert league.schedule_day(tip) == "2026-12-02"
 
     cutoff = decision_cutoff(league, "2026-12-02", [tip])
-    assert cutoff == "2026-12-02T18:00:00Z", "20:00 SAST on ET day D, not D+1"
+    assert cutoff == "2026-12-02T23:15:00Z", "last scan before the 00:00Z tip"
 
-    # The 21:15 SAST tick (19:15Z) is after the cutoff: the card freezes then.
-    assert "2026-12-02T19:15:00Z" > cutoff
-    # The 19:15 SAST tick (17:15Z) is still before it: scan only.
-    assert "2026-12-02T17:15:00Z" < cutoff
+    # The cutoff is a scan slot, and the card is still entirely pre-tip at it.
+    assert cutoff in {f"2026-12-02T{tick}:00Z" for tick in SCAN_TICKS_UTC}
+    assert cutoff < tip
+    # The preceding slot is earlier than the cutoff: it would have frozen stale.
+    assert "2026-12-02T22:15:00Z" < cutoff
 
 
 def test_soccer_keeps_the_sast_calendar():
@@ -223,7 +225,7 @@ def test_an_explicit_date_still_pins_every_lane(tmp_path, monkeypatch):
 
 def test_a_published_card_beats_a_later_pre_cutoff_scan(tmp_path):
     board = Board([_event("e0", "2026-11-28T19:00:00Z")])
-    first = _run_lane(tmp_path, board, as_of="2026-11-28T15:00:00Z")
+    first = _run_lane(tmp_path, board, as_of="2026-11-28T17:15:00Z")
     assert first.status in {"frozen_ticket", "frozen_no_bet"}
     locks = _locks(tmp_path)
     assert len(locks) == 1, "one day, one lock"
@@ -291,3 +293,61 @@ def _run_lane(tmp_path, board: Board, *, as_of: str):
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# ---------------------------------------------------------------------------
+# 11. The cutoff is the last scan that still leaves the card pre-tip
+#    (2026-12-05 ger.1: frozen at 10:15Z with one admissible leg; two were
+#    admissible at 14:15Z, so the lock discarded a card it had just built)
+# ---------------------------------------------------------------------------
+
+
+def test_cutoff_is_the_last_scheduled_scan_before_the_first_tip():
+    league = LEAGUES["ger.1"]
+    # Bundesliga card whose earliest kickoff is 14:30Z: the 14:15Z scan is the
+    # last one that still sees every leg pre-tip.
+    assert decision_cutoff(league, "2026-12-05", ["2026-12-05T14:30:00Z"]) == (
+        "2026-12-05T14:15:00Z"
+    )
+    # A 12:30Z kickoff falls inside the 10:15Z-14:15Z scheduler gap, so the last
+    # safe scan is 10:15Z even though that is two hours early.
+    assert decision_cutoff(league, "2026-12-05", ["2026-12-05T12:30:00Z"]) == (
+        "2026-12-05T10:15:00Z"
+    )
+
+
+def test_every_cutoff_is_a_scan_slot_and_strictly_before_the_first_tip():
+    league = LEAGUES["ncaa_m"]
+    # A card that tips just after midnight has its last safe scan on the
+    # previous UTC day, so both days' slots are in scope.
+    slots = sorted(
+        f"{day}T{tick}:00Z" for day in ("2026-12-04", "2026-12-05") for tick in SCAN_TICKS_UTC
+    )
+    for hour in range(0, 24):
+        for minute in (0, 15, 30, 45):
+            tip = f"2026-12-05T{hour:02d}:{minute:02d}:00Z"
+            cutoff = decision_cutoff(league, "2026-12-05", [tip])
+            assert cutoff is not None
+            assert cutoff < tip, (tip, cutoff)
+            assert cutoff in slots, (tip, cutoff)
+            # It is the *last* such scan: the next slot is at/after the tip.
+            later = [slot for slot in slots if slot > cutoff]
+            assert not later or later[0] >= tip, (tip, cutoff, later[:1])
+
+
+def test_cutoff_is_none_without_a_scheduled_fixture():
+    assert decision_cutoff(LEAGUES["nba"], "2026-12-05", []) is None
+
+
+def test_scan_tick_table_matches_the_documented_scheduler():
+    """The cutoff reads the scan schedule, so the schedule must not drift unseen."""
+    import re
+    from pathlib import Path
+
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "bullion_daily.yml"
+    text = workflow.read_text(encoding="utf-8")
+    documented = set(re.findall(r"\((\d{2}:\d{2})Z\)", text))
+    assert documented == set(SCAN_TICKS_UTC), (
+        "SCAN_TICKS_UTC and the cron table in bullion_daily.yml disagree: "
+        f"{sorted(documented)} vs {sorted(SCAN_TICKS_UTC)}"
+    )

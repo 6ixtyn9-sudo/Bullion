@@ -13,7 +13,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -34,7 +34,6 @@ from .models import (
     parse_utc,
     sast_cutoff_utc,
     to_utc_z,
-    utc_minus_hours,
 )
 
 TICKET_SCHEMA = "magolide.paper_ticket_receipt"
@@ -70,6 +69,28 @@ RANKING_METRIC_KELLY = "kelly_log_growth"
 VALID_RANKING_METRICS = (RANKING_METRIC_BLEND, RANKING_METRIC_KELLY)
 
 DEFAULT_MIN_LEGS = 2
+
+#: Minutes of lead time the frozen decision keeps before the card's earliest tip.
+#: The freeze runs on the first scan at/after the cutoff, so this is a floor: the
+#: scan must start while every leg in the pool is still pre-tip.
+CUTOFF_MIN_LEAD_MINUTES = 15
+
+#: Scheduled scan slots (UTC, ``HH:MM``), mirrored from the external scheduler
+#: documented in ``.github/workflows/bullion_daily.yml``. They live here because
+#: the cutoff is "the last scan that still leaves the card pre-tip", and only the
+#: scan schedule can say which scan that is. ``tests/test_slate_day.py`` pins this
+#: list against the workflow's cron table so the two cannot drift silently.
+SCAN_TICKS_UTC = (
+    "06:15",
+    "10:15",
+    "14:15",
+    "15:15",
+    "17:15",
+    "19:15",
+    "21:15",
+    "22:15",
+    "23:15",
+)
 DEFAULT_MAX_LEGS = 3
 DEFAULT_ACCA_LIMIT = 3
 #: No lower bound on a ticket's combined price by default. The old 3.30 floor
@@ -1298,14 +1319,49 @@ def build_accas(
 
 
 def decision_cutoff(league: League, day: str, scheduled_utc: Iterable[str]) -> Optional[str]:
-    """Lane cutoff: the SAST publication hour, pulled earlier for early tips."""
+    """Lane cutoff: the last scan that still leaves the whole card pre-tip.
+
+    The receipt is write-once, so the cutoff decides once and never revises. A
+    fixed publication hour therefore spends the whole gap between that hour and
+    the first kickoff unable to see price moves: on 2026-12-05 lane ``ger.1``
+    froze at 10:15Z with one admissible leg, and at 14:15Z two legs were
+    admissible -- the builder made a card that the lock discarded, roughly four
+    hours of price movement too late.
+
+    So the cutoff is anchored to the card's earliest tip instead of to a wall
+    clock hour: it is the latest *scheduled scan* that still starts
+    ``CUTOFF_MIN_LEAD_MINUTES`` before that tip. Freshness is maximised subject
+    to the scan schedule, which is the only thing that can guarantee a scan
+    exists between the cutoff and the tip.
+    """
     tips = [to_utc_z(value) for value in scheduled_utc]
     if not tips:
         return None
-    base = sast_cutoff_utc(day, league.cutoff_hour_sast)
-    earliest_tip = min(tips)
-    bounded = utc_minus_hours(earliest_tip, 2.0)
-    return min(base, bounded)
+    earliest_tip = parse_utc(min(tips))
+    deadline = earliest_tip - timedelta(minutes=CUTOFF_MIN_LEAD_MINUTES)
+    candidates = [
+        parse_utc(f"{slot_day}T{tick}:00Z")
+        for slot_day in _scan_days(deadline)
+        for tick in SCAN_TICKS_UTC
+    ]
+    usable = [tick for tick in candidates if tick <= deadline]
+    if not usable:
+        # No scheduled scan exists far enough before tip. Fall back to the lane
+        # publication hour so the decision stays deterministic and pre-tip.
+        return sast_cutoff_utc(day, league.cutoff_hour_sast)
+    return to_utc_z(max(usable))
+
+
+def _scan_days(moment: datetime) -> Tuple[str, str]:
+    """The UTC day of ``moment`` and the one before it.
+
+    A card whose first tip is just after midnight UTC has its last safe scan on
+    the previous UTC day (23:15Z), not on the calendar day of the tip.
+    """
+    day = moment.date()
+    previous = day - timedelta(days=1)
+    return previous.isoformat(), day.isoformat()
+
 
 
 def _write_once(path: Path, payload: Dict[str, Any]) -> bool:

@@ -113,7 +113,7 @@ def _run(tmp_path, *, probe, monkeypatch, prefer=BPI_SOURCE, league="nba", predi
             store=store,
             localdata=tmp_path,
             client=_client(with_predictor=predictor_ok),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
             probe_report=probe,
         )
 
@@ -189,7 +189,7 @@ def test_demotion_never_happens_when_nothing_is_permitted(tmp_path, monkeypatch)
             store=store,
             localdata=tmp_path,
             client=_client(),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
         )
     assert not any(g.field == "surface.market_coverage" for g in run.gaps)
     assert list(run.ticket_markets) == []
@@ -242,7 +242,7 @@ def test_the_sigma_model_stamp_is_written_for_anchored_lanes(tmp_path, monkeypat
             store=store,
             localdata=tmp_path,
             client=_client(),
-            as_of_utc="2026-11-28T19:00:00Z",
+            as_of_utc="2026-11-28T19:15:00Z",
             probe_report=_probe("moneyline", "spread", "total", league=league),
         )
     policy = _policy(tmp_path, league)
@@ -342,7 +342,7 @@ def test_unpermitted_moneyline_history_resolves_surface_without_admitting_moneyl
         _seed_nba_calibration(store)
         run = run_lane(
             league=LEAGUES["nba"], day=DAY, store=store, localdata=tmp_path,
-            client=_client(), as_of_utc="2026-11-28T19:00:00Z",
+            client=_client(), as_of_utc="2026-11-28T19:15:00Z",
             probe_report=_probe("spread", "total"),
         )
     receipt = _receipt(tmp_path)
