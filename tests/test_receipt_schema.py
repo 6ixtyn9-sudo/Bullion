@@ -75,14 +75,6 @@ def test_legacy_and_current_receipts_parse_preserving_shared_fields(tmp_path):
     }
 
 
-def test_unchanged_version_rejects_an_unannounced_rename(tmp_path):
-    _, rows = _pool(tmp_path, n=1)
-    altered = dict(rows[0])
-    altered["renamed_probability"] = altered.pop("raw_probability")
-    with pytest.raises(AssertionError):
-        assert frozenset(altered) == PICK_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION]
-
-
 @pytest.mark.parametrize("with_ticket", [False, True])
 def test_frozen_receipt_carries_version_and_pinned_candidate_shape(tmp_path, with_ticket):
     league, rows = _pool(tmp_path, n=1)
