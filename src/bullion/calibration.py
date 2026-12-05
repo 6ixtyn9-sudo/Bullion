@@ -567,6 +567,7 @@ class CalibrationReport:
     book_benchmark_se: Optional[float] = None
     book_benchmark_threshold: Optional[float] = None
     reasons: List[str] = field(default_factory=list)
+    input_diagnostics: Optional[Dict[str, int]] = None
 
     @property
     def skill(self) -> Optional[float]:
@@ -648,6 +649,7 @@ class CalibrationReport:
             "status": "calibrated" if self.sufficient else "provisional",
             "n": self.n,
             "n_games": self.n_games,
+            "input_diagnostics": self.input_diagnostics,
             "minimum_samples": self.min_samples,
             "sufficient_for_accas": self.sufficient,
             "brier_score": None if self.brier is None else round(self.brier, 6),
@@ -694,8 +696,57 @@ class CalibrationReport:
 class CalibrationBook:
     """Segment-keyed settled observations with strict day-boundary filtering."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, track_inputs: bool = False) -> None:
         self._rows: Dict[Tuple[str, str, str, str], List[Observation]] = {}
+        self._inputs: Optional[List[Tuple[Tuple[str, str, str, str], str, str, str]]] = (
+            [] if track_inputs else None
+        )
+
+    def record_input(
+        self, segment: Tuple[str, str, str, str], result_day: str, game_id: str, status: str
+    ) -> None:
+        """Track each warehouse row once; the audit never affects calibration."""
+        if self._inputs is not None:
+            self._inputs.append((tuple(segment), result_day, game_id, status))
+
+    def input_diagnostics(
+        self, as_of_day: str, segment: Optional[Tuple[str, str, str, str]] = None
+    ) -> Optional[Dict[str, int]]:
+        """Partition distinct games; rows_offered are scorable rows after expansion.
+
+        An included game can also have unscorable rows; expose that overlap
+        separately. Push-only games are not unresolved, but contribute no n.
+        """
+        if self._inputs is None:
+            return None
+        selected = [item for item in self._inputs
+                    if item[1] < as_of_day and (segment is None or item[0] == segment)]
+        by_game: Dict[str, set[str]] = {}
+        for _, _, game_id, status in selected:
+            by_game.setdefault(game_id, set()).add(status)
+        groups = Counter()
+        for statuses in by_game.values():
+            if "scored" in statuses:
+                groups["included"] += 1
+            elif "no_regulation" in statuses:
+                groups["no_regulation"] += 1
+            elif "unresolved" in statuses:
+                groups["unresolved"] += 1
+            else:
+                groups["push_only"] += 1
+        return {
+            "games_offered": len(by_game),
+            "games_included": groups["included"],
+            "games_excluded_no_regulation": groups["no_regulation"],
+            "games_excluded_unresolved": groups["unresolved"],
+            "games_excluded_push_only": groups["push_only"],
+            "games_with_unresolved_rows": sum("unresolved" in statuses for statuses in by_game.values()),
+            "rows_seen": len(selected),
+            "rows_offered": sum(status == "scored" for _, _, _, status in selected),
+            "rows_no_regulation": sum(status == "no_regulation" for _, _, _, status in selected),
+            "rows_unresolved": sum(status == "unresolved" for _, _, _, status in selected),
+            "rows_push": sum(status == "push" for _, _, _, status in selected),
+        }
 
     def add(
         self,
@@ -781,6 +832,7 @@ class CalibrationBook:
             segment=tuple(segment),
             n=len(pairs),
             n_games=n_games,
+            input_diagnostics=self.input_diagnostics(as_of_day, tuple(segment)),
             brier=brier_score(pairs, weights),
             baseline_brier=_class_frequency_baseline(rows, weights)
             or base_rate_brier(pairs, weights),
