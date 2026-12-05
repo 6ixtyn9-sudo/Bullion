@@ -12,24 +12,38 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-05T15:15:42Z",
+  "generated_utc": "2026-12-05T17:15:39Z",
   "run": {
     "candidate_pool": 12,
-    "cutoff_utc": "2026-12-05T18:00:00Z",
+    "cutoff_utc": "2026-12-05T23:15:00Z",
     "day": "2026-12-05",
     "diagnostics": {
       "any_blocker_counts": {
         "brier_above_lane_cap": 8,
         "calibration_not_sufficient_for_accas": 8,
-        "edge_above_sanity_cap": 3,
+        "edge_above_sanity_cap": 2,
         "non_positive_expected_value": 8,
         "prior_roi_insufficient_sample": 12,
         "worse_than_book": 8
       },
-      "earliest_quote_observed_utc": "2026-12-05T15:15:39Z",
+      "calibration_inputs": {
+        "games_excluded_no_regulation": 0,
+        "games_excluded_push_only": 4,
+        "games_excluded_unresolved": 0,
+        "games_included": 1687,
+        "games_offered": 1691,
+        "games_with_unresolved_rows": 0,
+        "rows_missing_game_id": 0,
+        "rows_no_regulation": 0,
+        "rows_offered": 4366,
+        "rows_push": 8,
+        "rows_seen": 4374,
+        "rows_unresolved": 0
+      },
+      "earliest_quote_observed_utc": "2026-12-05T17:15:35Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 1,
-        "edge_above_sanity_cap": 3,
+        "calibration_not_sufficient_for_accas": 2,
+        "edge_above_sanity_cap": 2,
         "non_positive_expected_value": 8
       },
       "forecast_arrival": {
@@ -38,7 +52,7 @@
         "n": 40,
         "observed_day": "2026-12-05"
       },
-      "latest_quote_observed_utc": "2026-12-05T15:15:39Z",
+      "latest_quote_observed_utc": "2026-12-05T17:15:35Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -75,7 +89,7 @@
       }
     ],
     "lane": "nba",
-    "reason": "decision cutoff 2026-12-05T18:00:00Z not reached; scan only",
+    "reason": "decision cutoff 2026-12-05T23:15:00Z not reached; scan only",
     "receipt_path": null,
     "refreshed_finals": 0,
     "status": "pre_cutoff_scan",
