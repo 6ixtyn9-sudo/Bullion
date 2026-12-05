@@ -116,7 +116,7 @@ def test_a_partial_tip_over_keeps_the_live_slate_and_reports_the_shortfall(tmp_p
             _event("e2", "2026-11-28T20:00:00Z"),  # live slate
         ]
     )
-    run = _run(tmp_path, board, as_of="2026-11-28T17:00:00Z")
+    run = _run(tmp_path, board, as_of="2026-11-28T17:15:00Z")
     assert run.status in {"frozen_ticket", "frozen_no_bet"}
     gap = next(g for g in run.gaps if g.field == "slate.tipped_before_freeze")
     assert gap.reason == "1 of 3 day games tipped before freeze"
@@ -128,11 +128,11 @@ def test_a_partial_tip_over_keeps_the_live_slate_and_reports_the_shortfall(tmp_p
 
 def test_freeze_age_is_stamped_on_every_pool_row_and_leg(tmp_path):
     board = Board([_event("e0", "2026-11-28T19:00:00Z")])
-    run = _run(tmp_path, board, as_of="2026-11-28T17:00:00Z")
+    run = _run(tmp_path, board, as_of="2026-11-28T17:15:00Z")
     receipt = _frozen(tmp_path)
     assert receipt["candidate_pool"]
     for row in receipt["candidate_pool"]:
-        assert row["freeze_age_hours"] == 2.0, "19:00Z tip frozen at 17:00Z"
+        assert row["freeze_age_hours"] == 1.75, "19:00Z tip frozen at 17:15Z"
     for ticket in receipt.get("accas") or []:
         for leg in ticket["legs"]:
             assert leg["freeze_age_hours"] == 2.0

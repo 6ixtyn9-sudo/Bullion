@@ -23,7 +23,7 @@ from bullion.store import Store
 from .factories import close, event, offer, summary
 
 DAY = "2026-11-28"
-CUTOFF_SAST = "2026-11-28T14:00:00Z"
+CUTOFF_SAST = "2026-11-28T17:15:00Z"
 
 
 def _offers() -> list:
@@ -203,7 +203,7 @@ def test_lane_without_probe_stays_research_only_and_freezes_no_ticket(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=FakeEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
         )
     assert run.status == "frozen_no_bet"
     assert "espn_probe_evidence_missing" in run.reason
@@ -222,7 +222,7 @@ def _run_with_probe(tmp_path, **kwargs):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=FakeEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
             **kwargs,
         )
@@ -301,7 +301,7 @@ def test_cutoff_scan_with_probe_freezes_a_receipt_or_no_bet_lock(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=client),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
         finals = store.get_game("final1")
@@ -338,7 +338,7 @@ def test_frozen_receipt_is_not_rotated_by_a_later_scan(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=FakeEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
         locks = sorted((tmp_path / "nhl").glob(f"auto_tickets_{DAY}_*.json"))
@@ -373,7 +373,7 @@ def test_summary_pickcenter_prices_a_game_when_scoreboard_odds_are_empty(tmp_pat
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=client),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
         quotes = store.quotes_for_game("e0")
@@ -404,7 +404,7 @@ def test_probe_report_without_sample_size_cannot_unlock_tickets(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=FakeEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=legacy,
         )
     assert run.status == "frozen_no_bet"
@@ -528,7 +528,7 @@ def test_pickcenter_only_quotes_reach_scoring_and_price_the_pool(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=PickcenterOnlyEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
     pool = _pool_rows(tmp_path)
@@ -855,7 +855,7 @@ def test_frozen_rescan_persists_the_pool_it_discarded(tmp_path):
             store=store,
             localdata=tmp_path,
             client=EspnClient(fetch=FakeEspn()),
-            as_of_utc="2026-11-28T15:00:00Z",
+            as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
         frozen = run_lane(
