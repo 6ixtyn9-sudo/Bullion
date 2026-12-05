@@ -3006,3 +3006,17 @@ def test_card_states_when_the_freeze_lagged_its_planned_cutoff(tmp_path):
 def test_pick_row_does_not_claim_unmeasured_residual_games(tmp_path):
     _, rows = _pool(tmp_path, n=1)
     assert "residual_games" not in rows[0]
+
+
+@pytest.mark.parametrize("sides", [("home", "away", "draw"), ("home", "away")])
+def test_pick_training_outcome_rows_counts_sides_not_games(tmp_path, sides):
+    book = CalibrationBook()
+    for game in range(4):
+        for side in sides:
+            book.add(SEGMENT, 1 / len(sides), int(side == "home"),
+                     "2026-11-01", f"game{game}", selection=side)
+    report = book.report(SEGMENT, DAY)
+    _, rows = _pool(tmp_path, n=1, report=report)
+    assert report.n_games == 4
+    assert rows[0]["training_outcome_rows"] == len(sides) * report.n_games
+    assert "training_games" not in rows[0]
