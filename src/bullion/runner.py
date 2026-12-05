@@ -686,6 +686,7 @@ def run_lane(
             )
         )
     surface_resolution = "single_surface"
+    brier_by_source: Dict[str, Optional[float]] = {}
     # Any lane with a provider predictor runs two surfaces and has to pick one
     # per lane: leaving both in the pool lets a single ticket mix an FPI leg and
     # an empirical leg on the same market, which is a selection nobody measured.
@@ -937,6 +938,7 @@ def run_lane(
         "probe_captured_utc": permission.captured_utc,
         "probe_market_evidence": permission.market_evidence,
         "surface_resolution": surface_resolution,
+        "surface_election_brier_by_source": brier_by_source,
         "probe_report_used": probe_report is not None,
         "paper_only": True,
         "stake_units_per_acca": 1.0,
