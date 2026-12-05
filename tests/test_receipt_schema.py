@@ -33,6 +33,49 @@ def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
     assert frozenset(rows[0]) == PICK_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION]
 
 
+# The top-level pin says nothing about what lives inside the payloads, and
+# ``calibration`` is exactly where ``n`` and ``n_games`` were confused for
+# weeks: the row said "training_games" while the number counted outcome rows.
+# Pin depth two as well, so a nested key cannot be added or renamed silently.
+NESTED_KEYS_BY_VERSION = {
+    1: {
+        "calibration": frozenset({
+            "base_rate_brier", "beats_book", "book_benchmark_implausible",
+            "book_benchmark_se", "book_benchmark_threshold", "book_brier",
+            "brier_cap", "brier_delta_vs_book", "brier_score", "calibration_inputs",
+            "calibration_version", "minimum_samples", "n", "n_book_games", "n_games",
+            "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
+            "skill_vs_base_rate", "status", "sufficient_for_accas",
+        }),
+        "eligibility": frozenset({
+            "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",
+            "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
+            "model_brier", "prior_roi_cold_start_provisional", "reasons",
+        }),
+        "price_evidence": frozenset({
+            "book", "observed_utc", "selected_decimal_price",
+        }),
+        "book": frozenset({
+            "book", "frozen", "game_id", "line", "main_line", "market",
+            "observed_utc", "operational_validation", "period", "pre_match",
+            "price_provenance", "provider", "selected_decimal_price", "side_prices",
+            "source_modified_utc", "source_permission",
+        }),
+        "prediction": frozenset({
+            "frozen", "model", "observed_utc", "provider",
+        }),
+    },
+}
+
+
+def test_nested_payload_keys_are_pinned_to_receipt_version(tmp_path):
+    _, rows = _pool(tmp_path, n=1)
+    pinned = NESTED_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION]
+    for field, expected in pinned.items():
+        assert field in rows[0], f"pick row lost nested payload {field!r}"
+        assert frozenset(rows[0][field]) == expected, field
+
+
 def test_legacy_and_current_receipts_parse_preserving_shared_fields(tmp_path):
     fixture = Path(__file__).parent / "fixtures/nfl/auto_tickets_2026-11-27_no_bet.json"
     legacy = json.loads(fixture.read_text())
