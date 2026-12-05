@@ -81,3 +81,19 @@ def test_unchanged_version_rejects_an_unannounced_rename(tmp_path):
     altered["renamed_probability"] = altered.pop("raw_probability")
     with pytest.raises(AssertionError):
         assert frozenset(altered) == PICK_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION]
+
+
+@pytest.mark.parametrize("with_ticket", [False, True])
+def test_frozen_receipt_carries_version_and_pinned_candidate_shape(tmp_path, with_ticket):
+    league, rows = _pool(tmp_path, n=1)
+    tickets = [{
+        "acca_id": "ticket", "legs": rows, "leg_count": 1,
+        "combined_decimal_odds": 1.95, "estimated_joint_win_probability": 0.62,
+    }] if with_ticket else []
+    freeze_receipt(tmp_path, league=league, day="2026-11-28",
+                   captured_utc="2026-11-28T15:00:00Z", candidate_pool=rows, accas=tickets)
+    evidence = load_evidence(tmp_path)[0]
+    assert evidence.receipt["receipt_schema_version"] == RECEIPT_SCHEMA_VERSION
+    assert set(evidence.candidate_pool[0]) == PICK_KEYS_BY_VERSION[RECEIPT_SCHEMA_VERSION] | {
+        "freeze_age_hours"
+    }
