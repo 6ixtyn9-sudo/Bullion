@@ -190,7 +190,7 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
     for row in store.calibration_observations(league.key, as_of_utc):
         segment = (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"]))
         result_day = league.schedule_day(row["scheduled_utc"])
-        game_id = str(row["game_id"])
+        game_id = str(row["game_id"] or "")
         home_score = float(row["home_score"])
         away_score = float(row["away_score"])
         overtime_periods = int(row["overtime_periods"] or 0)

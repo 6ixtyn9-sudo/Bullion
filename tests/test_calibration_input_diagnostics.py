@@ -1,4 +1,5 @@
 """Input accounting is observational and uses unique fixtures, not sides."""
+from bullion.calibration import CalibrationBook
 from bullion.models import Forecast, LEAGUES
 from bullion.runner import _calibration_book
 from bullion.store import Store
@@ -29,7 +30,7 @@ def test_game_counts_do_not_multiply_three_way_sides(tmp_path):
             "games_offered": 2, "games_included": 1,
             "games_excluded_no_regulation": 1, "games_excluded_unresolved": 0,
             "games_excluded_push_only": 0, "games_with_unresolved_rows": 0,
-            "rows_seen": 6, "rows_offered": 3, "rows_no_regulation": 3,
+            "rows_missing_game_id": 0, "rows_seen": 6, "rows_offered": 3, "rows_no_regulation": 3,
             "rows_unresolved": 0, "rows_push": 0,
         }
         assert audit["rows_offered"] == report.n
@@ -88,3 +89,48 @@ def test_lane_run_and_receipt_expose_input_counts(tmp_path, monkeypatch):
     counts = receipt["candidate_pool"][0]["calibration"]["input_diagnostics"]
     assert counts["rows_offered"] == receipt["candidate_pool"][0]["calibration"]["n"]
     assert counts["games_included"] == receipt["candidate_pool"][0]["calibration"]["n_games"]
+
+
+def test_missing_ids_make_game_counts_unavailable_without_merging_rows():
+    book = CalibrationBook(track_inputs=True)
+    for game_id, status, outcome in (("known", "scored", 1), ("", "scored", 0),
+                                     ("", "no_regulation", None)):
+        book.record_input(SEGMENT, "2026-11-25", game_id, status)
+        if status == "scored":
+            book.add(SEGMENT, 0.5, outcome, "2026-11-25", game_id)
+    audit = book.input_diagnostics(DAY, SEGMENT)
+    assert audit["rows_missing_game_id"] == 2
+    assert audit["rows_seen"] == 3
+    assert audit["rows_offered"] == 2
+    assert audit["rows_no_regulation"] == 1
+    for key in ("games_offered", "games_included", "games_excluded_no_regulation",
+                "games_excluded_unresolved", "games_excluded_push_only",
+                "games_with_unresolved_rows"):
+        assert audit[key] is None
+    assert book.input_diagnostics(DAY)["games_offered"] is None
+    report = book.report(SEGMENT, DAY)
+    assert report.n == 2
+    assert report.n_games == 0
+    assert "observations_missing_game_id" in report.reasons
+    assert report.to_dict()["input_diagnostics"] == audit
+    earlier = book.input_diagnostics("2026-11-25", SEGMENT)
+    assert earlier["rows_missing_game_id"] == 0
+    assert earlier["games_offered"] == 0
+
+
+def test_store_missing_id_fails_closed_for_lane_and_report(tmp_path):
+    with Store(tmp_path / "db") as store:
+        _seed_snapshot(store, game_id="", periods=(), overtime=0)
+        _seed_snapshot(store, game_id="known", periods=(), overtime=0)
+        store.record_forecasts([_forecast("", selection="away"),
+                                _forecast("", selection="draw")], "2026-11-25")
+        book = _calibration_book(store, LEAGUES[SOCCER], AS_OF)
+        lane = book.input_diagnostics(DAY)
+        report = book.report(SEGMENT, DAY)
+        assert lane["rows_seen"] == 4
+        assert lane["rows_missing_game_id"] == 3
+        assert lane["games_offered"] is None
+        assert report.to_dict()["input_diagnostics"] == lane
+        assert report.n == 4
+        assert report.n_games == 0
+        assert "observations_missing_game_id" in report.reasons

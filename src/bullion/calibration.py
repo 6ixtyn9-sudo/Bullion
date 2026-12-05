@@ -567,7 +567,7 @@ class CalibrationReport:
     book_benchmark_se: Optional[float] = None
     book_benchmark_threshold: Optional[float] = None
     reasons: List[str] = field(default_factory=list)
-    input_diagnostics: Optional[Dict[str, int]] = None
+    input_diagnostics: Optional[Dict[str, Optional[int]]] = None
 
     @property
     def skill(self) -> Optional[float]:
@@ -711,19 +711,22 @@ class CalibrationBook:
 
     def input_diagnostics(
         self, as_of_day: str, segment: Optional[Tuple[str, str, str, str]] = None
-    ) -> Optional[Dict[str, int]]:
+    ) -> Optional[Dict[str, Optional[int]]]:
         """Partition distinct games; rows_offered are scorable rows after expansion.
 
         An included game can also have unscorable rows; expose that overlap
         separately. Push-only games are not unresolved, but contribute no n.
+        Missing identities make every game count unavailable, not a fake fixture.
         """
         if self._inputs is None:
             return None
         selected = [item for item in self._inputs
                     if item[1] < as_of_day and (segment is None or item[0] == segment)]
+        missing_ids = sum(not game_id for _, _, game_id, _ in selected)
         by_game: Dict[str, set[str]] = {}
         for _, _, game_id, status in selected:
-            by_game.setdefault(game_id, set()).add(status)
+            if game_id:
+                by_game.setdefault(game_id, set()).add(status)
         groups = Counter()
         for statuses in by_game.values():
             if "scored" in statuses:
@@ -735,12 +738,15 @@ class CalibrationBook:
             else:
                 groups["push_only"] += 1
         return {
-            "games_offered": len(by_game),
-            "games_included": groups["included"],
-            "games_excluded_no_regulation": groups["no_regulation"],
-            "games_excluded_unresolved": groups["unresolved"],
-            "games_excluded_push_only": groups["push_only"],
-            "games_with_unresolved_rows": sum("unresolved" in statuses for statuses in by_game.values()),
+            "games_offered": None if missing_ids else len(by_game),
+            "games_included": None if missing_ids else groups["included"],
+            "games_excluded_no_regulation": None if missing_ids else groups["no_regulation"],
+            "games_excluded_unresolved": None if missing_ids else groups["unresolved"],
+            "games_excluded_push_only": None if missing_ids else groups["push_only"],
+            "games_with_unresolved_rows": (
+                None if missing_ids else sum("unresolved" in statuses for statuses in by_game.values())
+            ),
+            "rows_missing_game_id": missing_ids,
             "rows_seen": len(selected),
             "rows_offered": sum(status == "scored" for _, _, _, status in selected),
             "rows_no_regulation": sum(status == "no_regulation" for _, _, _, status in selected),
