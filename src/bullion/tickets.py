@@ -85,6 +85,7 @@ CUTOFF_MIN_LEAD_MINUTES = 15
 SCAN_TICKS_UTC = (
     "06:15",
     "10:15",
+    "12:15",
     "14:15",
     "15:15",
     "17:15",
