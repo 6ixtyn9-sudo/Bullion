@@ -409,3 +409,66 @@ def test_a_scan_hours_before_its_cutoff_does_not_cry_wolf(tmp_path):
     assert run.status == "pre_cutoff_scan"
     assert run.cutoff_utc == "2026-11-28T14:15:00Z"
     assert not [gap for gap in run.gaps if gap.field.startswith("slate.")]
+
+
+# ---------------------------------------------------------------------------
+# 13. A dispatch a few seconds early must not cost the day
+#    (freezes land ~24s after their cutoff; dispatch runs 3-7s late, so the
+#    tolerance is real but thin, and a negative jitter is permanent)
+# ---------------------------------------------------------------------------
+
+
+def test_a_run_started_seconds_before_its_cutoff_waits_it_out():
+    from bullion.runner import _await_cutoff
+
+    slept: list[float] = []
+    run = _await_cutoff(
+        "2026-11-28T17:14:50Z",
+        "2026-11-28T17:15:00Z",
+        clock=lambda: "2026-11-28T17:15:11Z",
+        sleep=lambda seconds: slept.append(seconds),
+    )
+    assert slept == [11.0], "waits the gap plus one second"
+    assert run == ("2026-11-28T17:15:11Z", 11.0)
+
+
+def test_a_run_already_past_its_cutoff_never_sleeps():
+    from bullion.runner import _await_cutoff
+
+    slept: list[float] = []
+    run = _await_cutoff(
+        "2026-11-28T17:15:24Z",
+        "2026-11-28T17:15:00Z",
+        clock=lambda: "2030-01-01T00:00:00Z",
+        sleep=lambda seconds: slept.append(seconds),
+    )
+    assert slept == []
+    assert run == ("2026-11-28T17:15:24Z", 0.0)
+
+
+def test_a_run_hours_early_does_not_wait_at_all():
+    from bullion.runner import _await_cutoff
+
+    slept: list[float] = []
+    run = _await_cutoff(
+        "2026-11-28T10:15:24Z",
+        "2026-11-28T14:15:00Z",
+        clock=lambda: "2030-01-01T00:00:00Z",
+        sleep=lambda seconds: slept.append(seconds),
+    )
+    assert slept == [], "a four-hour gap is a scheduling problem, not a wait"
+    assert run == ("2026-11-28T10:15:24Z", 0.0)
+
+
+def test_waiting_is_recorded_on_the_run(tmp_path, monkeypatch):
+    import bullion.runner as runner_module
+
+    monkeypatch.setattr(
+        runner_module,
+        "_await_cutoff",
+        lambda as_of, cutoff: ("2026-11-28T17:15:11Z", 11.0),
+    )
+    board = Board([_event("e0", "2026-11-28T19:00:00Z")])
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T17:14:50Z")
+    assert run.status in {"frozen_ticket", "frozen_no_bet"}
+    assert run.diagnostics["cutoff_wait_seconds"] == 11.0
