@@ -1,4 +1,9 @@
 {
+  "decision": {
+    "card_name": "auto_tickets_2026-12-06_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
+  },
   "gate": {
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
@@ -12,7 +17,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-06T17:15:16Z",
+  "generated_utc": "2026-12-06T19:15:18Z",
   "run": {
     "candidate_pool": 36,
     "cutoff_utc": "2026-12-06T19:15:00Z",
@@ -22,7 +27,7 @@
         "brier_above_lane_cap": 24,
         "calibration_not_sufficient_for_accas": 24,
         "edge_above_sanity_cap": 3,
-        "non_positive_expected_value": 22,
+        "non_positive_expected_value": 23,
         "price_outside_ticket_band": 1,
         "prior_roi_insufficient_sample": 12,
         "prior_roi_not_positive": 24,
@@ -42,21 +47,22 @@
         "rows_seen": 3538,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-06T17:15:14Z",
+      "cutoff_margin_minutes": 0.25,
+      "earliest_quote_observed_utc": "2026-12-06T19:15:15Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 8,
+        "calibration_not_sufficient_for_accas": 7,
         "edge_above_sanity_cap": 3,
-        "non_positive_expected_value": 21,
+        "non_positive_expected_value": 22,
         "price_outside_ticket_band": 1,
         "worse_than_book": 3
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-06T06:15:18Z",
-        "latest_created_utc": "2026-12-06T17:15:15Z",
-        "n": 40,
+        "latest_created_utc": "2026-12-06T19:15:17Z",
+        "n": 42,
         "observed_day": "2026-12-06"
       },
-      "latest_quote_observed_utc": "2026-12-06T17:15:14Z",
+      "latest_quote_observed_utc": "2026-12-06T19:15:15Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -165,10 +171,10 @@
       }
     ],
     "lane": "nhl",
-    "reason": "decision cutoff 2026-12-06T19:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
