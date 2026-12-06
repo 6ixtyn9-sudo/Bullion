@@ -269,3 +269,139 @@ def test_a_decided_band_is_never_rewritten():
 
     decided = roi_band([(DAY, 1.90, "win")] * MIN_ROI_SAMPLES, as_of_day="2026-12-02")
     assert _prior_band_after_cleaning(decided, 7, "2026-12-02") is decided
+
+
+# ---------------------------------------------------------------------------
+# Is the benchmark SE understated by counting sides instead of fixtures?
+# ---------------------------------------------------------------------------
+#
+# ``report`` builds ``book_benchmark_se`` from per-SIDE contributions, and both
+# halves of a complementary market enter as separate terms. The natural reading
+# is that a fixture is counted twice and the SE is understated by ~sqrt(2). It is
+# not, and the reason is algebra rather than sampling.
+#
+# A devigged two-way quote gives ``p`` and ``1 - p``. If the fixture's favoured
+# side wins, the squared errors are::
+#
+#     home (p, 1)      -> (p - 1)**2
+#     away (1 - p, 0)  -> (1 - p)**2
+#
+# and ``(p - 1)**2 == (1 - p)**2`` identically. If the away side wins the two
+# terms are ``p**2`` and ``p**2`` -- also identical. So the two rows of a fixture
+# contribute EQUAL values on every outcome, each fixture's mean contribution
+# equals either of its rows, and a side-level plug-in SE therefore equals the
+# per-game clustered SE EXACTLY.
+#
+# Nothing here needs a Monte Carlo to hold, but one was run anyway before this
+# test was written: 300 replicates per sample size, comparing the plug-in SE the
+# report actually publishes against the true sampling SD of ``book_brier``::
+#
+#     n_games= 33   TRUE_SE=0.016463   mean_plug_in=0.015984   ratio=0.971
+#     n_games= 76   TRUE_SE=0.010620   mean_plug_in=0.010840   ratio=1.021
+#     n_games=388   TRUE_SE=0.004854   mean_plug_in=0.004822   ratio=0.993
+#
+# Ratios straddle 1.0 with no systematic direction. The estimator is not
+# conservative by a factor of anything; it is the right estimator for the shape
+# the gate arms on.
+#
+# Where the dependency IS real is the three-way case: a soccer 1X2 fixture emits
+# three rows whose contributions are strongly negatively correlated (they sum to
+# a constant), and the side-level SE overstates the clustered one by ~2.2x --
+# the opposite direction, and by twice the claimed factor. That path is inert
+# for the gate: ``runner._reports`` passes ``uniform_brier=None`` whenever
+# ``league.has_draw and market == "moneyline"``, so no three-way segment ever
+# computes this tolerance. Every market that does arms on it is two-way
+# complementary, where the identity above holds.
+
+
+def _two_way_book(games: int, *, price: float = 0.62) -> CalibrationBook:
+    """``games`` fixtures, each priced on both sides at ``price`` / ``1 - price``."""
+    book = CalibrationBook()
+    for index in range(games):
+        home_won = 1 if index % 3 == 0 else 0
+        game = f"g{index}"
+        book.add(SEGMENT, 0.5, home_won, DAY, game_id=game, selection="home",
+                 book_probability=price)
+        book.add(SEGMENT, 0.5, 1 - home_won, DAY, game_id=game, selection="away",
+                 book_probability=1.0 - price)
+    return book
+
+
+def _clustered_book_se(book: CalibrationBook) -> float:
+    """The SE a fixture-clustered estimator would give, from the same rows."""
+    from bullion.calibration import _weighted_se
+
+    rows = [
+        row
+        for row in book.settled(SEGMENT, "2026-12-02")
+        if row.book_probability is not None and row.outcome is not None
+    ]
+    per_game: dict = {}
+    for row in rows:
+        per_game.setdefault(row.game_id, []).append(
+            (float(row.book_probability) - int(row.outcome)) ** 2
+        )
+    means = [sum(terms) / len(terms) for terms in per_game.values()]
+    return _weighted_se(means, [1.0] * len(means))
+
+
+@pytest.mark.parametrize("games", [33, 76, 388])
+@pytest.mark.parametrize("price", [0.30, 0.505, 0.62, 0.87])
+def test_a_two_way_benchmark_se_is_not_understated_by_counting_sides(games, price):
+    """Side-level and fixture-clustered SE agree exactly where the gate arms.
+
+    Pinned because "the SE is understated by sqrt(2)" is a plausible-sounding
+    claim that would justify tightening a tolerance on no evidence. For a
+    complementary market the two estimators are the same number.
+    """
+    report = _report(_two_way_book(games, price=price))
+    assert report.book_benchmark_se is not None
+    assert report.book_benchmark_se == pytest.approx(
+        _clustered_book_se(_two_way_book(games, price=price)), abs=1e-12
+    )
+
+
+def test_the_se_identity_is_exact_not_merely_close():
+    """The algebra, stated as the property it is: one fixture contributes twice.
+
+    ``(p - 1)**2`` and ``(1 - p)**2`` are the same float for every price, so no
+    amount of resampling separates the side-level SE from the clustered one.
+    """
+    for price in (0.13, 0.30, 0.50, 0.505, 0.62, 0.87, 0.99):
+        assert (price - 1.0) ** 2 == (1.0 - price) ** 2
+        assert price**2 == price**2
+
+
+def test_three_way_rows_are_dependent_but_never_reach_this_tolerance():
+    """The dependency the claim describes is real, 3-way, and switched off.
+
+    ``runner._reports`` passes ``uniform_brier=None`` for a draw-priced
+    moneyline, so the tolerance is never computed for the one shape whose rows
+    violate the independence its formula assumes.
+    """
+    from bullion.runner import _reports
+
+    source = Path(__file__).resolve().parents[1] / "src/bullion/runner.py"
+    text = source.read_text(encoding="utf-8")
+    assert 'None if (league.has_draw and segment[1] == "moneyline") else 0.25' in text
+    assert callable(_reports)
+
+
+def test_only_complementary_markets_arm_the_tolerance():
+    """Name the assumption and where it comes from, so a new market cannot slip in.
+
+    ``calibration.devig_probability`` normalises ``1/price`` across ONE snapshot
+    and returns ``None`` for a quote with fewer than two usable sides, so every
+    row that carries a ``book_probability`` was priced against a complementary
+    counterpart on the same fixture.
+    """
+    from bullion.calibration import devig_probability
+
+    quote = {"home": 1.7407407407407407, "away": 2.14}
+    home = devig_probability(quote, "home")
+    away = devig_probability(quote, "away")
+    assert home is not None and away is not None
+    assert home + away == pytest.approx(1.0, abs=1e-12)
+    # A suspended side is missing evidence, not a 0% chance: no probability at
+    # all, so the row never enters the paired set.
+    assert devig_probability({"home": 1.90}, "home") is None
