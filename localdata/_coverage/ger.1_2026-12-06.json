@@ -12,7 +12,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-06T10:15:31Z",
+  "generated_utc": "2026-12-06T14:15:28Z",
   "run": {
     "candidate_pool": 14,
     "cutoff_utc": "2026-12-06T14:15:00Z",
@@ -20,7 +20,8 @@
     "diagnostics": {
       "any_blocker_counts": {
         "calibration_not_sufficient_for_accas": 8,
-        "non_positive_expected_value": 10,
+        "edge_above_sanity_cap": 1,
+        "non_positive_expected_value": 12,
         "price_outside_ticket_band": 4,
         "prior_roi_insufficient_sample": 14
       },
@@ -38,12 +39,13 @@
         "rows_seen": 4534,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-06T10:15:29Z",
+      "cutoff_margin_minutes": 0.43,
+      "earliest_quote_observed_utc": "2026-12-06T14:15:26Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 3,
-        "non_positive_expected_value": 6,
-        "price_outside_ticket_band": 4,
-        "prior_roi_insufficient_sample": 1
+        "calibration_not_sufficient_for_accas": 1,
+        "edge_above_sanity_cap": 1,
+        "non_positive_expected_value": 8,
+        "price_outside_ticket_band": 4
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-05T22:15:29Z",
@@ -51,7 +53,7 @@
         "n": 14,
         "observed_day": "2026-12-06"
       },
-      "latest_quote_observed_utc": "2026-12-06T10:15:29Z",
+      "latest_quote_observed_utc": "2026-12-06T14:15:26Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -109,19 +111,13 @@
         "game_id": "401884714",
         "league": "ger.1",
         "reason": "no odds offers on event"
-      },
-      {
-        "field": "slate.next_scan_after_tip",
-        "game_id": "",
-        "league": "ger.1",
-        "reason": "scan at 2026-12-06T10:15:29Z precedes its cutoff 2026-12-06T14:15:00Z; the next scheduled scan 2026-12-06T15:15:00Z is at or after the earliest tip 2026-12-06T14:30:00Z, so the card cannot freeze pre-tip"
       }
     ],
     "lane": "ger.1",
-    "reason": "decision cutoff 2026-12-06T14:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
