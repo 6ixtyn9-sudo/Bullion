@@ -1353,6 +1353,23 @@ def decision_cutoff(league: League, day: str, scheduled_utc: Iterable[str]) -> O
     return to_utc_z(max(usable))
 
 
+def next_scan_slot(after: datetime) -> Optional[datetime]:
+    """The first scheduled scan strictly after ``after``, across three UTC days.
+
+    Used to answer "if this run does not take the decision, when is the next
+    chance?" -- which is not the same as "the next slot after now" when the run
+    itself was dispatched a few seconds early for the slot it belongs to.
+    """
+    day = after.date()
+    candidates = [
+        parse_utc(f"{(day + timedelta(days=offset)).isoformat()}T{tick}:00Z")
+        for offset in (0, 1, 2)
+        for tick in SCAN_TICKS_UTC
+    ]
+    later = [slot for slot in candidates if slot > after]
+    return min(later) if later else None
+
+
 def _scan_days(moment: datetime) -> Tuple[str, str]:
     """The UTC day of ``moment`` and the one before it.
 
