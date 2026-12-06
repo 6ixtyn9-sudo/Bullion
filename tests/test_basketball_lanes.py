@@ -1540,9 +1540,14 @@ def test_stale_completed_sweep_gets_reselected_when_finals_are_short(tmp_path, b
     days since it ran -- exactly where new-season finals appear -- and resume
     makes re-walking it cost only those uncovered days.
     """
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
 
-    today = date.today()
+    # The production clock is the *Eastern* day (``_today_et``), not the UTC one.
+    # Between 00:00Z and 05:00Z the two disagree, and a test built on
+    # ``date.today()`` then lands a day off: it recorded coverage that production
+    # considered still fresh, and the lane was excluded instead of reselected.
+    # That made these two tests fail for roughly five hours out of every day.
+    today = datetime.strptime(backfill._today_et(), "%Y%m%d").date()
     stale_end = today - timedelta(days=backfill.SWEEP_STALE_DAYS + 1)
     with Store(tmp_path / "bullion.db") as store:
         for offset in range(backfill.SWEEP_COMPLETE_DAYS + 1):
@@ -1560,9 +1565,10 @@ def test_stale_completed_sweep_gets_reselected_when_finals_are_short(tmp_path, b
 
 def test_recent_completed_sweep_still_excludes_short_lanes(tmp_path, backfill):
     """The unchanged protection: a sweep completed this week still skips."""
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
 
-    today = date.today()
+    # Same clock as production: see the ET/UTC note above.
+    today = datetime.strptime(backfill._today_et(), "%Y%m%d").date()
     with Store(tmp_path / "bullion.db") as store:
         for offset in range(backfill.SWEEP_COMPLETE_DAYS + 1):
             store.record_scoreboard_day(
