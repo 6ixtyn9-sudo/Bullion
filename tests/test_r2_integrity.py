@@ -304,6 +304,13 @@ def test_a_decided_band_is_never_rewritten():
 # conservative by a factor of anything; it is the right estimator for the shape
 # the gate arms on.
 #
+# The identity assumes each row carries a PROPERLY devigged pair. It can break in
+# exactly one place: ``devig_probability``'s stale-snapshot path returns the raw
+# implied ``1 / selected_price`` when the snapshot disagrees with the recorded
+# price by more than 1e-6, and a raw implied pair does NOT sum to 1. Those rows
+# are rare (the guard exists to catch a mismatched snapshot) and they break the
+# identity in the direction of a slightly larger SE, never a smaller one.
+#
 # Where the dependency IS real is the three-way case: a soccer 1X2 fixture emits
 # three rows whose contributions are strongly negatively correlated (they sum to
 # a constant), and the side-level SE overstates the clustered one by ~2.2x --
