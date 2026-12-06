@@ -975,6 +975,7 @@ def run_lane(
         "permission": permission.reason,
         "probe_captured_utc": permission.captured_utc,
     }
+    no_bet_reason = _no_bet_reason(permission_markets, permission.reason)
     receipt = freeze_receipt(
         localdata,
         league=league,
@@ -984,6 +985,7 @@ def run_lane(
         accas=tickets,
         selection_policy=selection_policy,
         decision_state=decision_state,
+        reason=no_bet_reason,
     )
     run.status = "frozen_ticket" if receipt else "frozen_no_bet"
     if receipt is not None:
@@ -992,11 +994,7 @@ def run_lane(
         # runs after this freeze: it re-renders every dated card at the lane
         # root from the graded copy, so a frozen PENDING never outlives a result.
     else:
-        run.reason = (
-            "no qualifying pre-tip ticket at cutoff"
-            if permission_markets
-            else f"research_only: {permission.reason}"
-        )
+        run.reason = no_bet_reason
 
     return finish()
 
@@ -1170,6 +1168,19 @@ def _await_cutoff(
     return to_utc_z(clock()), gap + 1.0
 
 
+def _no_bet_reason(markets: Sequence[str], permission_reason: str) -> str:
+    """Why a lane froze no ticket, in the card's own words.
+
+    A lane the coverage probe never priced -- ncaa_w, every day it has run --
+    has no qualifying ticket for the same reason it has an empty pool: it was
+    never offered a market. Recording that as "no qualifying pre-tip ticket"
+    reads as a judgement on the card when no card was ever dealt.
+    """
+    if markets:
+        return "no qualifying pre-tip ticket at cutoff"
+    return f"research_only: {permission_reason}"
+
+
 def _record_late_scan_risk(
     gaps: List[CoverageGap],
     league: League,
@@ -1286,13 +1297,41 @@ def _record_frozen_scan_sample(run: LaneRun, pool_rows: Sequence[Dict[str, Any]]
 
 
 def _write_coverage(localdata: Path, league: League, day: str, run: LaneRun) -> None:
+    """Persist this tick's view of a lane-day.
+
+    The file is keyed by lane and day, so every later tick overwrites it -- and
+    a lane's later ticks see a post-freeze world: no tip left to compute, a
+    smaller pool, ``cutoff_utc: null``. On 2026-12-06 that made ncaa_m's dump
+    read 184 rows and no cutoff while its card had frozen 200 rows at 15:15Z.
+    The dump now says which of the two it is, so nobody has to guess.
+    """
     target = localdata / "_coverage"
     target.mkdir(parents=True, exist_ok=True)
+    lane_dir = localdata / league.lane
+    card = next(
+        (
+            path
+            for path in (
+                lane_dir / f"auto_tickets_{day}_decision.json",
+                lane_dir / f"auto_tickets_{day}_no_bet.json",
+            )
+            if path.exists()
+        ),
+        None,
+    )
     payload = {
         "schema_version": "bullion.lane_run",
         "generated_utc": now_utc(),
         "run": run.to_dict(),
         "gate": GatePolicy().to_policy_dict(),
+        #: ``post_freeze`` marks a dump written after the write-once card for
+        #: that day existed. Its ``run.cutoff_utc`` is then tax-free context,
+        #: not the freeze record: read the card.
+        "decision": {
+            "card_present": card is not None,
+            "card_name": card.name if card is not None else None,
+            "post_freeze": card is not None,
+        },
     }
     (target / f"{league.key}_{day}.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"

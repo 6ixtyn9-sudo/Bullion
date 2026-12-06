@@ -478,3 +478,50 @@ def test_waiting_is_recorded_on_the_run(tmp_path, monkeypatch):
     run = _run_lane(tmp_path, board, as_of="2026-11-28T17:14:50Z")
     assert run.status in {"frozen_ticket", "frozen_no_bet"}
     assert run.diagnostics["cutoff_wait_seconds"] == 11.0
+
+
+# ---------------------------------------------------------------------------
+# 14. A lane-day's coverage dump is overwritten by every later tick, and the
+#     later ticks see a post-freeze world. 2026-12-06: ncaa_m's dump read 184
+#     pool rows and `cutoff_utc: null` while its card had frozen 200 rows at
+#     15:15Z -- a reader quoting the dump would have been quoting the wrong day.
+# ---------------------------------------------------------------------------
+
+
+def test_a_coverage_dump_written_after_the_freeze_says_so(tmp_path):
+    import json
+
+    from bullion.models import LEAGUES
+    from bullion.runner import LaneRun, _write_coverage
+
+    league = LEAGUES["ncaa_m"]
+    day = "2026-12-05"
+    run = LaneRun(lane=league.key, day=day, status="pre_cutoff_scan")
+
+    _write_coverage(tmp_path, league, day, run)
+    before = json.loads((tmp_path / "_coverage" / f"{league.key}_{day}.json").read_text())
+    assert before["decision"] == {
+        "card_present": False,
+        "card_name": None,
+        "post_freeze": False,
+    }
+
+    lane_dir = tmp_path / league.lane
+    lane_dir.mkdir(parents=True)
+    (lane_dir / f"auto_tickets_{day}_no_bet.json").write_text("{}", encoding="utf-8")
+
+    _write_coverage(tmp_path, league, day, run)
+    after = json.loads((tmp_path / "_coverage" / f"{league.key}_{day}.json").read_text())
+    assert after["decision"]["post_freeze"] is True
+    assert after["decision"]["card_name"] == f"auto_tickets_{day}_no_bet.json"
+
+
+def test_a_lane_that_was_never_priced_does_not_say_it_declined_a_ticket():
+    from bullion.runner import _no_bet_reason
+
+    assert _no_bet_reason(["moneyline"], "probe_covered") == (
+        "no qualifying pre-tip ticket at cutoff"
+    )
+    assert _no_bet_reason([], "named_book_coverage_below_50pct") == (
+        "research_only: named_book_coverage_below_50pct"
+    )
