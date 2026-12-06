@@ -309,10 +309,16 @@ def test_cutoff_is_the_last_scheduled_scan_before_the_first_tip():
     assert decision_cutoff(league, "2026-12-05", ["2026-12-05T14:30:00Z"]) == (
         "2026-12-05T14:15:00Z"
     )
-    # A 12:30Z kickoff falls inside the 10:15Z-14:15Z scheduler gap, so the last
-    # safe scan is 10:15Z even though that is two hours early.
+    # A 12:30Z kickoff used to fall inside the 10:15Z-14:15Z scheduler gap and was
+    # frozen two hours early at 10:15Z. The 12:15Z slot closes that gap: the
+    # decision now lands fifteen minutes before kickoff.
     assert decision_cutoff(league, "2026-12-05", ["2026-12-05T12:30:00Z"]) == (
-        "2026-12-05T10:15:00Z"
+        "2026-12-05T12:15:00Z"
+    )
+    # A 14:00Z kickoff takes 12:15Z as well -- 13:45 is not a slot -- which is a
+    # 1h45m lead instead of the 3h45m the nine-slot grid produced.
+    assert decision_cutoff(league, "2026-12-05", ["2026-12-05T14:00:00Z"]) == (
+        "2026-12-05T12:15:00Z"
     )
 
 
