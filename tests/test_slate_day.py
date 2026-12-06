@@ -395,3 +395,17 @@ def test_a_freeze_records_how_late_it_landed(tmp_path):
     run = _run_lane(tmp_path, board, as_of="2026-11-28T17:20:00Z")
     assert run.status in {"frozen_ticket", "frozen_no_bet"}
     assert run.diagnostics["cutoff_margin_minutes"] == 5.0
+
+
+def test_a_scan_hours_before_its_cutoff_does_not_cry_wolf(tmp_path):
+    """ger.1 on 2026-12-06: a 10:15Z scan, a 14:15Z cutoff, a 14:30Z tip.
+
+    The cutoff slot is the next tick, and that tick fires normally — so the card
+    is not at risk and no warning belongs in the coverage. Only a run that *is*
+    the cutoff slot's own early dispatch may look past it.
+    """
+    board = Board([_event("e0", "2026-11-28T14:30:00Z")])
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T10:15:00Z")
+    assert run.status == "pre_cutoff_scan"
+    assert run.cutoff_utc == "2026-11-28T14:15:00Z"
+    assert not [gap for gap in run.gaps if gap.field.startswith("slate.")]

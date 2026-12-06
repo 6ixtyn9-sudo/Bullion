@@ -1133,6 +1133,11 @@ def _record_forecast_arrival(run: LaneRun, store: Any, league_key: str, day: str
         run.diagnostics["forecast_arrival_error"] = True
 
 
+#: How early a dispatch may arrive for the slot it belongs to before the run
+#: is treated as skipping that slot's decision.
+DISPATCH_JITTER_MINUTES = 5
+
+
 def _record_late_scan_risk(
     gaps: List[CoverageGap],
     league: League,
@@ -1151,11 +1156,17 @@ def _record_late_scan_risk(
     would have degraded to a terminal no-bet six hours later with nothing said
     in between. Warn at the early scan instead of after the fact.
     """
-    slot = next_scan_slot(parse_utc(as_of_utc))
+    now = parse_utc(as_of_utc)
+    slot = next_scan_slot(now)
     if slot is None:
         return
-    if to_utc_z(slot) == cutoff_utc:
-        # This run owns the cutoff slot; skipping it costs a whole slot.
+    # Skip past the cutoff slot only when *this* run is that slot's own dispatch
+    # arriving early. A scan hours before the cutoff also has the cutoff slot as
+    # its next tick, and that tick will fire normally: skipping it there warns
+    # about a card that is not at risk. ger.1 made exactly that false alarm on
+    # 2026-12-06 at 10:15Z, four hours before its 14:15Z cutoff.
+    early_dispatch = slot - now <= timedelta(minutes=DISPATCH_JITTER_MINUTES)
+    if to_utc_z(slot) == cutoff_utc and early_dispatch:
         slot = next_scan_slot(slot)
         if slot is None:
             return
