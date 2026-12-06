@@ -116,6 +116,42 @@ def predictor_url(league: League, event_id: str) -> str:
     )
 
 
+def core_odds_url(league: League, event_id: str) -> str:
+    """The core ``/odds`` feed for one event.
+
+    Kept beside ``summary_url`` because the two disagree: a final game's
+    scoreboard drops its odds array while the core feed keeps the whole
+    open/close/current lifecycle. Anything comparing quote sources has to say
+    which one it read.
+    """
+    sport, slug = league.espn_path.split("/", 1)
+    return (
+        f"{CORE_BASE}/{sport}/leagues/{slug}/events/{event_id}"
+        f"/competitions/{event_id}/odds"
+    )
+
+
+def event_state_at(game: Game, observed_utc: str) -> str:
+    """``pre_tip`` / ``in_progress`` / ``final`` for a gap observed at a moment.
+
+    A missing quote means different things at 10:00 and at 23:00: before the tip
+    it is an unpriced market, after the final horn it is ESPN having cleared the
+    board. Recording which one we saw is the difference between a data gap and
+    an artifact.
+    """
+    if game.status is Status.FINAL:
+        return "final"
+    if game.status is Status.LIVE:
+        return "in_progress"
+    if game.status is Status.SCHEDULED and game.scheduled_utc:
+        try:
+            if parse_utc(observed_utc) >= parse_utc(game.scheduled_utc):
+                return "started"
+        except (TypeError, ValueError):
+            return "pre_tip"
+    return "pre_tip" if game.status is Status.SCHEDULED else game.status.value
+
+
 def season_events_url(league: League, season: int, page: int) -> str:
     sport, slug = league.espn_path.split("/", 1)
     return (
@@ -548,7 +584,15 @@ def _quotes_from_event(
     gaps: List[CoverageGap] = []
     offers = [offer for offer in (competition.get("odds") or []) if isinstance(offer, dict)]
     if not offers:
-        gaps.append(CoverageGap(game.league, "pickcenter", "no odds offers on event", game.game_id))
+        gaps.append(
+            CoverageGap(
+                game.league,
+                "pickcenter",
+                "no odds offers on event",
+                game.game_id,
+                event_state_at(game, observed_utc),
+            )
+        )
         return quotes, gaps
     pre_match = game.status is Status.SCHEDULED and (
         parse_utc(observed_utc) < parse_utc(game.scheduled_utc)

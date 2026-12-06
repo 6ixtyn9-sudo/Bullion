@@ -41,6 +41,7 @@ from bullion.espn import (  # noqa: E402
     PROBE_SCHEMA,
     EspnClient,
     et_days_for_sast_day,
+    core_odds_url,
     event_id_from_ref,
     line_number,
     nested,
@@ -167,6 +168,54 @@ def _coverage_block(counts: Dict[str, int], sample: int, denominator: str) -> Di
     return block
 
 
+def _probe_core_odds(
+    client: EspnClient, league, game, captured: str
+) -> Dict[str, Any]:
+    """What the core ``/odds`` feed says about this event, at this moment.
+
+    The scoreboard drops its odds array once a game is final while the core feed
+    keeps open/close/current, so the two sources disagree on exactly the events
+    that dominate a stale-scan gap list. Recording both, with the fetch stamp and
+    the hours to tip, is what lets a later reader tell a starved market from a
+    post-final wipe.
+    """
+    record: Dict[str, Any] = {
+        "fetched_utc": captured,
+        "scheduled_utc": game.scheduled_utc,
+        "hours_to_tip": None,
+        "offers": 0,
+        "providers": [],
+        "has_open": False,
+        "has_close": False,
+        "has_current": False,
+    }
+    try:
+        record["hours_to_tip"] = round(
+            (parse_utc(game.scheduled_utc) - parse_utc(captured)).total_seconds() / 3600.0, 2
+        )
+    except (TypeError, ValueError):
+        pass
+    try:
+        payload = client.get(core_odds_url(league, game.game_id))
+    except Exception as exc:  # the probe must never fail a lane
+        record["error"] = str(exc)
+        return record
+    items = [item for item in (payload.get("items") or []) if isinstance(item, dict)]
+    record["offers"] = len(items)
+    record["providers"] = sorted(
+        {
+            str(nested(item, "provider", "name"))
+            for item in items
+            if nested(item, "provider", "name")
+        }
+    )
+    for item in items:
+        record["has_open"] = record["has_open"] or "open" in item
+        record["has_close"] = record["has_close"] or "close" in item
+        record["has_current"] = record["has_current"] or "current" in item
+    return record
+
+
 def _probe_summary(
     client: EspnClient, league, game, captured: str, entry: Dict[str, Any]
 ) -> Optional[Dict[str, Any]]:
@@ -234,6 +283,7 @@ def _probe_summary(
             record["summary_parse"] = "ok"
         except Exception as exc:
             record["summary_parse"] = f"error: {exc}"
+    record["core_odds"] = _probe_core_odds(client, league, game, captured)
     entry["summary"]["field_presence"].append(record)
     return record
 

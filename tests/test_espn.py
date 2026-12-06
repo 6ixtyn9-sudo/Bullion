@@ -633,3 +633,79 @@ def test_pickcenter_quotes_stay_post_tip_when_the_payload_state_lags_the_clock()
     parsed = parse_pickcenter(payload, game, "2026-11-28T23:30:00Z")
     assert parsed.quotes, "a lagging payload is still parsed"
     assert not any(quote.pre_match for quote in parsed.quotes)
+
+
+# ---------------------------------------------------------------------------
+# A missing quote must say when it was missing
+#   2026-12-03: ncaa_w recorded "no odds offers on event" for two fixtures that
+#   had finished 16-23 hours earlier. ESPN wipes a scoreboard's odds at the
+#   final horn while its core feed keeps the whole open/close lifecycle, so the
+#   gap read as a starved market when it was a stale scan of a finished game.
+# ---------------------------------------------------------------------------
+
+
+def _game(**overrides):
+    from bullion.models import Game, Status  # noqa: F401
+
+    base = dict(
+        game_id="401906084",
+        league="ncaa_w",
+        season="2026",
+        home_team_id="251",
+        away_team_id="97",
+        home_name="Louisville",
+        away_name="Texas",
+        scheduled_utc="2026-12-03T02:15:00Z",
+    )
+    base.update(overrides)
+    return Game(**base)
+
+
+def test_a_finished_game_is_not_reported_as_an_unpriced_market():
+    from bullion.espn import _quotes_from_event
+    from bullion.models import Status
+
+    game = _game(status=Status.FINAL)
+    quotes, gaps = _quotes_from_event({}, {}, game, "2026-12-03T19:16:19Z")
+    assert quotes == []
+    assert len(gaps) == 1
+    assert gaps[0].reason == "no odds offers on event"
+    assert gaps[0].state == "final", "the gap must carry the state it was seen in"
+    assert gaps[0].to_dict()["state"] == "final"
+
+
+def test_a_pre_tip_game_keeps_its_gap_honest():
+    from bullion.espn import _quotes_from_event
+    from bullion.models import Status
+
+    game = _game(status=Status.SCHEDULED)
+    _, gaps = _quotes_from_event({}, {}, game, "2026-12-03T00:15:00Z")
+    assert gaps[0].state == "pre_tip"
+
+
+def test_event_state_covers_the_four_moments_that_matter():
+    from bullion.espn import event_state_at
+    from bullion.models import Status
+
+    assert event_state_at(_game(status=Status.FINAL), "2026-12-03T19:16:19Z") == "final"
+    assert event_state_at(_game(status=Status.LIVE), "2026-12-03T03:00:00Z") == "in_progress"
+    assert event_state_at(_game(), "2026-12-03T00:15:00Z") == "pre_tip"
+    assert event_state_at(_game(), "2026-12-03T02:30:00Z") == "started"
+
+
+def test_a_gap_without_a_state_serialises_exactly_as_before():
+    from bullion.models import CoverageGap
+
+    gap = CoverageGap("ncaa_w", "pickcenter.provider", "offer without book", "401")
+    assert "state" not in gap.to_dict(), "no churn for gaps that are not time-sensitive"
+
+
+def test_core_odds_url_points_at_the_core_feed_not_the_scoreboard():
+    from bullion.espn import core_odds_url
+    from bullion.models import LEAGUES
+
+    url = core_odds_url(LEAGUES["ncaa_w"], "401906084")
+    assert url.startswith("http://sports.core.api.espn.com/") or url.startswith(
+        "https://sports.core.api.espn.com/"
+    )
+    assert "/basketball/leagues/womens-college-basketball/events/401906084/competitions/401906084/odds" in url
