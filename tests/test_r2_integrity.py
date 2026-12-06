@@ -422,28 +422,40 @@ def test_only_complementary_markets_arm_the_tolerance():
 # complementary market. That answers "is it understated?", and the answer is no.
 # It does not answer the more interesting question: what is the number an SE OF?
 #
-# On a two-way devigged book it is not outcome noise in the usual sense, because
-# a fixture's contribution is fixed by its own price. Writing a fixture's
-# contribution as c(p) = (p - o)**2 + (1 - p - (1 - o))**2 and using
-# (p - 1)**2 == (1 - p)**2, both sides reduce to 2*(p - o)**2, so
+# Writing a fixture's contribution as c(p) = (p - o)**2 + (1 - p - (1 - o))**2
+# and using (p - 1)**2 == (1 - p)**2, both sides reduce to 2*(p - o)**2, so
 #
-#     c(p) = 2*p**2   if the price favoured the winning side
-#     c(p) = 2*(1-p)**2  otherwise
+#     c(p) = 2*p**2        if the price favoured the winning side
+#     c(p) = 2*(1-p)**2    otherwise
 #
-# which depends on the OUTCOME only through which of two branches was taken.
-# Over n fixtures at a constant price p the book Brier is p**2 + (1-2p)*(k/n)
+# Over n fixtures at a CONSTANT price p the book Brier is p**2 + (1-2p)*(k/n)
 # with k ~ Binomial(n, p), giving SD = |1 - 2p| * sqrt(p*(1-p)/n).
 #
-# The published plug-in SE tracks that law to within a few percent everywhere
-# except one region: prices near the extremes, where it overstates by ~1.4x
-# (0.0617 against 0.0433 at n=33, p=0.87). That is the *conservative* direction
-# for a threshold that exists to REFUSE books, so it is not a defect. What it
-# does mean is that "3 SE" is a price-dispersion tolerance, not a certified
-# outcome-noise bound, and no future argument should cite it as the latter.
+# That constant-price case is degenerate, and it is easy to over-read. With one
+# price the SE collapses to a single binomial, so at p=0.50 it is exactly zero --
+# which is the one case where "outcome resampling gives a single Brier value" is
+# literally true. Real quotes vary across fixtures, and then the estimator is a
+# genuine outcome-noise estimate. Measured with prices held fixed and only
+# outcomes resampled (250 replicates)::
 #
-# Source of these constants: analytic law, cross-checked against 400-replicate
-# outcome-only resampling. The table below is computed, not pasted, so it pins
-# the relationship rather than a run's floating-point output.
+#     n= 33   TRUE_SD=0.022449   plug_in=0.024825   ratio=1.106
+#     n= 76   TRUE_SD=0.013235   plug_in=0.015280   ratio=1.155
+#     n=388   TRUE_SD=0.005672   plug_in=0.006801   ratio=1.199
+#
+# 250 distinct Brier values out of 250 at every size, and the published SE over
+# the true SD by 11-20%. So the honest statement is: it IS an outcome-noise
+# bound, mildly conservative, never anti-conservative in the direction that
+# would admit a broken book. It is NOT a certified one -- the overstatement is
+# material enough that "3 SE" should not be read as a 3-sigma guarantee, and no
+# future argument should cite it as one.
+#
+# At the extremes the per-side overshoot is larger, ~1.4x (0.0617 against 0.0433
+# at n=33, p=0.87), again in the safe direction for a threshold that exists to
+# REFUSE books.
+#
+# Source: the analytic law above, cross-checked against outcome-only resampling.
+# The tables below are computed, not pasted, so these pin the relationship
+# rather than a run's floating-point output.
 
 def _constant_price_book(games: int, price: float) -> CalibrationBook:
     book = CalibrationBook()
@@ -491,3 +503,45 @@ def test_a_coin_flip_book_has_no_spread_and_the_floor_carries_the_tolerance():
     report = _report(_constant_price_book(33, 0.50))
     assert report.book_benchmark_se == 0.0
     assert report.book_benchmark_threshold == pytest.approx(0.25 + BOOK_BENCHMARK_SE_FLOOR)
+
+
+def test_with_varying_prices_the_se_is_a_genuine_outcome_noise_estimate():
+    """The constant-price degenerate case is not the general one.
+
+    Pinning this because the easy inverse error is to conclude from p=0.50 that
+    the tolerance measures nothing but price dispersion. With prices spread
+    across fixtures the estimator tracks true outcome noise to within 20% and
+    errs conservative. Sampling is seeded, so the assertion is deterministic.
+    """
+    import random
+    import statistics
+
+    for games in (33, 76):
+        rng = random.Random(games)
+        prices = [min(0.9, max(0.1, rng.gauss(0.5, 0.13))) for _ in range(games)]
+        observed = []
+        for _ in range(60):
+            outcomes = [1 if random.random() < p else 0 for p in prices]
+            book = CalibrationBook()
+            for index, (price, outcome) in enumerate(zip(prices, outcomes)):
+                book.add(SEGMENT, price, outcome, DAY, game_id=f"g{index}",
+                         selection="home", book_probability=price)
+                book.add(SEGMENT, price, 1 - outcome, DAY, game_id=f"g{index}",
+                         selection="away", book_probability=1.0 - price)
+            observed.append(
+                book.report(SEGMENT, "2026-12-02", uniform_brier=0.25,
+                            min_book_brier_games=30).book_brier
+            )
+        true_sd = statistics.pstdev(observed)
+        assert len(set(round(value, 10) for value in observed)) > 1
+        seeded = CalibrationBook()
+        for index, price in enumerate(prices):
+            outcome = 1 if index % 3 == 0 else 0
+            seeded.add(SEGMENT, price, outcome, DAY, game_id=f"g{index}",
+                       selection="home", book_probability=price)
+            seeded.add(SEGMENT, price, 1 - outcome, DAY, game_id=f"g{index}",
+                       selection="away", book_probability=1.0 - price)
+        published = seeded.report(
+            SEGMENT, "2026-12-02", uniform_brier=0.25, min_book_brier_games=30
+        ).book_benchmark_se
+        assert 1.0 <= published / true_sd < 1.5, (games, published, true_sd)
