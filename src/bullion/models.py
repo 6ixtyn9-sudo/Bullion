@@ -388,14 +388,23 @@ class CoverageGap:
     field: str
     reason: str
     game_id: str = ""
+    #: Where the fixture stood when the field went missing -- ``pre_tip``,
+    #: ``in_progress``, ``final``. ESPN wipes a scoreboard's odds once the game
+    #: is final, so an unqualified "no odds offers on event" cannot separate a
+    #: starved market from a post-final wipe. Empty for gaps that do not depend
+    #: on the clock.
+    state: str = ""
 
     def to_dict(self) -> Dict[str, str]:
-        return {
+        payload = {
             "league": self.league,
             "field": self.field,
             "reason": self.reason,
             "game_id": self.game_id,
         }
+        if self.state:
+            payload["state"] = self.state
+        return payload
 
 
 @dataclass
