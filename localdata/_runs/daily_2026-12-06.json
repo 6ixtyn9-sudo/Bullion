@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-06T06:16:42Z",
+  "generated_utc": "2026-12-06T10:16:31Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
@@ -37,7 +37,7 @@
           "rows_seen": 3538,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:17Z",
+        "earliest_quote_observed_utc": "2026-12-06T10:15:17Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 9,
           "edge_above_sanity_cap": 2,
@@ -50,11 +50,11 @@
           "n": 36,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:17Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:17Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
-            "n": 10,
+            "n": 12,
             "status": "non_positive"
           },
           "spread": {
@@ -185,21 +185,21 @@
           "rows_seen": 3158,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:20Z",
+        "earliest_quote_observed_utc": "2026-12-06T10:15:20Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 6,
-          "edge_above_sanity_cap": 14,
+          "calibration_not_sufficient_for_accas": 5,
+          "edge_above_sanity_cap": 15,
           "non_positive_expected_value": 41,
           "price_outside_ticket_band": 9,
           "prior_roi_insufficient_sample": 2
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-06T06:15:21Z",
-          "latest_created_utc": "2026-12-06T06:15:21Z",
-          "n": 120,
+          "latest_created_utc": "2026-12-06T10:15:23Z",
+          "n": 134,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:20Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:20Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -319,7 +319,7 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 6,
           "calibration_not_sufficient_for_accas": 12,
-          "non_positive_expected_value": 12,
+          "non_positive_expected_value": 13,
           "price_outside_ticket_band": 6,
           "prior_roi_insufficient_sample": 21
         },
@@ -337,7 +337,8 @@
           "rows_seen": 4613,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:23Z",
+        "cutoff_margin_minutes": 0.4,
+        "earliest_quote_observed_utc": "2026-12-06T10:15:24Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 4,
           "non_positive_expected_value": 9,
@@ -350,7 +351,7 @@
           "n": 21,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:23Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:24Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -414,19 +415,13 @@
           "game_id": "401879214",
           "league": "eng.1",
           "reason": "no odds offers on event"
-        },
-        {
-          "field": "slate.next_scan_after_tip",
-          "game_id": "",
-          "league": "eng.1",
-          "reason": "scan at 2026-12-06T06:15:23Z precedes its cutoff 2026-12-06T10:15:00Z; the next scheduled scan 2026-12-06T14:15:00Z is at or after the earliest tip 2026-12-06T14:00:00Z, so the card cannot freeze pre-tip"
         }
       ],
       "lane": "eng.1",
-      "reason": "decision cutoff 2026-12-06T10:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -442,8 +437,8 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 8,
           "calibration_not_sufficient_for_accas": 16,
-          "edge_above_sanity_cap": 4,
-          "non_positive_expected_value": 14,
+          "edge_above_sanity_cap": 6,
+          "non_positive_expected_value": 15,
           "price_outside_ticket_band": 6,
           "prior_roi_insufficient_sample": 28
         },
@@ -461,21 +456,22 @@
           "rows_seen": 4543,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:26Z",
+        "cutoff_margin_minutes": 0.43,
+        "earliest_quote_observed_utc": "2026-12-06T10:15:26Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 7,
-          "edge_above_sanity_cap": 2,
-          "non_positive_expected_value": 12,
+          "calibration_not_sufficient_for_accas": 4,
+          "edge_above_sanity_cap": 4,
+          "non_positive_expected_value": 13,
           "price_outside_ticket_band": 6,
           "prior_roi_insufficient_sample": 1
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-05T22:15:26Z",
-          "latest_created_utc": "2026-12-06T06:15:27Z",
-          "n": 30,
+          "latest_created_utc": "2026-12-06T10:15:27Z",
+          "n": 34,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:26Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:26Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -521,19 +517,13 @@
           "game_id": "401882783",
           "league": "esp.1",
           "reason": "no odds offers on event"
-        },
-        {
-          "field": "slate.next_scan_after_tip",
-          "game_id": "",
-          "league": "esp.1",
-          "reason": "scan at 2026-12-06T06:15:26Z precedes its cutoff 2026-12-06T10:15:00Z; the next scheduled scan 2026-12-06T14:15:00Z is at or after the earliest tip 2026-12-06T13:00:00Z, so the card cannot freeze pre-tip"
         }
       ],
       "lane": "esp.1",
-      "reason": "decision cutoff 2026-12-06T10:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -548,7 +538,6 @@
       "diagnostics": {
         "any_blocker_counts": {
           "calibration_not_sufficient_for_accas": 8,
-          "edge_above_sanity_cap": 1,
           "non_positive_expected_value": 10,
           "price_outside_ticket_band": 4,
           "prior_roi_insufficient_sample": 14
@@ -567,12 +556,12 @@
           "rows_seen": 4534,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:28Z",
+        "earliest_quote_observed_utc": "2026-12-06T10:15:29Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 2,
-          "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 7,
-          "price_outside_ticket_band": 4
+          "calibration_not_sufficient_for_accas": 3,
+          "non_positive_expected_value": 6,
+          "price_outside_ticket_band": 4,
+          "prior_roi_insufficient_sample": 1
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-05T22:15:29Z",
@@ -580,7 +569,7 @@
           "n": 14,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:28Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:29Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -638,6 +627,12 @@
           "game_id": "401884714",
           "league": "ger.1",
           "reason": "no odds offers on event"
+        },
+        {
+          "field": "slate.next_scan_after_tip",
+          "game_id": "",
+          "league": "ger.1",
+          "reason": "scan at 2026-12-06T10:15:29Z precedes its cutoff 2026-12-06T14:15:00Z; the next scheduled scan 2026-12-06T15:15:00Z is at or after the earliest tip 2026-12-06T14:30:00Z, so the card cannot freeze pre-tip"
         }
       ],
       "lane": "ger.1",
@@ -660,8 +655,8 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 8,
           "calibration_not_sufficient_for_accas": 16,
-          "edge_above_sanity_cap": 10,
-          "non_positive_expected_value": 15,
+          "edge_above_sanity_cap": 9,
+          "non_positive_expected_value": 14,
           "price_outside_ticket_band": 7,
           "prior_roi_insufficient_sample": 28
         },
@@ -679,20 +674,21 @@
           "rows_seen": 4504,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:31Z",
+        "cutoff_margin_minutes": 0.52,
+        "earliest_quote_observed_utc": "2026-12-06T10:15:31Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 2,
-          "edge_above_sanity_cap": 5,
-          "non_positive_expected_value": 14,
+          "calibration_not_sufficient_for_accas": 4,
+          "edge_above_sanity_cap": 4,
+          "non_positive_expected_value": 13,
           "price_outside_ticket_band": 7
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-05T22:15:31Z",
-          "latest_created_utc": "2026-12-05T22:15:31Z",
-          "n": 28,
+          "latest_created_utc": "2026-12-06T10:15:31Z",
+          "n": 30,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:31Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:31Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -732,19 +728,13 @@
           "game_id": "401874788",
           "league": "ita.1",
           "reason": "no odds offers on event"
-        },
-        {
-          "field": "slate.next_scan_after_tip",
-          "game_id": "",
-          "league": "ita.1",
-          "reason": "scan at 2026-12-06T06:15:31Z precedes its cutoff 2026-12-06T10:15:00Z; the next scheduled scan 2026-12-06T14:15:00Z is at or after the earliest tip 2026-12-06T11:30:00Z, so the card cannot freeze pre-tip"
         }
       ],
       "lane": "ita.1",
-      "reason": "decision cutoff 2026-12-06T10:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -760,7 +750,7 @@
         "any_blocker_counts": {
           "calibration_not_sufficient_for_accas": 12,
           "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 15,
+          "non_positive_expected_value": 14,
           "price_outside_ticket_band": 6,
           "prior_roi_insufficient_sample": 21
         },
@@ -778,21 +768,22 @@
           "rows_seen": 4511,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:34Z",
+        "cutoff_margin_minutes": 0.55,
+        "earliest_quote_observed_utc": "2026-12-06T10:15:33Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 2,
+          "calibration_not_sufficient_for_accas": 3,
           "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 10,
+          "non_positive_expected_value": 9,
           "price_outside_ticket_band": 6,
           "prior_roi_insufficient_sample": 2
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-05T22:15:33Z",
-          "latest_created_utc": "2026-12-06T06:15:34Z",
-          "n": 23,
+          "latest_created_utc": "2026-12-06T10:15:33Z",
+          "n": 25,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:34Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:33Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -844,19 +835,13 @@
           "game_id": "401876379",
           "league": "fra.1",
           "reason": "no odds offers on event"
-        },
-        {
-          "field": "slate.next_scan_after_tip",
-          "game_id": "",
-          "league": "fra.1",
-          "reason": "scan at 2026-12-06T06:15:34Z precedes its cutoff 2026-12-06T10:15:00Z; the next scheduled scan 2026-12-06T14:15:00Z is at or after the earliest tip 2026-12-06T14:00:00Z, so the card cannot freeze pre-tip"
         }
       ],
       "lane": "fra.1",
-      "reason": "decision cutoff 2026-12-06T10:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -911,9 +896,9 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 28,
           "calibration_not_sufficient_for_accas": 28,
-          "edge_above_sanity_cap": 5,
-          "non_positive_expected_value": 31,
-          "price_outside_ticket_band": 6,
+          "edge_above_sanity_cap": 6,
+          "non_positive_expected_value": 28,
+          "price_outside_ticket_band": 5,
           "prior_roi_insufficient_sample": 42,
           "worse_than_book": 42
         },
@@ -931,20 +916,21 @@
           "rows_seen": 4418,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:36Z",
+        "earliest_quote_observed_utc": "2026-12-06T10:15:35Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 5,
-          "edge_above_sanity_cap": 3,
-          "non_positive_expected_value": 28,
-          "price_outside_ticket_band": 6
+          "calibration_not_sufficient_for_accas": 6,
+          "edge_above_sanity_cap": 4,
+          "non_positive_expected_value": 26,
+          "price_outside_ticket_band": 5,
+          "worse_than_book": 1
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-06T06:15:38Z",
-          "latest_created_utc": "2026-12-06T06:15:38Z",
-          "n": 84,
+          "latest_created_utc": "2026-12-06T10:15:36Z",
+          "n": 104,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:36Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:35Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -1000,8 +986,8 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 136,
           "calibration_not_sufficient_for_accas": 136,
-          "edge_above_sanity_cap": 26,
-          "non_positive_expected_value": 131,
+          "edge_above_sanity_cap": 25,
+          "non_positive_expected_value": 130,
           "price_outside_ticket_band": 32,
           "prior_roi_insufficient_sample": 136,
           "worse_than_book": 198
@@ -1010,35 +996,35 @@
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 22,
           "games_excluded_unresolved": 0,
-          "games_included": 8081,
-          "games_offered": 8103,
+          "games_included": 8083,
+          "games_offered": 8105,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 21832,
+          "rows_offered": 21844,
           "rows_push": 44,
-          "rows_seen": 21876,
+          "rows_seen": 21888,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-06T06:15:40Z",
+        "earliest_quote_observed_utc": "2026-12-06T10:15:38Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 34,
-          "edge_above_sanity_cap": 14,
+          "calibration_not_sufficient_for_accas": 35,
+          "edge_above_sanity_cap": 13,
           "non_positive_expected_value": 112,
           "price_outside_ticket_band": 32,
           "worse_than_book": 6
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-06T06:16:13Z",
-          "latest_created_utc": "2026-12-06T06:16:13Z",
-          "n": 340,
+          "latest_created_utc": "2026-12-06T10:16:06Z",
+          "n": 358,
           "observed_day": "2026-12-06"
         },
-        "latest_quote_observed_utc": "2026-12-06T06:15:40Z",
+        "latest_quote_observed_utc": "2026-12-06T10:15:38Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
-            "n": 16,
+            "n": 28,
             "status": "positive"
           },
           "spread": {
@@ -1057,12 +1043,6 @@
       "forecasts": 340,
       "games": 162,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401926138",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event"
-        },
         {
           "field": "pickcenter",
           "game_id": "401925704",
@@ -1084,6 +1064,12 @@
         {
           "field": "pickcenter",
           "game_id": "401925758",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401926138",
           "league": "ncaa_m",
           "reason": "no odds offers on event"
         },
@@ -1938,14 +1924,14 @@
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 30,
           "games_excluded_unresolved": 0,
-          "games_included": 7730,
-          "games_offered": 7760,
+          "games_included": 7747,
+          "games_offered": 7777,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 15924,
+          "rows_offered": 15958,
           "rows_push": 60,
-          "rows_seen": 15984,
+          "rows_seen": 16018,
           "rows_unresolved": 0
         },
         "first_blocker_counts": {},
@@ -3887,7 +3873,7 @@
   "sast_day": "2026-12-06",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 0.59,
+    "fit_seconds": 0.41,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -3964,7 +3950,7 @@
         "rows": 2
       },
       "ncaa_w": {
-        "inserted": 12,
+        "inserted": 34,
         "matchdays_below_min_history": 1,
         "matchdays_scored": 1,
         "refit_cadence_days": 7,
@@ -3972,7 +3958,7 @@
           "2026-11-30"
         ],
         "refits": 1,
-        "rows": 12
+        "rows": 34
       },
       "nfl": {
         "inserted": 0,
@@ -4011,14 +3997,14 @@
         "rows": 0
       }
     },
-    "seconds": 1.07
+    "seconds": 1.27
   },
   "warehouse": {
     "counts": {
-      "book_snapshots": 16056,
-      "forecast_snapshots": 78472,
+      "book_snapshots": 16278,
+      "forecast_snapshots": 78568,
       "games": 25209,
-      "predictor_snapshots": 3852
+      "predictor_snapshots": 3905
     },
     "lane_finals": {
       "cfb": 826,
@@ -4028,7 +4014,7 @@
       "ger.1": 766,
       "ita.1": 764,
       "nba": 1710,
-      "ncaa_m": 8273,
+      "ncaa_m": 8274,
       "ncaa_w": 7923,
       "nfl": 759,
       "nhl": 840,

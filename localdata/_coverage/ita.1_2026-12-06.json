@@ -12,7 +12,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-06T06:15:34Z",
+  "generated_utc": "2026-12-06T10:15:33Z",
   "run": {
     "candidate_pool": 28,
     "cutoff_utc": "2026-12-06T10:15:00Z",
@@ -21,8 +21,8 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 8,
         "calibration_not_sufficient_for_accas": 16,
-        "edge_above_sanity_cap": 10,
-        "non_positive_expected_value": 15,
+        "edge_above_sanity_cap": 9,
+        "non_positive_expected_value": 14,
         "price_outside_ticket_band": 7,
         "prior_roi_insufficient_sample": 28
       },
@@ -40,20 +40,21 @@
         "rows_seen": 4504,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-06T06:15:31Z",
+      "cutoff_margin_minutes": 0.52,
+      "earliest_quote_observed_utc": "2026-12-06T10:15:31Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 2,
-        "edge_above_sanity_cap": 5,
-        "non_positive_expected_value": 14,
+        "calibration_not_sufficient_for_accas": 4,
+        "edge_above_sanity_cap": 4,
+        "non_positive_expected_value": 13,
         "price_outside_ticket_band": 7
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-05T22:15:31Z",
-        "latest_created_utc": "2026-12-05T22:15:31Z",
-        "n": 28,
+        "latest_created_utc": "2026-12-06T10:15:31Z",
+        "n": 30,
         "observed_day": "2026-12-06"
       },
-      "latest_quote_observed_utc": "2026-12-06T06:15:31Z",
+      "latest_quote_observed_utc": "2026-12-06T10:15:31Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -93,19 +94,13 @@
         "game_id": "401874788",
         "league": "ita.1",
         "reason": "no odds offers on event"
-      },
-      {
-        "field": "slate.next_scan_after_tip",
-        "game_id": "",
-        "league": "ita.1",
-        "reason": "scan at 2026-12-06T06:15:31Z precedes its cutoff 2026-12-06T10:15:00Z; the next scheduled scan 2026-12-06T14:15:00Z is at or after the earliest tip 2026-12-06T11:30:00Z, so the card cannot freeze pre-tip"
       }
     ],
     "lane": "ita.1",
-    "reason": "decision cutoff 2026-12-06T10:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
