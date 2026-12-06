@@ -351,3 +351,47 @@ def test_scan_tick_table_matches_the_documented_scheduler():
         "SCAN_TICKS_UTC and the cron table in bullion_daily.yml disagree: "
         f"{sorted(documented)} vs {sorted(SCAN_TICKS_UTC)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 12. A tick that lands before its own cutoff is not harmless
+#    (2026-12-05T23:15Z nba froze 39s after a cutoff equal to its own slot; had
+#    the dispatch landed at 23:14:58 the next chance was 06:15Z, past both tips,
+#    and the day would have decayed to a terminal no-bet with nothing said)
+# ---------------------------------------------------------------------------
+
+
+def test_next_scan_slot_follows_the_real_grid_including_the_overnight_hole():
+    from bullion.runner import parse_utc, to_utc_z
+    from bullion.tickets import next_scan_slot
+
+    assert to_utc_z(next_scan_slot(parse_utc("2026-11-28T17:14:00Z"))) == "2026-11-28T17:15:00Z"
+    # 23:15 -> 06:15 is the four-hour-to-seven-hour hole that makes an early
+    # dispatch expensive rather than free.
+    assert to_utc_z(next_scan_slot(parse_utc("2026-11-28T23:15:00Z"))) == "2026-11-29T06:15:00Z"
+    assert to_utc_z(next_scan_slot(parse_utc("2026-11-29T06:15:00Z"))) == "2026-11-29T10:15:00Z"
+
+
+def test_an_early_dispatch_for_its_own_cutoff_says_the_card_is_unreachable(tmp_path):
+    board = Board([_event("e0", "2026-11-28T19:00:00Z")])
+    # Cutoff is 17:15Z; this run is the 17:15 tick arriving early, and the next
+    # slot (19:15Z) is past the 19:00Z tip.
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T17:14:00Z")
+    assert run.status == "pre_cutoff_scan"
+    fields = [gap.field for gap in run.gaps]
+    assert "slate.next_scan_after_tip" in fields
+    assert not _locks(tmp_path), "nothing may freeze on the early scan"
+
+
+def test_a_scan_with_a_later_usable_slot_stays_quiet(tmp_path):
+    board = Board([_event("e0", "2026-11-28T19:00:00Z")])
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T14:15:00Z")
+    assert run.status == "pre_cutoff_scan"
+    assert not [gap for gap in run.gaps if gap.field.startswith("slate.")]
+
+
+def test_a_freeze_records_how_late_it_landed(tmp_path):
+    board = Board([_event("e0", "2026-11-28T19:00:00Z")])
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T17:20:00Z")
+    assert run.status in {"frozen_ticket", "frozen_no_bet"}
+    assert run.diagnostics["cutoff_margin_minutes"] == 5.0

@@ -67,6 +67,7 @@ from .tickets import (
     GatePolicy,
     build_accas,
     decision_cutoff,
+    next_scan_slot,
     eligible_rows,
     freeze_receipt,
     latest_quotes,
@@ -892,7 +893,16 @@ def run_lane(
     if parse_utc(as_of) < parse_utc(cutoff):
         run.status = "pre_cutoff_scan"
         run.reason = f"decision cutoff {cutoff} not reached; scan only"
+        _record_late_scan_risk(
+            gaps, league, as_of, cutoff, to_utc_z(min(parse_utc(tip) for tip in tips))
+        )
         return finish()
+    # How late this run lands relative to its own cutoff. The freeze is
+    # write-once, so a thin margin here is the difference between a card and a
+    # terminal no-bet; make it observable rather than inferable.
+    run.diagnostics["cutoff_margin_minutes"] = round(
+        (parse_utc(as_of) - parse_utc(cutoff)).total_seconds() / 60.0, 2
+    )
 
     if scheduled and tipped:
         # Part of today's card tipped before this scan reached the cutoff, so
@@ -1121,6 +1131,73 @@ def _record_forecast_arrival(run: LaneRun, store: Any, league_key: str, day: str
             run.diagnostics["forecast_arrival"] = arrival
     except Exception:  # noqa: BLE001 - diagnostics must never cost a lane
         run.diagnostics["forecast_arrival_error"] = True
+
+
+def _record_late_scan_risk(
+    gaps: List[CoverageGap],
+    league: League,
+    as_of_utc: str,
+    cutoff_utc: str,
+    earliest_tip: str,
+) -> None:
+    """Say now when this run's own cutoff cannot be taken before the card tips.
+
+    A scan that lands a few seconds *before* its cutoff looks harmless: it waits
+    for the next tick and freezes then. But the cutoff is itself a scan slot, so
+    when this run is the tick that owns it and it is dispatched early, the next
+    chance is the following slot -- up to four hours away, and past every tip on
+    a night card. On 2026-12-05T23:15Z lane ``nba`` froze 39 seconds after a
+    cutoff equal to its own slot; had the dispatch landed at 23:14:58 the day
+    would have degraded to a terminal no-bet six hours later with nothing said
+    in between. Warn at the early scan instead of after the fact.
+    """
+    slot = next_scan_slot(parse_utc(as_of_utc))
+    if slot is None:
+        return
+    if to_utc_z(slot) == cutoff_utc:
+        # This run owns the cutoff slot; skipping it costs a whole slot.
+        slot = next_scan_slot(slot)
+        if slot is None:
+            return
+    tip = parse_utc(earliest_tip)
+    stamp = to_utc_z(slot)
+    if slot >= tip:
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "slate.next_scan_after_tip",
+                f"scan at {as_of_utc} precedes its cutoff {cutoff_utc}; the next "
+                f"scheduled scan {stamp} is at or after the earliest tip "
+                f"{earliest_tip}, so the card cannot freeze pre-tip",
+            )
+        )
+    elif slot > parse_utc(cutoff_utc):
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "slate.freeze_late",
+                f"next scheduled scan {stamp} lands after the cutoff {cutoff_utc}; "
+                "the card freezes late, on a shortened lead",
+            )
+        )
+
+
+# PRE-REGISTERED 2026-12-06, before the data exists. Do not edit after reading a
+# result; a changed threshold here is a new registration, not a refinement.
+#
+# The decision probability is fitted on stored history and never reads a live
+# line, so a book that drifts manufactures apparent edge in the direction of its
+# own drift. On 2026-12-05 lane ``ger.1`` DB Leipzig went 1.5263 -> 1.7407 within
+# four hours while p stayed 0.619302, the leg became admissible *because* of that
+# move, and it lost. n=1 proves nothing.
+#
+# Test, forward only, on the identified samples this function records (forecast_id
+# joined to the frozen receipt row and to the graded outcome):
+#   * population: legs whose best price lengthens by >= 3% between the frozen
+#     decision and the last pre-tip scan;
+#   * comparison: hit rate against that lane's whole graded pool, same days;
+#   * report n, t, and single-day sensitivity (drop the best day, recheck);
+#   * no verdict below 100 legs; no threshold moved after seeing the result.
 
 
 def _record_frozen_scan_sample(run: LaneRun, pool_rows: Sequence[Dict[str, Any]]) -> None:
