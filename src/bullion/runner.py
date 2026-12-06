@@ -890,6 +890,9 @@ def run_lane(
         run.status = "no_slate"
         run.reason = "no scheduled fixtures on the requested day"
         return finish()
+    as_of, waited = _await_cutoff(as_of, cutoff)
+    if waited:
+        run.diagnostics["cutoff_wait_seconds"] = round(waited, 2)
     if parse_utc(as_of) < parse_utc(cutoff):
         run.status = "pre_cutoff_scan"
         run.reason = f"decision cutoff {cutoff} not reached; scan only"
@@ -1136,6 +1139,35 @@ def _record_forecast_arrival(run: LaneRun, store: Any, league_key: str, day: str
 #: How early a dispatch may arrive for the slot it belongs to before the run
 #: is treated as skipping that slot's decision.
 DISPATCH_JITTER_MINUTES = 5
+
+
+#: The largest dispatch earliness worth waiting out rather than losing the day.
+CUTOFF_WAIT_GRACE_SECONDS = 30
+
+
+def _await_cutoff(
+    as_of_utc: str,
+    cutoff_utc: str,
+    *,
+    grace_seconds: float = CUTOFF_WAIT_GRACE_SECONDS,
+    clock=now_utc,
+    sleep=time.sleep,
+):
+    """Outlast a few seconds of dispatch earliness instead of losing the card.
+
+    The cutoff is itself a scan slot and the receipt is write-once, so a run that
+    starts a few seconds early returns ``pre_cutoff_scan``; the next slot can be
+    hours away and the day decays to a terminal no-bet. Measured on 2026-12-06,
+    freezes land ~24s after their cutoff and dispatch runs 3-7s late, so the
+    tolerance exists but is thin. When the gap is small enough to simply outlast,
+    do that -- the decision clock stays honest because the wait ends before
+    anything is decided.
+    """
+    gap = (parse_utc(cutoff_utc) - parse_utc(as_of_utc)).total_seconds()
+    if not 0 < gap <= grace_seconds:
+        return as_of_utc, 0.0
+    sleep(gap + 1.0)
+    return to_utc_z(clock()), gap + 1.0
 
 
 def _record_late_scan_risk(
