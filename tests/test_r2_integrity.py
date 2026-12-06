@@ -412,3 +412,82 @@ def test_only_complementary_markets_arm_the_tolerance():
     # A suspended side is missing evidence, not a 0% chance: no probability at
     # all, so the row never enters the paired set.
     assert devig_probability({"home": 1.90}, "home") is None
+
+
+# ---------------------------------------------------------------------------
+# WHAT the benchmark tolerance actually measures
+# ---------------------------------------------------------------------------
+#
+# The tests above prove the published SE equals the fixture-clustered one for a
+# complementary market. That answers "is it understated?", and the answer is no.
+# It does not answer the more interesting question: what is the number an SE OF?
+#
+# On a two-way devigged book it is not outcome noise in the usual sense, because
+# a fixture's contribution is fixed by its own price. Writing a fixture's
+# contribution as c(p) = (p - o)**2 + (1 - p - (1 - o))**2 and using
+# (p - 1)**2 == (1 - p)**2, both sides reduce to 2*(p - o)**2, so
+#
+#     c(p) = 2*p**2   if the price favoured the winning side
+#     c(p) = 2*(1-p)**2  otherwise
+#
+# which depends on the OUTCOME only through which of two branches was taken.
+# Over n fixtures at a constant price p the book Brier is p**2 + (1-2p)*(k/n)
+# with k ~ Binomial(n, p), giving SD = |1 - 2p| * sqrt(p*(1-p)/n).
+#
+# The published plug-in SE tracks that law to within a few percent everywhere
+# except one region: prices near the extremes, where it overstates by ~1.4x
+# (0.0617 against 0.0433 at n=33, p=0.87). That is the *conservative* direction
+# for a threshold that exists to REFUSE books, so it is not a defect. What it
+# does mean is that "3 SE" is a price-dispersion tolerance, not a certified
+# outcome-noise bound, and no future argument should cite it as the latter.
+#
+# Source of these constants: analytic law, cross-checked against 400-replicate
+# outcome-only resampling. The table below is computed, not pasted, so it pins
+# the relationship rather than a run's floating-point output.
+
+def _constant_price_book(games: int, price: float) -> CalibrationBook:
+    book = CalibrationBook()
+    for index in range(games):
+        home_won = 1 if index % 3 == 0 else 0
+        book.add(SEGMENT, price, home_won, DAY, game_id=f"g{index}",
+                 selection="home", book_probability=price)
+        book.add(SEGMENT, price, 1 - home_won, DAY, game_id=f"g{index}",
+                 selection="away", book_probability=1.0 - price)
+    return book
+
+
+@pytest.mark.parametrize("price", [0.30, 0.505, 0.62])
+def test_the_published_se_matches_the_outcome_law_at_ordinary_prices(price):
+    """Where real quotes sit, the tolerance is a genuine outcome-noise estimate."""
+    import math
+
+    for games in (33, 76, 388):
+        report = _report(_constant_price_book(games, price))
+        law = abs(1.0 - 2.0 * price) * math.sqrt(price * (1.0 - price) / games)
+        assert report.book_benchmark_se == pytest.approx(law, rel=0.07)
+
+
+def test_the_se_overstates_at_extreme_prices_and_that_is_the_safe_side():
+    """A ~1.4x overstatement near the extremes can only refuse more, never less.
+
+    Pinned so nobody "fixes" it into an exact estimator and thereby tightens a
+    threshold that is not currently refusing anything wrongly.
+    """
+    import math
+
+    for games in (33, 388):
+        report = _report(_constant_price_book(games, 0.87))
+        law = abs(1.0 - 2.0 * 0.87) * math.sqrt(0.87 * 0.13 / games)
+        assert report.book_benchmark_se > law * 1.3
+        assert report.book_benchmark_se < law * 1.5
+
+
+def test_a_coin_flip_book_has_no_spread_and_the_floor_carries_the_tolerance():
+    """At p=0.50 every fixture contributes 0.25 whatever happens.
+
+    The SE collapses to exactly zero, which is why ``BOOK_BENCHMARK_SE_FLOOR``
+    exists: 3*SE alone would be a zero-width tolerance on a real book.
+    """
+    report = _report(_constant_price_book(33, 0.50))
+    assert report.book_benchmark_se == 0.0
+    assert report.book_benchmark_threshold == pytest.approx(0.25 + BOOK_BENCHMARK_SE_FLOOR)
