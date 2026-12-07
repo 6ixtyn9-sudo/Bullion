@@ -43,10 +43,17 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # Bumped 1 -> 2 (D3/D6 disclosure): v2 rows add ``margin_orientation`` and
 # ``model_fit``. The v1 shape stays pinned in
 # ``tests/test_receipt_schema.py`` — never alter an existing entry; a changed
-# pick shape requires a new version. Nothing in ``src/`` reads the field (it
-# is write-only provenance), and ``replay.py`` gates on the receipt-level
-# ``schema_version`` (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged.
-RECEIPT_SCHEMA_VERSION = 2
+# pick shape requires a new version. v3 adds the opening-line pair
+# (``brier_delta_vs_open``, ``opening_book_brier``,
+# ``paired_model_brier_vs_open``, ``n_book_games_open``,
+# ``n_book_games_moved``) to ``calibration`` and the three ``eligibility``
+# counterparts. Nothing in ``src/`` READS any of them — they are published
+# evidence, and ``beats_book`` remains the only close-vs-open decision — and
+# ``replay.py`` gates on the receipt-level ``schema_version``
+# (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged. A receipt frozen under v2
+# therefore still replays; it simply carries no opening verdict, and absence
+# means "not measured" rather than "tied".
+RECEIPT_SCHEMA_VERSION = 3
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -558,6 +565,16 @@ def gate_forecast(
         "brier_delta_vs_book": (
             None if report.brier_delta is None else round(report.brier_delta, 6)
         ),
+        # Published beside the close verdict, never in front of it: the gate
+        # above reads ``beats_book`` only, so a lane cannot become ticketable
+        # by beating an opening line the market has since moved off.
+        "brier_delta_vs_open": (
+            None
+            if getattr(report, "brier_delta_vs_open", None) is None
+            else round(report.brier_delta_vs_open, 6)
+        ),
+        "n_book_games_open": getattr(report, "n_book_games_open", 0),
+        "n_book_games_moved": getattr(report, "n_book_games_moved", 0),
     }
     forecast.eligibility = eligibility
     return eligibility

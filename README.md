@@ -39,7 +39,15 @@ before 30 settled observations exist per segment.
 
 * **No tipster scrapers.** 100% keyless ESPN (`site.api.espn.com`,
   `sports.core.api.espn.com`): schedules, finals, boxscores, predictor, and the
-  named-book quotes embedded in scoreboard/summary `odds`/`pickcenter`.
+  named-book quotes embedded in scoreboard/summary `odds`/`pickcenter`. The
+  box score is parsed from the same summary the final comes from, so capturing
+  it costs no extra request; `box_json` on `games` stores it, and
+  `scripts/backfill.py --boxes-only` drains the finals captured before the
+  parser existed. Possessions and offensive rating are derived for basketball
+  only (`FGA + 0.44·FTA − OREB + TOV`), because the other three sports have no
+  single accepted possession definition and four unvalidated formulas wearing
+  one field name is worse than no field. A missing term returns `None`, never
+  a truncated sum: the bias from a dropped term has a known sign.
 * **No basketball math on hockey.** Each sport gets its own likelihood: NHL is
   regularised Poisson goals with an explicit OT/SO split and the overtime goal
   carried into final totals; soccer is time-decayed Dixon-Coles bivariate
@@ -274,6 +282,9 @@ src/bullion/
 scripts/
   probe_espn.py    live ESPN probe → localdata/_probes/espn_probe_latest.json
   backfill.py      historical finals (ratings warm-up only; never historical prices)
+                   --boxes-only drains finals captured before box parsing existed
+  discrimination_audit.py  does a market's probability separate winners from
+                   losers at all? The acceptance test for any input change.
   daily.py         end-to-end daily runner
   replay_harness.py CLI over bullion.replay
 tests/             offline suite; sockets are blocked, every payload is synthetic
@@ -408,6 +419,33 @@ the two populations can legitimately disagree (cfb moneyline 2026-12-05:
 +0.0026 over 10 graded games vs +0.0588 over 72 paired) — that is a
 population difference, not a model change. Each receipt states this inline
 via `brier_population`, `paired_population` and `verdict_authority`.
+
+**Against the open as well as the close.** Since receipt schema v3 the same
+paired comparison runs twice: once against each fixture's closing pre-tip
+snapshot (`brier_delta_vs_book`, the gate) and once against its OPENING
+snapshot (`brier_delta_vs_open`, published only). Same fixtures, same
+fold-fitted probabilities — only the benchmark price differs, so the two
+deltas are comparable and their difference is price movement rather than a
+skill change. A model that trails the close but beats the open was early, not
+wrong, and only the second number says so. Neither is a second gate:
+`beats_book` still reads the close, so no lane's admission rule moved when
+this arrived. `n_book_games_open` / `n_book_games_moved` say how much of the
+evidence could have shown movement at all — a lane whose warehouse holds one
+snapshot per fixture reports open == close, which is true, not missing.
+
+**Brier is not evidence of skill — discrimination is.** A model that publishes
+`0.5 + noise` with the noise independent of the outcome scores
+`E[brier] = 0.25 + Var(p)`: worse than a coin flip purely from its own
+dispersion, while learning nothing. A monotone calibration curve cannot
+repair that, because it cannot create ordering that is not there. So
+`scripts/discrimination_audit.py` reports, per lane and market, the gap in
+mean probability between winners and losers beside the dispersion floor. The
+2026-12-07 reading was decisive: ncaa_m spread separated winners from losers
+by **0.0002** over 319 settled fixtures (z = 0.00) at a Brier of 0.2600
+against a 0.2546 floor, and ncaa_m total by **−0.004**. Every lane and market
+with enough settled games to judge was judged **no signal**. That is why the
+work below is about inputs, and why a change that lowers a Brier without
+raising discrimination has taught the model nothing.
 
 ## Settlement, calibration and acca rules
 

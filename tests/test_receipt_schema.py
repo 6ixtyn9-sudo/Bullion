@@ -37,6 +37,19 @@ PICK_KEYS_BY_VERSION = {
         "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
         "grade_status", "outcome", "paper_only",
     }),
+    # v3 adds the opening-line verdict beside the closing one. It is EVIDENCE,
+    # not a gate: ``beats_book`` still decides, so a lane cannot become
+    # ticketable by beating an opening price the market has since moved off.
+    3: frozenset({
+        "forecast_id", "pick_id", "date", "game_id", "league", "scheduled_utc",
+        "home", "away", "market", "period", "selection", "line", "role", "model",
+        "source", "raw_probability", "calibrated_probability", "push_probability",
+        "alternative_probabilities", "expected_margin", "expected_total",
+        "margin_orientation", "model_fit",
+        "training_outcome_rows", "book", "prediction", "calibration",
+        "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
+        "grade_status", "outcome", "paper_only",
+    }),
 }
 
 
@@ -111,6 +124,41 @@ NESTED_KEYS_BY_VERSION = {
         # empty; the DEEP shape every engine must stamp (one uniform key set
         # across all four engines) is pinned in test_engines.py
         # (test_model_fit_shape_is_uniform_across_engines).
+        "model_fit": frozenset(),
+    },
+    3: {
+        "calibration": frozenset({
+            "base_rate_brier", "beats_book", "book_benchmark_implausible",
+            "book_benchmark_se", "book_benchmark_threshold", "book_brier",
+            "brier_cap", "brier_delta_vs_book", "brier_score", "calibration_inputs",
+            "calibration_version", "minimum_samples", "n", "n_book_games", "n_games",
+            "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
+            "skill_vs_base_rate", "status", "sufficient_for_accas",
+            "brier_population", "paired_population", "verdict_authority",
+            # v3: the opening-line benchmark, published beside the close.
+            "opening_book_brier", "paired_model_brier_vs_open",
+            "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
+        }),
+        "eligibility": frozenset({
+            "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",
+            "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
+            "model_brier", "prior_roi_cold_start_provisional", "reasons",
+            # v3 mirror of the three decision-adjacent opening fields. The
+            # GATE still reads only ``beats_book``.
+            "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
+        }),
+        "price_evidence": frozenset({
+            "book", "observed_utc", "selected_decimal_price",
+        }),
+        "book": frozenset({
+            "book", "frozen", "game_id", "line", "main_line", "market",
+            "observed_utc", "operational_validation", "period", "pre_match",
+            "price_provenance", "provider", "selected_decimal_price", "side_prices",
+            "source_modified_utc", "source_permission",
+        }),
+        "prediction": frozenset({
+            "frozen", "model", "observed_utc", "provider",
+        }),
         "model_fit": frozenset(),
     },
 }
