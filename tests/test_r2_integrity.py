@@ -521,7 +521,12 @@ def test_with_varying_prices_the_se_is_a_genuine_outcome_noise_estimate():
         prices = [min(0.9, max(0.1, rng.gauss(0.5, 0.13))) for _ in range(games)]
         observed = []
         for _ in range(60):
-            outcomes = [1 if random.random() < p else 0 for p in prices]
+            # Resample outcomes from the SAME seeded rng as the prices. The
+            # global random() here was a latent flake: the docstring promises
+            # determinism, but the assertion ratio sits close to the 1.5 edge,
+            # so whatever consumed the global RNG earlier in the suite could
+            # push true_sd around enough to flip it.
+            outcomes = [1 if rng.random() < p else 0 for p in prices]
             book = CalibrationBook()
             for index, (price, outcome) in enumerate(zip(prices, outcomes)):
                 book.add(SEGMENT, price, outcome, DAY, game_id=f"g{index}",
