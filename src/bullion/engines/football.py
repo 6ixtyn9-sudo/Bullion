@@ -46,6 +46,13 @@ EMPIRICAL_SOURCE = "empirical_score"
 PRIOR_WEIGHTS = {"cfb": 2.0}
 SIGMA_PRIORS = {"nfl": (13.5, 13.5), "cfb": (16.0, 14.5)}
 
+#: Upper bound (points) on the margin edge the fitted home factor may imply.
+#: Real NFL/CFB home edges are ~2-4 points. At a scoring level of ~22 (NFL)
+#: the 1.35 rate clamp permits ~+7.0 points; at CFB's ~31 it permits ~+9.8 —
+#: a bound on a ratio, not on the published margin. 6.0 points caps the
+#: implied edge where football prices it, and never binds on a balanced fit.
+MAX_HOME_MARGIN_EDGE = 6.0
+
 
 def _sigmas(league: str, results: Sequence[Result], ratings: dict, reference_day: str) -> Tuple[float, float]:
     prior_margin, prior_total = SIGMA_PRIORS.get(league, (14.0, 14.0))
@@ -89,6 +96,7 @@ def forecast(
                 results,
                 reference_day=reference_day,
                 prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+                max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
             )
             sigma_margin, sigma_total = _sigmas(
                 game.league, results, ratings, reference_day
@@ -100,6 +108,7 @@ def forecast(
             results,
             reference_day=reference_day,
             prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+            max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
         )
         if not ratings.get("n"):
             return []
@@ -138,6 +147,7 @@ def forecast(
         prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
         half_life_days=120.0 if ratings else None,
         iterations=25 if ratings else None,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE if ratings else None,
         sigma_margin=sigma_margin,
         sigma_total=sigma_total,
     )

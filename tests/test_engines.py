@@ -1159,3 +1159,141 @@ def test_brier_population_labels_are_declared_on_every_report():
         "brier_delta_vs_book over paired_population"
     )
     assert "n_book_games >= min_book_brier_games" in payload["verdict_authority"]
+
+
+# ---------------------------------------------------------------------------
+# P1: the home factor is bounded by its margin-edge consequence
+# ---------------------------------------------------------------------------
+
+
+def _buy_game_rows(n: int = 30, *, home_score: float = 90.0, away_score: float = 60.0):
+    """One host plays EVERY game at home against a pool it never meets away.
+
+    Venue and quality fully confounded: the ratio estimator cannot separate a
+    home edge from a good team, which is exactly the schedule shape that let
+    the 1.35 rate clamp permit a +21-point home margin.
+    """
+    return [
+        Result(
+            home_id="host", away_id=f"v{index}",
+            home_score=home_score, away_score=away_score,
+            day=f"2026-10-{(index % 28) + 1:02d}",
+        )
+        for index in range(n)
+    ]
+
+
+def _implied_margin_edge(home_factor: float, league_rate: float) -> float:
+    """Expected margin the symmetric home factor implies on a balanced fixture."""
+    return league_rate * (math.sqrt(home_factor) - 1.0 / math.sqrt(home_factor))
+
+
+def test_margin_bound_converts_points_into_a_home_factor_ceiling():
+    """The algebra: E_max/lr -> s = (e + sqrt(e^2 + 4))/2 -> hf_max = s^2."""
+    rows = _buy_game_rows()
+    bound = fit_ratings(
+        rows, reference_day="2026-11-30", prior_weight=4.0, max_home_margin_edge=6.0
+    )
+    league_rate = bound["league_rate"]
+    e = 6.0 / league_rate
+    s = (e + math.sqrt(e * e + 4.0)) / 2.0
+    assert bound["home_factor_max"] == pytest.approx(s * s, rel=1e-12)
+    # Points-scale scoring level, college band: the ceiling sits near the
+    # audit's headline 1.0882-at-lr-71 number.
+    assert 70.0 < league_rate < 80.0
+    assert bound["home_factor_max"] == pytest.approx(1.083, abs=0.002)
+    # And the empty-history shape carries the historical default, not None.
+    empty = fit_ratings([], reference_day="2026-11-30")
+    assert empty["home_factor_max"] == 1.35
+
+
+def test_margin_bound_caps_the_implied_edge_the_clamp_permitted():
+    """Unbounded: the 1.35 clamp permits ~+22 points at a scoring level of 74.
+
+    Bounded at 6.0 points: the cap binds (hf == hf_max) and the margin edge
+    the fitted factor implies stays inside the constant. Same rows, same
+    priors - the ONLY change is the ceiling.
+    """
+    rows = _buy_game_rows()
+    free = fit_ratings(rows, reference_day="2026-11-30", prior_weight=4.0)
+    bound = fit_ratings(
+        rows, reference_day="2026-11-30", prior_weight=4.0, max_home_margin_edge=6.0
+    )
+    league_rate = free["league_rate"]
+    assert free["home_factor"] == 1.35  # the rate clamp, saturated
+    assert _implied_margin_edge(free["home_factor"], league_rate) > 20.0
+    assert bound["home_factor"] <= bound["home_factor_max"]  # cap respected
+    assert bound["home_factor"] < free["home_factor"]  # and binding
+    assert _implied_margin_edge(bound["home_factor"], bound["league_rate"]) <= 6.0 + 1e-9
+
+
+def test_margin_bound_is_inert_on_balanced_schedules():
+    """Where the fit is healthy the cap never bites - byte-identical ratings.
+
+    A points-scale league whose true home edge is small (78 vs 74) and a
+    goals-scale league near its own scoring level both recover the same home
+    factor with and without the bound, so P1 costs nothing on balanced data.
+    """
+    cases = [
+        (build_rows(78.0, 74.0), dict(prior_weight=4.0, half_life_days=120.0), 6.0),
+        (build_rows(1.15, 1.05), dict(prior_weight=4.0, half_life_days=240.0), 0.45),
+        (build_rows(1.15, 1.05), dict(prior_weight=16.0, half_life_days=120.0), 0.6),
+    ]
+    for rows, kwargs, bound_value in cases:
+        free = fit_ratings(rows, reference_day="2026-11-30", **kwargs)
+        bound = fit_ratings(
+            rows, reference_day="2026-11-30", max_home_margin_edge=bound_value, **kwargs
+        )
+        assert free["home_factor"] == bound["home_factor"], (bound_value, kwargs)
+        assert free["attack"] == bound["attack"]
+        assert free["defence"] == bound["defence"]
+        assert bound["home_factor"] < bound["home_factor_max"]
+
+
+def build_rows(home_score: float, away_score: float, n: int = 40):
+    """Balanced venue-rotated schedule with a small true home edge."""
+    rows = []
+    for index in range(n):
+        day = f"2026-10-{(index % 28) + 1:02d}"
+        first, second = f"t{index % 4}", f"t{(index + 1) % 4}"
+        home_first = index % 2 == 0
+        rows.append(
+            Result(
+                home_id=first if home_first else second,
+                away_id=second if home_first else first,
+                home_score=home_score if home_first else away_score,
+                away_score=away_score if home_first else home_score,
+                day=day,
+            )
+        )
+    return rows
+
+
+def test_margin_bound_constants_are_wired_into_every_engine():
+    """Each engine owns a scoring-unit-appropriate ceiling and stamps it.
+
+    Goals-scale sports bound goals; points-scale sports bound points; the
+    receipt's model_fit discloses which ceiling priced the fixture.
+    """
+    assert nhl_engine.MAX_HOME_MARGIN_EDGE == 0.6
+    assert soccer_engine.MAX_HOME_MARGIN_EDGE == 0.45
+    assert football_engine.MAX_HOME_MARGIN_EDGE == 6.0
+    from bullion.engines import basketball
+
+    assert basketball.MAX_HOME_MARGIN_EDGE == 6.0
+
+    for engine, league in (
+        (nhl_engine, "nhl"),
+        (soccer_engine, "eng.1"),
+        (football_engine, "nfl"),
+        (basketball, "nba"),
+    ):
+        forecasts = engine.forecast(
+            _game(league), _quotes(league), results=_results(league),
+            reference_day="2026-11-30",
+        )
+        assert forecasts, league
+        for forecast in forecasts:
+            assert forecast.fit_params["max_home_margin_edge"] == (
+                engine.MAX_HOME_MARGIN_EDGE
+            ), league

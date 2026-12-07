@@ -69,6 +69,18 @@ PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 6.0, "ncaa_w": 6.0}
 #: rosters and form move faster within a season.
 HALF_LIFE_DAYS = {"nba": 90.0, "wnba": 90.0, "ncaa_m": 60.0, "ncaa_w": 60.0}
 
+#: Upper bound (points) on the margin edge the fitted home factor may imply.
+#: The historical 1.35 rate clamp permits ``lr*(sqrt(1.35)-1/sqrt(1.35))``:
+#: at a college scoring level of ~71 that is +21.4 points per game — a bound
+#: on a RATIO, not on the margin the model actually publishes. Measured
+#: 2026-12 (audit D1): a schedule-imbalanced fit implies ~+9.7 points above
+#: the market line on ncaa_m; real college home edges are ~3-4.5 points.
+#: At lr=71 this constant gives hf_max = 1.0882, trimming the implied
+#: overstatement to ~+2.2 points while leaving balanced fits (recovery
+#: 1.048-1.063) untouched. Judged by the unchanged walk-forward machinery;
+#: ``scripts/home_edge_acceptance.py`` prints the leg-supply cost beside it.
+MAX_HOME_MARGIN_EDGE = 6.0
+
 #: Walk-forward refit cadence for the historical seeder, in days. A basketball
 #: ratings fit covers 30 NBA or ~360 D1 teams, so refitting per historical day
 #: across a 400-day backfill dominates the job. Freezing the fit for a week at a
@@ -217,6 +229,7 @@ def fit_lane_ratings(league: str, results: Sequence[Result], *, reference_day: s
         reference_day=reference_day,
         half_life_days=HALF_LIFE_DAYS.get(league, 120.0),
         prior_weight=PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT),
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
     )
 
 
@@ -360,6 +373,7 @@ def forecast(
                 reference_day=reference_day,
                 half_life_days=HALF_LIFE_DAYS.get(game.league, 120.0),
                 prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+                max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
             )
             sigma_margin, sigma_total = _sigmas(
                 game.league, results, ratings, reference_day
@@ -397,6 +411,7 @@ def forecast(
         prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
         half_life_days=HALF_LIFE_DAYS.get(game.league, 120.0) if ratings else None,
         iterations=25 if ratings else None,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE if ratings else None,
         sigma_margin=sigma_margin,
         sigma_total=sigma_total,
         posted_line_model_weight=model_weight,

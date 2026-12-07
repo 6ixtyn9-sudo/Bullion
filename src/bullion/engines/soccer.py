@@ -34,6 +34,12 @@ from . import (
 
 #: Pseudo-game prior + symmetric home factor from ``fit_ratings``.
 SOURCE = "dixon_coles"
+#: Upper bound (goals) on the margin edge the fitted home factor may imply.
+#: Real home advantage in the top European leagues is ~+0.3-0.45 goals. At
+#: lr~1.35 this constant gives hf_max ~ 1.3935, i.e. LOOSER than the 1.35
+#: rate clamp — a deliberate no-op on healthy fits that still bounds the
+#: implied edge if a fit ever runs away upward.
+MAX_HOME_MARGIN_EDGE = 0.45
 RHO_GRID_MIN = -0.18
 RHO_GRID_MAX = 0.18
 RHO_GRID_STEP = 0.01
@@ -159,7 +165,12 @@ def forecast(
     half_life_days: float = 240.0,
 ) -> List[Forecast]:
     """Model probabilities for every quoted soccer line (1X2, totals, spreads)."""
-    ratings = fit_ratings(results, reference_day=reference_day, half_life_days=half_life_days)
+    ratings = fit_ratings(
+        results,
+        reference_day=reference_day,
+        half_life_days=half_life_days,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
+    )
     if not ratings.get("n"):
         return []
     home_rate, away_rate = rates_for(
@@ -172,6 +183,7 @@ def forecast(
         prior_weight=DEFAULT_PRIOR_WEIGHT,
         half_life_days=half_life_days,
         iterations=25,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
         rho=rho,
     )
     matrix = score_matrix(home_rate, away_rate, rho)

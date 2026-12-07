@@ -242,6 +242,16 @@ def fit_ratings(
             home_factor = _clamp(
                 home_factor * max(raw_hf / home_factor, 1e-9) ** 0.5, 1.0, hf_max
             )
+    # league_rate is re-centred inside the loop, so the ceiling is re-derived
+    # from the FINAL scoring level: the disclosed triple (league_rate,
+    # home_factor, home_factor_max) must satisfy
+    # ``lr*(sqrt(hf) - 1/sqrt(hf)) <= max_home_margin_edge`` exactly, not
+    # approximately, for a reader checking the receipt's model_fit.
+    if max_home_margin_edge is not None and league_rate > 0:
+        e = float(max_home_margin_edge) / league_rate
+        s = (e + math.sqrt(e * e + 4.0)) / 2.0
+        hf_max = s * s
+        home_factor = min(home_factor, hf_max)
     return {
         "league_rate": league_rate,
         "home_factor": home_factor,
