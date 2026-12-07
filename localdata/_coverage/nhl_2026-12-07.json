@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-07_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "brier_cap": 0.25,
@@ -17,7 +17,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-07T15:15:21Z",
+  "generated_utc": "2026-12-07T17:15:22Z",
   "run": {
     "candidate_pool": 24,
     "cutoff_utc": "2026-12-07T17:15:00Z",
@@ -27,7 +27,7 @@
         "brier_above_lane_cap": 16,
         "calibration_not_sufficient_for_accas": 16,
         "edge_above_sanity_cap": 1,
-        "non_positive_expected_value": 17,
+        "non_positive_expected_value": 19,
         "price_outside_ticket_band": 1,
         "prior_roi_insufficient_sample": 8,
         "prior_roi_not_positive": 8,
@@ -47,12 +47,13 @@
         "rows_seen": 3580,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-07T15:15:18Z",
+      "cutoff_margin_minutes": 0.32,
+      "earliest_quote_observed_utc": "2026-12-07T17:15:19Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 4,
-        "non_positive_expected_value": 17,
+        "calibration_not_sufficient_for_accas": 3,
+        "non_positive_expected_value": 19,
         "price_outside_ticket_band": 1,
-        "worse_than_book": 2
+        "worse_than_book": 1
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-07T06:15:26Z",
@@ -60,7 +61,7 @@
         "n": 24,
         "observed_day": "2026-12-07"
       },
-      "latest_quote_observed_utc": "2026-12-07T15:15:18Z",
+      "latest_quote_observed_utc": "2026-12-07T17:15:19Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -127,10 +128,10 @@
       }
     ],
     "lane": "nhl",
-    "reason": "decision cutoff 2026-12-07T17:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",

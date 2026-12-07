@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-07T15:16:41Z",
+  "generated_utc": "2026-12-07T17:16:25Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "rehydrated": {
@@ -18,7 +18,7 @@
           "brier_above_lane_cap": 16,
           "calibration_not_sufficient_for_accas": 16,
           "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 17,
+          "non_positive_expected_value": 19,
           "price_outside_ticket_band": 1,
           "prior_roi_insufficient_sample": 8,
           "prior_roi_not_positive": 8,
@@ -38,12 +38,13 @@
           "rows_seen": 3580,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:18Z",
+        "cutoff_margin_minutes": 0.32,
+        "earliest_quote_observed_utc": "2026-12-07T17:15:19Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 4,
-          "non_positive_expected_value": 17,
+          "calibration_not_sufficient_for_accas": 3,
+          "non_positive_expected_value": 19,
           "price_outside_ticket_band": 1,
-          "worse_than_book": 2
+          "worse_than_book": 1
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-07T06:15:26Z",
@@ -51,7 +52,7 @@
           "n": 24,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:18Z",
+        "latest_quote_observed_utc": "2026-12-07T17:15:19Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -118,10 +119,10 @@
         }
       ],
       "lane": "nhl",
-      "reason": "decision cutoff 2026-12-07T17:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -130,18 +131,11 @@
       "tickets": 0
     },
     {
-      "candidate_pool": 6,
+      "candidate_pool": 0,
       "cutoff_utc": "2026-12-07T23:15:00Z",
       "day": "2026-12-07",
       "diagnostics": {
-        "any_blocker_counts": {
-          "brier_above_lane_cap": 4,
-          "calibration_not_sufficient_for_accas": 4,
-          "edge_above_sanity_cap": 2,
-          "non_positive_expected_value": 3,
-          "price_outside_ticket_band": 1,
-          "prior_roi_insufficient_sample": 6
-        },
+        "any_blocker_counts": {},
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 8,
@@ -156,37 +150,14 @@
           "rows_seen": 3316,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:21Z",
-        "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 1,
-          "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 3,
-          "price_outside_ticket_band": 1
-        },
+        "first_blocker_counts": {},
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-07T06:15:28Z",
           "latest_created_utc": "2026-12-07T15:15:23Z",
           "n": 14,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:21Z",
-        "prior_roi_bands": {
-          "moneyline": {
-            "minimum_samples": 10,
-            "n": 4,
-            "status": "insufficient_sample"
-          },
-          "spread": {
-            "minimum_samples": 10,
-            "n": 0,
-            "status": "insufficient_sample"
-          },
-          "total": {
-            "minimum_samples": 10,
-            "n": 0,
-            "status": "insufficient_sample"
-          }
-        }
+        "prior_roi_bands": {}
       },
       "eligible_legs": 0,
       "forecasts": 10,
@@ -275,12 +246,6 @@
           "league": "nfl",
           "reason": "no odds offers on event",
           "state": "final"
-        },
-        {
-          "field": "surface.market_coverage",
-          "game_id": "",
-          "league": "nfl",
-          "reason": "espn_fpi cannot price permitted markets ['total']; demoted to empirical_score"
         }
       ],
       "lane": "nfl",
@@ -288,11 +253,7 @@
       "receipt_path": null,
       "refreshed_finals": 0,
       "status": "pre_cutoff_scan",
-      "ticket_markets": [
-        "moneyline",
-        "spread",
-        "total"
-      ],
+      "ticket_markets": [],
       "tickets": 0
     },
     {
@@ -384,7 +345,11 @@
       "receipt_path": null,
       "refreshed_finals": 0,
       "status": "no_slate",
-      "ticket_markets": [],
+      "ticket_markets": [
+        "moneyline",
+        "spread",
+        "total"
+      ],
       "tickets": 0
     },
     {
@@ -395,7 +360,7 @@
         "any_blocker_counts": {
           "calibration_not_sufficient_for_accas": 4,
           "edge_above_sanity_cap": 1,
-          "non_positive_expected_value": 4,
+          "non_positive_expected_value": 3,
           "price_outside_ticket_band": 2,
           "prior_roi_insufficient_sample": 7
         },
@@ -413,7 +378,7 @@
           "rows_seen": 4577,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:26Z",
+        "earliest_quote_observed_utc": "2026-12-07T17:15:25Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 2,
           "non_positive_expected_value": 3,
@@ -425,7 +390,7 @@
           "n": 7,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:26Z",
+        "latest_quote_observed_utc": "2026-12-07T17:15:25Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -551,7 +516,7 @@
         "any_blocker_counts": {
           "brier_above_lane_cap": 8,
           "calibration_not_sufficient_for_accas": 8,
-          "edge_above_sanity_cap": 4,
+          "edge_above_sanity_cap": 5,
           "non_positive_expected_value": 7,
           "price_outside_ticket_band": 4,
           "prior_roi_insufficient_sample": 14
@@ -570,10 +535,11 @@
           "rows_seen": 4534,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:30Z",
+        "cutoff_margin_minutes": 0.48,
+        "earliest_quote_observed_utc": "2026-12-07T17:15:29Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 2,
-          "edge_above_sanity_cap": 2,
+          "calibration_not_sufficient_for_accas": 1,
+          "edge_above_sanity_cap": 3,
           "non_positive_expected_value": 6,
           "price_outside_ticket_band": 4
         },
@@ -583,7 +549,7 @@
           "n": 14,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:30Z",
+        "latest_quote_observed_utc": "2026-12-07T17:15:29Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -636,10 +602,10 @@
         }
       ],
       "lane": "ita.1",
-      "reason": "decision cutoff 2026-12-07T17:15:00Z not reached; scan only",
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "status": "pre_cutoff_scan",
+      "status": "frozen_no_bet",
       "ticket_markets": [
         "moneyline",
         "spread",
@@ -774,7 +740,7 @@
           "rows_seen": 4582,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:34Z",
+        "earliest_quote_observed_utc": "2026-12-07T17:15:33Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 4,
           "edge_above_sanity_cap": 4,
@@ -783,11 +749,11 @@
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-07T06:15:40Z",
-          "latest_created_utc": "2026-12-07T15:15:37Z",
-          "n": 68,
+          "latest_created_utc": "2026-12-07T17:15:35Z",
+          "n": 72,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:34Z",
+        "latest_quote_observed_utc": "2026-12-07T17:15:33Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -900,7 +866,7 @@
           "rows_seen": 22432,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-07T15:15:40Z",
+        "earliest_quote_observed_utc": "2026-12-07T17:15:38Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 13,
           "edge_above_sanity_cap": 6,
@@ -910,11 +876,11 @@
         },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-07T06:15:54Z",
-          "latest_created_utc": "2026-12-07T15:16:01Z",
-          "n": 228,
+          "latest_created_utc": "2026-12-07T17:15:54Z",
+          "n": 240,
           "observed_day": "2026-12-07"
         },
-        "latest_quote_observed_utc": "2026-12-07T15:15:40Z",
+        "latest_quote_observed_utc": "2026-12-07T17:15:38Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -1229,7 +1195,7 @@
           "game_id": "401926209",
           "league": "ncaa_m",
           "reason": "no odds offers on event",
-          "state": "pre_tip"
+          "state": "in_progress"
         },
         {
           "field": "pickcenter",
@@ -1265,18 +1231,6 @@
           "league": "ncaa_m",
           "reason": "no odds offers on event",
           "state": "pre_tip"
-        },
-        {
-          "field": "pickcenter.absent",
-          "game_id": "401926209",
-          "league": "ncaa_m",
-          "reason": "no pickcenter/odds entries"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401926209",
-          "league": "ncaa_m",
-          "reason": "no pre-tip quote for forecast"
         },
         {
           "field": "pickcenter.absent",
@@ -1380,8 +1334,8 @@
         "first_blocker_counts": {},
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-07T14:16:10Z",
-          "latest_created_utc": "2026-12-07T15:16:40Z",
-          "n": 24,
+          "latest_created_utc": "2026-12-07T17:16:24Z",
+          "n": 26,
           "observed_day": "2026-12-07"
         },
         "prior_roi_bands": {}
@@ -1973,24 +1927,24 @@
         },
         {
           "field": "pickcenter",
-          "game_id": "401918691",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "pre_tip"
-        },
-        {
-          "field": "pickcenter",
           "game_id": "401919879",
           "league": "ncaa_w",
           "reason": "no odds offers on event",
-          "state": "pre_tip"
+          "state": "in_progress"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918691",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "in_progress"
         },
         {
           "field": "pickcenter",
           "game_id": "401920091",
           "league": "ncaa_w",
           "reason": "no odds offers on event",
-          "state": "pre_tip"
+          "state": "in_progress"
         },
         {
           "field": "pickcenter",
@@ -2082,42 +2036,6 @@
           "league": "ncaa_w",
           "reason": "no odds offers on event",
           "state": "pre_tip"
-        },
-        {
-          "field": "pickcenter.absent",
-          "game_id": "401918691",
-          "league": "ncaa_w",
-          "reason": "no pickcenter/odds entries"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401918691",
-          "league": "ncaa_w",
-          "reason": "no pre-tip quote for forecast"
-        },
-        {
-          "field": "pickcenter.absent",
-          "game_id": "401919879",
-          "league": "ncaa_w",
-          "reason": "no pickcenter/odds entries"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401919879",
-          "league": "ncaa_w",
-          "reason": "no pre-tip quote for forecast"
-        },
-        {
-          "field": "pickcenter.absent",
-          "game_id": "401920091",
-          "league": "ncaa_w",
-          "reason": "no pickcenter/odds entries"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920091",
-          "league": "ncaa_w",
-          "reason": "no pre-tip quote for forecast"
         },
         {
           "field": "pickcenter.absent",
@@ -2443,14 +2361,14 @@
         "rows": 0
       }
     },
-    "seconds": 0.44
+    "seconds": 0.43
   },
   "warehouse": {
     "counts": {
-      "book_snapshots": 17720,
-      "forecast_snapshots": 79591,
+      "book_snapshots": 17802,
+      "forecast_snapshots": 79609,
       "games": 25259,
-      "predictor_snapshots": 4278
+      "predictor_snapshots": 4299
     },
     "lane_finals": {
       "cfb": 826,
