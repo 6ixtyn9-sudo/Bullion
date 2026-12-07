@@ -63,8 +63,32 @@ EMPIRICAL_SOURCE = "empirical_score"
 
 #: Per-lane shrinkage priors (pseudo-games). A 20-game NBA season and a 30-game
 #: NCAA season are different amounts of evidence, and a 360-team D1 pool needs
-#: more pull toward 1.0 than a 30-team league does.
-PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 6.0, "ncaa_w": 6.0}
+#: more pull toward 1.0 than a 30-team league does - which is what keeps NBA and
+#: WNBA on the 4.0 default and ncaa_w on 6.0 (no lane evidence to move it yet).
+#:
+#: ncaa_m moves to the cfb precedent (football also prices a 300+-team pool and
+#: its train-split sweep kept 2.0: holdout Brier 0.1521 vs 0.1586 at 4) because
+#: its fit under-responds to evidence: the model margin moves at ~0.36x the
+#: market line (D8, measured on the 189 settled 2026-12 receipt games by
+#: ``scripts/d8_margin_slope.py``: spread-line slope 0.365, r2 0.21; the audit
+#: session's settled-margin regression says 0.349). The shrinkage share of that
+#: is real but not the whole story - the receipts' dispersion rejects a
+#: pure-shrinkage reading, so the fit's own estimation error shares the blame.
+#: What IS measured, on this repo's own fit and pricing path against a noiseless
+#: line, is the channel itself: pw 6->2 lifts the margin slope 0.66->0.85 at 12
+#: games/team and 0.78->0.91 at 22
+#: (test_a_lighter_prior_moves_the_margin_slope_toward_the_market). That
+#: attenuation does not move with the prior, so the expected EXTERNAL move is
+#: the internal one scaled down: +0.03 to +0.15 slope points depending on the
+#: effective sample, which the repo cannot observe (lane_finals is multi-season;
+#: the decay-implied estimate is ~8-12 effective games/team, ~+0.11). P1
+#: bounded the intercept of the same line; this addresses its slope, and
+#: home_factor is untouched - the margin-edge bound pins hf at hf_max at every
+#: pw. Judge: the walk-forward sweep plus the same-189-game slope re-run at
+#: pw=2. Pass: >= 5% RELATIVE slope improvement and NO settled-Brier
+#: regression. A material slope DECREASE contradicts the pinned mechanism:
+#: investigate before re-pinning anything.
+PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 2.0, "ncaa_w": 6.0}
 #: Rating half-life in days: the NBA/WNBA play a compact schedule, college
 #: rosters and form move faster within a season.
 HALF_LIFE_DAYS = {"nba": 90.0, "wnba": 90.0, "ncaa_m": 60.0, "ncaa_w": 60.0}
