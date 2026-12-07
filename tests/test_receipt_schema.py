@@ -85,6 +85,10 @@ NESTED_KEYS_BY_VERSION = {
             "calibration_version", "minimum_samples", "n", "n_book_games", "n_games",
             "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
             "skill_vs_base_rate", "status", "sufficient_for_accas",
+            # D4 population labels: the three Brier-family numbers in one block
+            # are not comparable; every receipt says what each one is and which
+            # one is the verdict.
+            "brier_population", "paired_population", "verdict_authority",
         }),
         "eligibility": frozenset({
             "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",

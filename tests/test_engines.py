@@ -1138,3 +1138,24 @@ def import_basketball_engine():
     from bullion.engines import basketball
 
     return basketball
+
+
+def test_brier_population_labels_are_declared_on_every_report():
+    """D4: three Brier numbers ship in one block and are NOT comparable.
+
+    brier_score (cap input, all settled history, raw probabilities),
+    the paired book comparison, and any receipt-side graded-subset statistic
+    are different populations. Every report carries the labels inline so a
+    reader cannot mistake the cap input for the verdict.
+    """
+    segment, book = _book_beating_history()
+    report = book.report(segment, "2026-11-02", min_book_brier_games=30)
+    payload = report.to_dict()
+    assert "not comparable to book_brier" in payload["brier_population"]
+    assert "RAW probabilities" in payload["brier_population"]
+    assert "devigged pre-tip" in payload["paired_population"]
+    assert "fold-fitted out of sample" in payload["paired_population"]
+    assert payload["verdict_authority"].startswith(
+        "brier_delta_vs_book over paired_population"
+    )
+    assert "n_book_games >= min_book_brier_games" in payload["verdict_authority"]
