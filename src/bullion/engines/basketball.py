@@ -94,7 +94,13 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: and grade it: paired z >= 2 = confirmed; z < 2 = "direction consistent, not
 #: confirmed at n=189". Minimum detectable effect on this window is ~0.10
 #: absolute (~28% relative) - confirming smaller effects needs a bigger
-#: settled window, not a lower bar.
+#: settled window, not a lower bar. A NULL is not a rejection on this window:
+#: the gate has no power above ~12 effective games/team (the corrected
+#: proportional predictions are 0.60-2.46 sigma there), so the REJECT clause
+#: (Brier regression, material decrease) is the only refutation path. When the
+#: paired delta is materially positive, the implied sample prints beside the z:
+#: n_eff_implied = 4*slope_old/delta - 2, the inversion of the relative form
+#: delta/b = 4/(n+2) - a confirmed result doubles as the denominator answer.
 PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 2.0, "ncaa_w": 6.0}
 #: Rating half-life in days: the NBA/WNBA play a compact schedule, college
 #: rosters and form move faster within a season.

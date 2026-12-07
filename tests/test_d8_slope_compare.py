@@ -48,6 +48,7 @@ def test_paired_compare_is_quiet_on_identical_rows():
     r = m.paired_compare(lines, model, list(model), boots=200, seed=7)
     assert r["slope_old"] == r["slope_new"]
     assert r["delta"] == 0.0 and r["paired_z"] == 0.0
+    assert r["n_eff_implied"] is None  # a null cannot read a sample off itself
     assert r["grade"] == "direction consistent, not confirmed"
 
 
@@ -60,6 +61,8 @@ def test_paired_compare_confirms_a_known_shift():
     assert 0.14 < r["delta"] < 0.16
     assert r["paired_z"] >= 2.0
     assert r["grade"] == "confirmed"
+    # the round-5 inversion: n = 4*0.78/0.15 - 2 = 18.8
+    assert abs(r["n_eff_implied"] - 18.8) < 0.2
 
 
 def test_paired_rows_skips_moved_lines_and_normalizes_sign():

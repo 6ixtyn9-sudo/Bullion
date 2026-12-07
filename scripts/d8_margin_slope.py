@@ -137,6 +137,12 @@ def paired_compare(
     resampling fixtures keeps the draw identical across the pair and gives the
     delta a standard error and a paired z. Grade: z >= 2 = confirmed; anything
     less is recorded as direction-consistent-but-not-confirmed, never as proof.
+    When the delta is materially positive, ``n_eff_implied`` reads the effective
+    sample off the result via the proportional relative form (lifting the
+    internal slope from n/(n+6) to n/(n+2) is a factor (n+6)/(n+2), so
+    delta/b_old = 4/(n+2) and n = 4*b_old/delta - 2). At a null it is None: a
+    null cannot distinguish underpowered from refuted - the REJECT clause
+    (Brier regression, material decrease) is the only refutation path.
     """
     n, _, b_o, _ = ols(lines, old)
     _, _, b_n, _ = ols(lines, new)
@@ -153,6 +159,7 @@ def paired_compare(
     sd = (sum((d - mean) ** 2 for d in deltas) / boots) ** 0.5
     delta = b_n - b_o
     z = delta / sd if sd > 0 else 0.0
+    implied = 4.0 * b_o / delta - 2.0 if delta > 0 else None
     return {
         "n": n,
         "slope_old": round(b_o, 4),
@@ -161,6 +168,7 @@ def paired_compare(
         "delta_se": round(sd, 4),
         "paired_z": round(z, 2),
         "mde_2sigma": round(2 * sd, 4) if sd else None,
+        "n_eff_implied": round(implied, 1) if implied is not None else None,
         "boots": boots,
         "seed": seed,
         "grade": "confirmed" if z >= 2.0 else "direction consistent, not confirmed",
@@ -316,6 +324,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"  bootstrap(B={comp['boots']}, seed={comp['seed']}):"
                   f"  delta se={comp['delta_se']}  paired z={comp['paired_z']:+.2f}"
                   f"  MDE@2sigma={comp['mde_2sigma']}")
+            print(f"  implied n_eff = 4*slope_old/delta - 2 = {comp['n_eff_implied']}"
+                  f"  (None at a null: underpowered vs refuted is not decidable here)")
             print(f"  grade: {comp['grade']} (confirmed only at paired z>=2)")
             if args.out:
                 payload = {"lane": args.lane, "routes": routes, "paired_comparison": comp}
