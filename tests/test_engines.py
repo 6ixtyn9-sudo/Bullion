@@ -1297,3 +1297,40 @@ def test_margin_bound_constants_are_wired_into_every_engine():
             assert forecast.fit_params["max_home_margin_edge"] == (
                 engine.MAX_HOME_MARGIN_EDGE
             ), league
+
+
+# ---------------------------------------------------------------------------
+# D8: the ncaa_m shrinkage prior follows the cfb precedent
+# ---------------------------------------------------------------------------
+
+
+def test_ncaa_m_prior_weight_follows_the_cfb_precedent():
+    """The lane table itself is the pin: ncaa_m at 2.0, ncaa_w untouched.
+
+    The receipt-measured slope (scripts/d8_margin_slope.py over the 189
+    settled 2026-12 ncaa_m games) has the model margin moving at ~0.36x the
+    market line, and the shrinkage algebra n_eff/(n_eff+pw) puts pw=6 at an
+    effective sample of ~3.4 games. ncaa_w has no lane evidence of its own
+    and stays at 6.0; nba/wnba keep the default.
+    """
+    from bullion.engines import basketball
+
+    assert basketball.PRIOR_WEIGHTS == {
+        "nba": 4.0, "wnba": 4.0, "ncaa_m": 2.0, "ncaa_w": 6.0,
+    }
+
+
+def test_a_lighter_prior_lets_the_evidence_through():
+    """Same rows, only the prior changes: less shrinkage, larger fitted edge.
+
+    The host plays (and wins by 30) every game, so its true rating sits far
+    above 1.0; six pseudo-games of pull toward the mean must mute that more
+    than two. This is the mechanism D8 trades on - if it stops holding, the
+    slope premise behind the ncaa_m move is dead and the constant should be
+    revisited, not silently re-pinned.
+    """
+    rows = _buy_game_rows()
+    heavy = fit_ratings(rows, reference_day="2026-11-30", prior_weight=6.0)
+    light = fit_ratings(rows, reference_day="2026-11-30", prior_weight=2.0)
+    assert heavy["attack"]["host"] > 1.0
+    assert light["attack"]["host"] > heavy["attack"]["host"]
