@@ -187,6 +187,14 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
     # forecast row carries. A row with no usable two-sided quote simply has no
     # book probability: the paired comparison skips it rather than scoring the
     # model against nothing.
+    # Known, tolerated widening (documented, not fixed): on (game, market,
+    # line) ties pre_tip_side_prices devigs the alphabetically-first book's
+    # snapshot, which need not be the snapshot the leg was priced on. Two
+    # books on one line therefore enter the paired population off a snapshot
+    # the leg never bet into. Deterministic and pre-tip; the staleness
+    # contract (devig_probability's mismatch raise) does NOT run here because
+    # no selected_price is passed. A book-match check belongs with any change
+    # that widens this population further.
     side_prices = store.pre_tip_side_prices(league.key)
     for row in store.calibration_observations(league.key, as_of_utc):
         segment = (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"]))
@@ -694,6 +702,12 @@ def run_lane(
         )
     surface_resolution = "single_surface"
     brier_by_source: Dict[str, Optional[float]] = {}
+    # P7 visibility: the election reads ML Brier only, so a ML-optimal
+    # shrinkage choice silently paid for itself on the puckline (nhl spread
+    # +0.0380 receipt-side). These two ride along in the evidence - they are
+    # NOT the election's inputs, and never become one silently.
+    spread_brier_by_source: Dict[str, Optional[float]] = {}
+    total_brier_by_source: Dict[str, Optional[float]] = {}
     # Any lane with a provider predictor runs two surfaces and has to pick one
     # per lane: leaving both in the pool lets a single ticket mix an FPI leg and
     # an empirical leg on the same market, which is a selection nobody measured.
@@ -718,6 +732,20 @@ def run_lane(
             source: surface_reports[(league.key, "moneyline", "full_game", source)].brier
             for source in {forecast.source for forecast in ticket_forecasts}
             if (league.key, "moneyline", "full_game", source) in surface_reports
+        }
+        # Read from ``reports`` (the ticket-forecast segments), not from
+        # ``surface_reports``: when the ML evidence had to be rebuilt with
+        # extra moneyline-only segments, surface_reports holds no spread/total
+        # segment at all.
+        spread_brier_by_source = {
+            source: reports[(league.key, "spread", "full_game", source)].brier
+            for source in {forecast.source for forecast in ticket_forecasts}
+            if (league.key, "spread", "full_game", source) in reports
+        }
+        total_brier_by_source = {
+            source: reports[(league.key, "total", "full_game", source)].brier
+            for source in {forecast.source for forecast in ticket_forecasts}
+            if (league.key, "total", "full_game", source) in reports
         }
         winner = surface_mod.resolve_surface(brier_by_source)
         if winner is None:
@@ -958,6 +986,23 @@ def run_lane(
         "probe_market_evidence": permission.market_evidence,
         "surface_resolution": surface_resolution,
         "surface_election_brier_by_source": brier_by_source,
+        "surface_election_spread_brier_by_source": spread_brier_by_source,
+        "surface_election_total_brier_by_source": total_brier_by_source,
+        # The model constants this receipt froze under, at policy level
+        # (parity ignores unknown policy keys). ml_anchor_weight is the
+        # spread/total-only anchor weight - applied to the ML only by P2'
+        # successors, never by this tree.
+        "max_home_margin_edge": getattr(
+            {
+                Sport.BASKETBALL: basketball_engine,
+                Sport.FOOTBALL: football_engine,
+                Sport.HOCKEY: nhl_engine,
+                Sport.SOCCER: soccer_engine,
+            }[league.sport],
+            "MAX_HOME_MARGIN_EDGE",
+            None,
+        ),
+        "ml_anchor_weight": basketball_engine.POSTED_LINE_MODEL_WEIGHTS.get(league.key),
         "probe_report_used": probe_report is not None,
         "paper_only": True,
         "stake_units_per_acca": 1.0,
