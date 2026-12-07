@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-07_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "brier_cap": 0.25,
@@ -17,19 +17,13 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-07T17:15:29Z",
+  "generated_utc": "2026-12-07T21:15:25Z",
   "run": {
-    "candidate_pool": 7,
-    "cutoff_utc": "2026-12-07T19:15:00Z",
+    "candidate_pool": 0,
+    "cutoff_utc": null,
     "day": "2026-12-07",
     "diagnostics": {
-      "any_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 4,
-        "edge_above_sanity_cap": 1,
-        "non_positive_expected_value": 3,
-        "price_outside_ticket_band": 2,
-        "prior_roi_insufficient_sample": 7
-      },
+      "any_blocker_counts": {},
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 0,
@@ -44,39 +38,17 @@
         "rows_seen": 4577,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-07T17:15:25Z",
-      "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 2,
-        "non_positive_expected_value": 3,
-        "price_outside_ticket_band": 2
-      },
+      "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-06T22:15:23Z",
         "latest_created_utc": "2026-12-06T22:15:23Z",
         "n": 7,
         "observed_day": "2026-12-07"
       },
-      "latest_quote_observed_utc": "2026-12-07T17:15:25Z",
-      "prior_roi_bands": {
-        "moneyline": {
-          "minimum_samples": 10,
-          "n": 3,
-          "status": "insufficient_sample"
-        },
-        "spread": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "insufficient_sample"
-        },
-        "total": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "insufficient_sample"
-        }
-      }
+      "prior_roi_bands": {}
     },
     "eligible_legs": 0,
-    "forecasts": 7,
+    "forecasts": 0,
     "games": 5,
     "gaps": [
       {
@@ -106,13 +78,19 @@
         "league": "esp.1",
         "reason": "no odds offers on event",
         "state": "final"
+      },
+      {
+        "field": "slate.missed_freeze_window",
+        "game_id": "",
+        "league": "esp.1",
+        "reason": "1 of 1 day games tipped before any scan reached the cutoff; freezing a terminal no-bet lock"
       }
     ],
     "lane": "esp.1",
-    "reason": "decision cutoff 2026-12-07T19:15:00Z not reached; scan only",
+    "reason": "missed_freeze_window",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",

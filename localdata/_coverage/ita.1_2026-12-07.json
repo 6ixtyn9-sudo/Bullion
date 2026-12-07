@@ -17,20 +17,13 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-07T17:15:32Z",
+  "generated_utc": "2026-12-07T21:15:26Z",
   "run": {
-    "candidate_pool": 14,
-    "cutoff_utc": "2026-12-07T17:15:00Z",
+    "candidate_pool": 0,
+    "cutoff_utc": null,
     "day": "2026-12-07",
     "diagnostics": {
-      "any_blocker_counts": {
-        "brier_above_lane_cap": 8,
-        "calibration_not_sufficient_for_accas": 8,
-        "edge_above_sanity_cap": 5,
-        "non_positive_expected_value": 7,
-        "price_outside_ticket_band": 4,
-        "prior_roi_insufficient_sample": 14
-      },
+      "any_blocker_counts": {},
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 0,
@@ -45,41 +38,22 @@
         "rows_seen": 4534,
         "rows_unresolved": 0
       },
-      "cutoff_margin_minutes": 0.48,
-      "earliest_quote_observed_utc": "2026-12-07T17:15:29Z",
-      "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 1,
-        "edge_above_sanity_cap": 3,
-        "non_positive_expected_value": 6,
-        "price_outside_ticket_band": 4
-      },
+      "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-06T22:15:26Z",
         "latest_created_utc": "2026-12-06T22:15:26Z",
         "n": 14,
         "observed_day": "2026-12-07"
       },
-      "latest_quote_observed_utc": "2026-12-07T17:15:29Z",
-      "prior_roi_bands": {
-        "moneyline": {
-          "minimum_samples": 10,
-          "n": 3,
-          "status": "insufficient_sample"
-        },
-        "spread": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "insufficient_sample"
-        },
-        "total": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "insufficient_sample"
-        }
-      }
+      "frozen_scan_pool": {
+        "legs_total": 0,
+        "sample": [],
+        "sample_size": 0
+      },
+      "prior_roi_bands": {}
     },
     "eligible_legs": 0,
-    "forecasts": 14,
+    "forecasts": 0,
     "games": 6,
     "gaps": [
       {
@@ -109,13 +83,20 @@
         "league": "ita.1",
         "reason": "no odds offers on event",
         "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401875011",
+        "league": "ita.1",
+        "reason": "no odds offers on event",
+        "state": "final"
       }
     ],
     "lane": "ita.1",
-    "reason": "no qualifying pre-tip ticket at cutoff",
+    "reason": "2026-12-07 already frozen under a write-once receipt",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "frozen_no_bet",
+    "status": "already_frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
