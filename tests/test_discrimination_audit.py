@@ -160,3 +160,46 @@ def test_the_dispersion_floor_identity_holds_for_centred_noise(tmp_path):
         (p - y) ** 2 for p, y in zip(probabilities, [0, 1] * 100)
     ) / 200
     assert report["brier"] == pytest.approx(expected, abs=1e-9)
+
+
+def test_a_concentrated_side_is_not_dismissed_as_noise(tmp_path):
+    """The SE must use the OBSERVED spread, not the Bernoulli bound.
+
+    This is the bug the audit shipped with. Probabilities clustered tightly
+    around 0.5 are the normal shape of a spread/total market; scoring their SE
+    as if they spanned [0,1] overstates the error bar 3-5x and reports a real
+    gap as noise. Measured on the repo's own receipts, eng.1 spread read
+    z=+0.59 under the bound and z=+2.60 under the observed variance.
+    """
+    rows = []
+    for index in range(120):
+        winner = index % 2 == 0
+        # Tight band: winners 0.53 / losers 0.50, sd 0.005 in each side.
+        probability = 0.53 if winner else 0.50
+        rows.append(("spread", probability, "win" if winner else "loss"))
+    report = audit_lane(_write_lane(tmp_path, rows), min_games=15)["spread"]
+    assert report["discrimination"] == pytest.approx(0.03, abs=1e-9)
+    # Observed-variance z is large at n=120; the crude bound would call it noise.
+    assert report["discrimination_z"] > 5.0
+    assert report["discrimination_z_crude"] < 1.0
+    assert report["informative"] is True
+
+
+def test_a_degenerate_side_cannot_manufacture_infinite_significance(tmp_path):
+    """Every probability identical -> zero variance -> SE floored, not zero."""
+    rows = []
+    for index in range(60):
+        rows.append(("spread", 0.5, "win" if index % 2 else "loss"))
+    report = audit_lane(_write_lane(tmp_path, rows), min_games=15)["spread"]
+    assert report["discrimination"] == 0.0
+    assert report["discrimination_se"] > 0.0
+    assert report["informative"] is False
+
+
+def test_both_se_conventions_are_published(tmp_path):
+    """An older report used the crude bound; a reader must see which moved."""
+    rows = [("total", 0.6 if i % 3 == 0 else 0.45, "win" if i % 3 == 0 else "loss")
+            for i in range(90)]
+    report = audit_lane(_write_lane(tmp_path, rows), min_games=15)["total"]
+    assert report["discrimination_se_crude"] >= report["discrimination_se"]
+    assert report["discrimination_z_crude"] is not None
