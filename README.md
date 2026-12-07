@@ -394,6 +394,21 @@ margin for that fixture — never the away row's own margin; subtract from the
 home side only. The row-level `margin_orientation: "home"` key says the same
 thing at the row level so the reading does not depend on this paragraph.
 
+### Which Brier is authoritative
+
+Every receipt's calibration block carries three Brier-family numbers over
+three different populations. `brier_score` = raw probabilities over ALL
+settled history (mostly seeded, mostly unquoted) — it is the cap input and
+nothing else. `paired_model_brier` / `book_brier` / `brier_delta_vs_book` =
+the published probability and the devigged book on fixtures BOTH priced,
+scored out of sample by fixture-grouped folds. Only the paired delta, armed
+at `n_book_games >= 30`, answers "does the model beat the book". A
+per-receipt graded-subset statistic is a reproduction tool, not a verdict;
+the two populations can legitimately disagree (cfb moneyline 2026-12-05:
++0.0026 over 10 graded games vs +0.0588 over 72 paired) — that is a
+population difference, not a model change. Each receipt states this inline
+via `brier_population`, `paired_population` and `verdict_authority`.
+
 ## Settlement, calibration and acca rules
 
 * **Settlement follows the market's cardinality, not the sport's.** A two-way

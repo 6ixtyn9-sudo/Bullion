@@ -653,6 +653,28 @@ class CalibrationReport:
             "minimum_samples": self.min_samples,
             "sufficient_for_accas": self.sufficient,
             "brier_score": None if self.brier is None else round(self.brier, 6),
+            # Population labels (D4): three Brier-family numbers ship in this
+            # one block and they are NOT comparable. brier_score is the cap
+            # input over ALL settled history (mostly seeded, mostly unquoted,
+            # raw probabilities); book_brier/paired_model_brier/
+            # brier_delta_vs_book are the paired, out-of-sample, published-
+            # probability comparison; a receipt-side graded-subset statistic is
+            # a reproduction tool. Only the paired delta, armed at
+            # n_book_games >= min_book_brier_games, answers "model vs book".
+            "brier_population": (
+                "all settled rows with outcomes; RAW probabilities; weighted "
+                "1/rows_for_game. Gate cap input only - not comparable to "
+                "book_brier."
+            ),
+            "paired_population": (
+                "settled fixtures with a usable two-sided devigged pre-tip "
+                "quote; model side scored fold-fitted out of sample."
+            ),
+            "verdict_authority": (
+                "brier_delta_vs_book over paired_population, armed at "
+                "n_book_games >= min_book_brier_games, is the only "
+                "model-vs-book verdict this repo publishes."
+            ),
             "brier_cap": self.brier_cap,
             "base_rate_brier": (
                 None if self.baseline_brier is None else round(self.baseline_brier, 6)
