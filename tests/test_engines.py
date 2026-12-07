@@ -13,7 +13,7 @@ from bullion.calibration import (
     logit,
     sigmoid,
 )
-from bullion.engines import Result, fit_ratings, normal_line_probs
+from bullion.engines import Result, fit_ratings, normal_line_probs, rates_for
 from bullion.engines import football as football_engine
 from bullion.engines import nhl as nhl_engine
 from bullion.engines import soccer as soccer_engine
@@ -1334,3 +1334,75 @@ def test_a_lighter_prior_lets_the_evidence_through():
     light = fit_ratings(rows, reference_day="2026-11-30", prior_weight=2.0)
     assert heavy["attack"]["host"] > 1.0
     assert light["attack"]["host"] > heavy["attack"]["host"]
+
+
+# ---------------------------------------------------------------------------
+# D8, review round: the pin the change is actually for - the slope
+# ---------------------------------------------------------------------------
+
+_LEAGUE_ATTACKS = {f"t{i}": 0.85 + 0.05 * i for i in range(12)}
+_LEAGUE_LR, _LEAGUE_S = 71.0, math.sqrt(1.06)
+_LEAGUE_DAYS = [f"2026-10-{d:02d}" for d in range(25, 32)] + [
+    f"2026-11-{d:02d}" for d in range(1, 30)
+]
+
+
+def _league_rows() -> list:
+    """Deterministic 12-team double round-robin, true attacks 0.85..1.40.
+
+    Scores are the exact rounded generating rates (no RNG), so integer
+    rounding is the only noise and shrinkage the only compression source -
+    the regression below isolates the shrinkage channel cleanly.
+    """
+    rows = []
+    for i in range(12):
+        for j in range(i + 1, 12):
+            for home, away in ((f"t{i}", f"t{j}"), (f"t{j}", f"t{i}")):
+                rows.append(Result(
+                    home_id=home, away_id=away,
+                    home_score=round(_LEAGUE_LR * _LEAGUE_ATTACKS[home] * _LEAGUE_S),
+                    away_score=round(_LEAGUE_LR * _LEAGUE_ATTACKS[away] / _LEAGUE_S),
+                    day=_LEAGUE_DAYS[len(rows) % len(_LEAGUE_DAYS)],
+                ))
+    return rows
+
+
+def _fitted_slope_on_true_margin(rows: list, *, prior_weight: float) -> float:
+    """OLS slope of the repo's own fitted margin on the TRUE margin.
+
+    The line is the noiseless generating margin, so the slope IS the
+    shrinkage factor the prior weight applies to margins.
+    """
+    fit = fit_ratings(
+        rows, reference_day="2026-11-30", prior_weight=prior_weight,
+        max_home_margin_edge=6.0,
+    )
+    xs, ys = [], []
+    for home, away in sorted({(r.home_id, r.away_id) for r in rows}):
+        xs.append(_LEAGUE_LR * (_LEAGUE_ATTACKS[home] * _LEAGUE_S
+                                - _LEAGUE_ATTACKS[away] / _LEAGUE_S))
+        lam_home, lam_away = rates_for(fit, home, away)
+        ys.append(lam_home - lam_away)
+    mean_x, mean_y = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    return sxy / sxx
+
+
+def test_a_lighter_prior_moves_the_margin_slope_toward_the_market():
+    """The slope-response pin: fitted margins track the line harder at pw=2.
+
+    Measured on this repo's fit + pricing path (fit_ratings + rates_for)
+    against a noiseless line: 22 games/team yields slope 0.781 at pw=6 and
+    0.915 at pw=2, tracking n/(n+pw); 12 games/team yields 0.656 -> 0.851.
+    The band is pinned, not just the direction, so a silent regression of
+    the mechanism fails loudly. This is the channel D8 trades on; how much
+    of the receipts' 0.365 slope it explains is a production measurement
+    (the same-189-game re-run), not an algebraic given.
+    """
+    rows = _league_rows()
+    heavy = _fitted_slope_on_true_margin(rows, prior_weight=6.0)
+    light = _fitted_slope_on_true_margin(rows, prior_weight=2.0)
+    assert 0.77 < heavy < 0.79, heavy
+    assert 0.90 < light < 0.93, light
+    assert light - heavy > 0.10, (heavy, light)
