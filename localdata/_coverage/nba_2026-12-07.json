@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-07_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "brier_cap": 0.25,
@@ -17,7 +17,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-07T22:15:30Z",
+  "generated_utc": "2026-12-07T23:15:28Z",
   "run": {
     "candidate_pool": 24,
     "cutoff_utc": "2026-12-07T23:15:00Z",
@@ -26,9 +26,8 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 16,
         "calibration_not_sufficient_for_accas": 16,
-        "edge_above_sanity_cap": 5,
+        "edge_above_sanity_cap": 6,
         "non_positive_expected_value": 15,
-        "price_outside_ticket_band": 1,
         "prior_roi_insufficient_sample": 16,
         "worse_than_book": 24
       },
@@ -46,21 +45,21 @@
         "rows_seen": 4582,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-07T22:15:27Z",
+      "cutoff_margin_minutes": 0.4,
+      "earliest_quote_observed_utc": "2026-12-07T23:15:24Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 3,
-        "edge_above_sanity_cap": 5,
-        "non_positive_expected_value": 14,
-        "price_outside_ticket_band": 1,
+        "calibration_not_sufficient_for_accas": 2,
+        "edge_above_sanity_cap": 6,
+        "non_positive_expected_value": 15,
         "worse_than_book": 1
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-07T06:15:40Z",
-        "latest_created_utc": "2026-12-07T22:15:28Z",
-        "n": 92,
+        "latest_created_utc": "2026-12-07T23:15:27Z",
+        "n": 112,
         "observed_day": "2026-12-07"
       },
-      "latest_quote_observed_utc": "2026-12-07T22:15:27Z",
+      "latest_quote_observed_utc": "2026-12-07T23:15:24Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -134,10 +133,10 @@
       }
     ],
     "lane": "nba",
-    "reason": "decision cutoff 2026-12-07T23:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",

@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-07_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "brier_cap": 0.25,
@@ -17,7 +17,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-07T22:15:58Z",
+  "generated_utc": "2026-12-07T23:15:54Z",
   "run": {
     "candidate_pool": 82,
     "cutoff_utc": "2026-12-07T23:15:00Z",
@@ -46,7 +46,8 @@
         "rows_seen": 22432,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-07T22:15:30Z",
+      "cutoff_margin_minutes": 0.47,
+      "earliest_quote_observed_utc": "2026-12-07T23:15:28Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 11,
         "edge_above_sanity_cap": 6,
@@ -56,11 +57,11 @@
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-07T06:15:54Z",
-        "latest_created_utc": "2026-12-07T22:15:45Z",
-        "n": 258,
+        "latest_created_utc": "2026-12-07T23:15:45Z",
+        "n": 264,
         "observed_day": "2026-12-07"
       },
-      "latest_quote_observed_utc": "2026-12-07T22:15:30Z",
+      "latest_quote_observed_utc": "2026-12-07T23:15:28Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -382,14 +383,14 @@
         "game_id": "401926204",
         "league": "ncaa_m",
         "reason": "no odds offers on event",
-        "state": "pre_tip"
+        "state": "in_progress"
       },
       {
         "field": "pickcenter",
         "game_id": "401912235",
         "league": "ncaa_m",
         "reason": "no odds offers on event",
-        "state": "pre_tip"
+        "state": "in_progress"
       },
       {
         "field": "pickcenter",
@@ -411,30 +412,6 @@
         "league": "ncaa_m",
         "reason": "no odds offers on event",
         "state": "pre_tip"
-      },
-      {
-        "field": "pickcenter.absent",
-        "game_id": "401926204",
-        "league": "ncaa_m",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401926204",
-        "league": "ncaa_m",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
-        "game_id": "401912235",
-        "league": "ncaa_m",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401912235",
-        "league": "ncaa_m",
-        "reason": "no pre-tip quote for forecast"
       },
       {
         "field": "pickcenter.absent",
@@ -477,13 +454,19 @@
         "game_id": "",
         "league": "ncaa_m",
         "reason": "espn_bpi cannot price permitted markets ['total']; demoted to empirical_score"
+      },
+      {
+        "field": "slate.tipped_before_freeze",
+        "game_id": "",
+        "league": "ncaa_m",
+        "reason": "3 of 20 day games tipped before freeze"
       }
     ],
     "lane": "ncaa_m",
-    "reason": "decision cutoff 2026-12-07T23:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
