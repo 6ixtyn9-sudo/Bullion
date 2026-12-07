@@ -235,9 +235,12 @@ def test_sqlite_writes_happen_on_the_main_thread_only(backfill, tmp_path):
     with Store(tmp_path / "db.sqlite") as store:
         original = store.upsert_game
 
-        def recording(game):
+        def recording(game, **kwargs):
+            # `box` is an optional capture argument added later; the assertion
+            # this wrapper exists for is about WHICH THREAD writes, not about
+            # how many arguments the writer takes.
             write_threads.append(threading.current_thread().name)
-            return original(game)
+            return original(game, **kwargs)
 
         store.upsert_game = recording
         manifest = backfill.run(

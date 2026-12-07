@@ -196,6 +196,10 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
     # no selected_price is passed. A book-match check belongs with any change
     # that widens this population further.
     side_prices = store.pre_tip_side_prices(league.key)
+    # The same identity, read from each fixture's FIRST pre-tip snapshot. One
+    # extra bulk query per lane; no extra refit, because the model probability
+    # for a fixture is the same number whichever price benchmarks it.
+    opening_prices = store.opening_pre_tip_side_prices(league.key)
     for row in store.calibration_observations(league.key, as_of_utc):
         segment = (str(row["league"]), str(row["market"]), str(row["period"]), str(row["source"]))
         result_day = league.schedule_day(row["scheduled_utc"])
@@ -239,6 +243,11 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             if str(row["period"]) == "full_game"
             else None
         )
+        opening = (
+            opening_prices.get((str(row["game_id"]), str(row["market"]), row["line"]))
+            if str(row["period"]) == "full_game"
+            else None
+        )
         book.add(
             segment,
             float(row["raw_probability"]),
@@ -250,6 +259,11 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
                 None
                 if prices is None
                 else devig_probability(prices, str(row["selection"]))
+            ),
+            book_probability_open=(
+                None
+                if opening is None
+                else devig_probability(opening, str(row["selection"]))
             ),
         )
     return book

@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS games (
     away_score REAL,
     overtime_periods INTEGER NOT NULL DEFAULT 0,
     periods_json TEXT NOT NULL DEFAULT '[]',
+    -- Team box score in derived form. ``NULL`` means "ESPN published no usable
+    -- box for this fixture", which is different from an empty box: a fixture
+    -- whose box was never fetched is a coverage gap to count, and silently
+    -- storing zeros would make it look like a played game with no statistics.
+    box_json TEXT,
     updated_utc TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS games_league_time ON games (league, scheduled_utc);
@@ -140,6 +145,14 @@ class Store:
         additions = {
             "predictor_snapshots": {
                 "predicted_margin": "REAL",
+            },
+            "games": {
+                # Box scores arrived after the first cached warehouse, so the
+                # cache needs the column added in place. Additive and nullable:
+                # every existing row keeps ``NULL``, meaning "never captured",
+                # exactly the truthful value for rows written before the
+                # fetcher existed.
+                "box_json": "TEXT",
             },
             "forecast_snapshots": {
                 # Provenance of a calibration observation: 'live' (recorded by a
@@ -283,14 +296,23 @@ class Store:
         return int(row[0]) if row else 0
 
     # -- games -------------------------------------------------------------
-    def upsert_game(self, game: Game) -> None:
+    def upsert_game(self, game: Game, box: Optional[Any] = None) -> None:
+        """Insert or refresh one fixture. ``box`` is an optional parsed box.
+
+        ``box`` is keyword-optional and defaults to ``None`` so every existing
+        caller keeps working; the column's ``COALESCE`` keeps a box already
+        captured, so a later scoreboard sweep that knows nothing about boxes
+        cannot erase one.
+        """
         actual = game.actual
+        box_json = None if box is None else json.dumps(_box_payload(box))
         self.conn.execute(
             """
             INSERT INTO games (game_id, league, season, home_team_id, away_team_id,
                 home_name, away_name, scheduled_utc, status, neutral_site, venue,
-                home_score, away_score, overtime_periods, periods_json, updated_utc)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                home_score, away_score, overtime_periods, periods_json, box_json,
+                updated_utc)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(game_id) DO UPDATE SET
                 league=excluded.league,
                 season=excluded.season,
@@ -306,6 +328,7 @@ class Store:
                 away_score=COALESCE(excluded.away_score, games.away_score),
                 overtime_periods=excluded.overtime_periods,
                 periods_json=excluded.periods_json,
+                box_json=COALESCE(excluded.box_json, games.box_json),
                 updated_utc=excluded.updated_utc
             """,
             (
@@ -324,10 +347,45 @@ class Store:
                 actual.away_score if actual else None,
                 actual.overtime_periods if actual else 0,
                 json.dumps(list(actual.periods)) if actual else "[]",
+                box_json,
                 now_utc(),
             ),
         )
         self.conn.commit()
+
+    def box_for_game(self, game_id: str) -> Optional[Dict[str, Any]]:
+        """The stored box payload for one fixture, or ``None`` if uncaptured."""
+        row = self.conn.execute(
+            "SELECT box_json FROM games WHERE game_id=?", (game_id,)
+        ).fetchone()
+        if not row or not row["box_json"]:
+            return None
+        try:
+            payload = json.loads(row["box_json"])
+        except (TypeError, ValueError):  # pragma: no cover - defensive
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def box_coverage(self, league: Optional[str] = None) -> Dict[str, int]:
+        """How many FINAL fixtures carry a box, and how many do not.
+
+        Deliberately reports both numbers: a backfill that has not run yet and a
+        backfill that ran and found nothing both leave boxes at zero, and only
+        the denominator tells those apart.
+        """
+        clause = "WHERE status='final'" + (" AND league=?" if league else "")
+        params = (league,) if league else ()
+        row = self.conn.execute(
+            f"""
+            SELECT COUNT(*) AS finals,
+                   SUM(CASE WHEN box_json IS NOT NULL THEN 1 ELSE 0 END) AS boxed
+            FROM games {clause}
+            """,
+            params,
+        ).fetchone()
+        finals = int(row["finals"] or 0)
+        boxed = int(row["boxed"] or 0)
+        return {"finals": finals, "boxed": boxed, "unboxed": finals - boxed}
 
     def get_game(self, game_id: str) -> Optional[Game]:
         row = self.conn.execute("SELECT * FROM games WHERE game_id=?", (game_id,)).fetchone()
@@ -517,6 +575,73 @@ class Store:
             key = (row["game_id"], row["market"], row["line"])
             if key in out:
                 continue  # first book wins
+            prices: Dict[str, float] = {}
+            try:
+                payload = json.loads(row["prices_json"] or "{}")
+            except (TypeError, ValueError):  # pragma: no cover - defensive
+                continue
+            for side, raw in payload.items():
+                try:
+                    value = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(value) and value > 1.0:
+                    prices[str(side)] = value
+            if len(prices) >= 2:
+                out[key] = prices
+        return out
+
+    def opening_pre_tip_side_prices(
+        self, league: str
+    ) -> Dict[Tuple[str, str, Optional[float]], Dict[str, float]]:
+        """``(game_id, market, line) -> side_prices`` from the OPENING snapshot.
+
+        The mirror of :meth:`pre_tip_side_prices`: that one takes the newest
+        pre-tip observation (the close), this takes the oldest (the open). Both
+        carry the same tip bound, so a snapshot fetched after the game started
+        can never become an "opening" line by being the earliest row in the
+        table — the bound is the fixture's own tip time, not the row's age.
+
+        Why this exists at all: the only question the book comparison answers
+        with a close is "can the model beat a price it was allowed to see?".
+        The honest question is "was the model's edge available at the price the
+        market opened at, before it moved?" — a model that only beats the close
+        may simply have been fitted on information the close already contains.
+        Scoring both is the difference between measuring skill and measuring
+        hindsight.
+
+        A fixture whose earliest pre-tip snapshot IS its latest one has one
+        snapshot and no measurable movement; it appears in both readers with
+        identical prices, which is the true statement (open == close), not a
+        gap to be papered over.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT bs.game_id AS game_id, bs.market AS market, bs.line AS line,
+                   bs.book AS book, bs.prices_json AS prices_json
+            FROM book_snapshots bs
+            JOIN (
+                SELECT pre.game_id AS game_id, pre.market AS market,
+                       pre.line AS line, MIN(pre.observed_utc) AS observed_utc
+                FROM book_snapshots pre
+                LEFT JOIN games tip
+                  ON tip.game_id = pre.game_id AND tip.league = pre.league
+                WHERE pre.league = ? AND pre.pre_match = 1
+                  AND (tip.scheduled_utc IS NULL OR pre.observed_utc < tip.scheduled_utc)
+                GROUP BY pre.game_id, pre.market, pre.line
+            ) earliest
+              ON earliest.game_id = bs.game_id AND earliest.market = bs.market
+             AND earliest.line IS bs.line AND earliest.observed_utc = bs.observed_utc
+            WHERE bs.league = ? AND bs.pre_match = 1
+            ORDER BY bs.game_id, bs.market, bs.line, bs.book
+            """,
+            (league, league),
+        ).fetchall()
+        out: Dict[Tuple[str, str, Optional[float]], Dict[str, float]] = {}
+        for row in rows:
+            key = (row["game_id"], row["market"], row["line"])
+            if key in out:
+                continue  # first book wins, matching the closing reader
             prices: Dict[str, float] = {}
             try:
                 payload = json.loads(row["prices_json"] or "{}")
@@ -737,6 +862,30 @@ class Store:
                 "forecast_snapshots",
             )
         }
+
+
+def _box_payload(box: Any) -> Dict[str, Any]:
+    """JSON-safe form of a parsed :class:`~bullion.espn.GameBox`.
+
+    Kept here rather than importing the dataclass so the store stays free of a
+    parser dependency in the other direction (``espn`` imports the store's
+    types, not the reverse).
+    """
+    return {
+        "game_id": getattr(box, "game_id", ""),
+        "possessions": getattr(box, "possessions", None),
+        "home_offensive_rating": getattr(box, "home_offensive_rating", None),
+        "away_offensive_rating": getattr(box, "away_offensive_rating", None),
+        "missing": list(getattr(box, "missing", ()) or ()),
+        "home": {
+            "team_id": getattr(getattr(box, "home", None), "team_id", ""),
+            "stats": dict(getattr(getattr(box, "home", None), "stats", {}) or {}),
+        },
+        "away": {
+            "team_id": getattr(getattr(box, "away", None), "team_id", ""),
+            "stats": dict(getattr(getattr(box, "away", None), "stats", {}) or {}),
+        },
+    }
 
 
 def _game_from_row(row: sqlite3.Row) -> Game:

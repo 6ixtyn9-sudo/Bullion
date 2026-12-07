@@ -29,7 +29,12 @@ import argparse
 import json
 import sys
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    ThreadPoolExecutor,
+    as_completed,
+    wait,
+)
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -41,6 +46,7 @@ from bullion.espn import (  # noqa: E402
     EspnFetchError,
     event_id_from_ref,
     game_from_summary,
+    parse_box_score,
     parse_summary,
     scoreboard_finals,
     scoreboard_url,
@@ -127,13 +133,20 @@ def season_event_ids(client: EspnClient, league, season: int) -> List[str]:
 
 def _fetch_final(
     client: EspnClient, league, event_id: str
-) -> Tuple[str, Optional[Any], Optional[str]]:
-    """Fetch and parse one final. Worker-thread safe: no store access here."""
+) -> Tuple[str, Optional[Any], Optional[Any], Optional[str]]:
+    """Fetch and parse one final, with its box score. Thread-safe: no store here.
+
+    The box is parsed from the SAME summary payload the final came from, so
+    capturing it costs no extra request. A payload with no usable box yields
+    ``None`` for the box and still returns the final: a missing box is a
+    coverage gap to count, never a reason to discard a settled result.
+    """
     try:
         payload = client.summary(league, event_id)
         game = game_from_summary(payload, league, event_id)
         final_game, _gaps = parse_summary(payload, game, league)
-        return event_id, final_game, None
+        box, _box_gaps = parse_box_score(payload, final_game, league)
+        return event_id, final_game, box, None
     except (EspnFetchError, ValueError) as exc:
         # A scheduled future event, a non-post summary, or a dead request is a
         # skipped row, never a reason to abandon the other 6,000.
@@ -141,19 +154,32 @@ def _fetch_final(
 
 
 def _handle(
-    result: Tuple[str, Optional[Any], Optional[str]],
+    result: Tuple[str, Optional[Any], Optional[Any], Optional[str]],
     store: Store,
     counters: Dict[str, int],
     sample_errors: List[Dict[str, str]],
 ) -> None:
-    event_id, final_game, error = result
+    # Tolerate a 3-tuple: `_fetch_final` grew a box element, and a caller (a
+    # test double, or a plugin) that still returns the old shape must lose its
+    # box, not crash the whole sweep.
+    if len(result) == 4:
+        event_id, final_game, box, error = result
+    else:  # pragma: no cover - legacy 3-tuple shape
+        event_id, final_game, error = result
+        box = None
     if final_game is None:
         counters["failed"] += 1
         if len(sample_errors) < 3:
             sample_errors.append({"event_id": event_id, "error": str(error)})
         return
-    store.upsert_game(final_game)
+    store.upsert_game(final_game, box=box)
     counters["stored"] += 1
+    if box is None:
+        counters["box_absent"] = counters.get("box_absent", 0) + 1
+    elif getattr(box, "missing", ()):
+        counters["box_partial"] = counters.get("box_partial", 0) + 1
+    else:
+        counters["box_complete"] = counters.get("box_complete", 0) + 1
 
 
 def _sequential(
@@ -1209,6 +1235,145 @@ def run(
     return manifest
 
 
+def _parse_box_limits(raw: str) -> Dict[str, int]:
+    """``"ncaa_m=500,nba=200"`` -> ``{"ncaa_m": 500, "nba": 200}``.
+
+    A malformed entry is an error, not a silently ignored cap: a typo that
+    quietly removed a limit would let one lane's history consume the budget.
+    """
+    limits: Dict[str, int] = {}
+    for chunk in (raw or "").split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        key, _, value = chunk.partition("=")
+        key = key.strip()
+        if not key or not value.strip().isdigit():
+            raise SystemExit(f"bad --box-limits entry {chunk!r}; expected lane=N")
+        limits[key] = int(value)
+
+    return limits
+
+
+def _fetch_box(
+    client: EspnClient, league, event_id: str
+) -> Tuple[str, Optional[Any], Optional[str]]:
+    """Fetch one fixture's box. Thread-safe: no store access here."""
+    try:
+        payload = client.summary(league, event_id)
+        game = game_from_summary(payload, league, event_id)
+        final_game, _gaps = parse_summary(payload, game, league)
+        box, _box_gaps = parse_box_score(payload, final_game, league)
+        return event_id, (final_game, box), None
+    except (EspnFetchError, ValueError) as exc:
+        return event_id, None, str(exc)
+
+
+def _boxes_only(
+    *,
+    db_path: Path,
+    selector: str,
+    workers: int,
+    delay_seconds: float,
+    max_seconds: float,
+    limits: Dict[str, int],
+    out: Path,
+) -> int:
+    """Backfill boxes for finals that predate box capture.
+
+    Deliberately resumable and budget-bounded: it selects only finals whose
+    ``box_json`` is NULL, so a re-run after a budget stop picks up exactly where
+    it left off, and it never re-fetches a fixture that already has a box. That
+    matters because the ncaa_m warehouse alone holds thousands of finals and the
+    whole job shares one wall-clock budget with the daily ticks.
+    """
+    started = time.monotonic()
+    deadline = None if not max_seconds else started + max_seconds
+    selected = select_leagues(selector)
+    report: Dict[str, Any] = {
+        "schema_version": "bullion.box_backfill",
+        "generated_utc": now_utc(),
+        "lanes": {},
+        "seconds": 0.0,
+        "budget_stopped": False,
+    }
+    # EspnClient is a plain dataclass, NOT a context manager — wrapping it in
+    # `with` would have raised on the first line of the step in CI. Built as a
+    # plain local; it holds no resources to release.
+    client = EspnClient.live()
+    with Store(db_path) as store:
+        for league in selected:
+            if deadline is not None and time.monotonic() >= deadline:
+                report["budget_stopped"] = True
+                break
+            rows = store.conn.execute(
+                """
+                SELECT game_id FROM games
+                WHERE league=? AND status='final' AND box_json IS NULL
+                ORDER BY scheduled_utc DESC
+                """,
+                (league.key,),
+            ).fetchall()
+            pending = [str(row["game_id"]) for row in rows]
+            cap = limits.get(league.key)
+            if cap is not None:
+                pending = pending[:cap]
+            counters = {"pending": len(pending), "stored": 0, "failed": 0, "no_box": 0}
+            sample_errors: List[Dict[str, str]] = []
+            if pending:
+                if workers > 1:
+                    with ThreadPoolExecutor(
+                        max_workers=workers, thread_name_prefix="box"
+                    ) as pool:
+                        futures = {
+                            pool.submit(_fetch_box, client, league, event_id): event_id
+                            for event_id in pending
+                        }
+                        for future in as_completed(futures):
+                            if deadline is not None and time.monotonic() >= deadline:
+                                report["budget_stopped"] = True
+                                for item in futures:
+                                    item.cancel()
+                                break
+                            event_id, payload, error = future.result()
+                            if payload is None:
+                                counters["failed"] += 1
+                                if len(sample_errors) < 3:
+                                    sample_errors.append(
+                                        {"event_id": event_id, "error": str(error)}
+                                    )
+                                continue
+                            final_game, box = payload
+                            store.upsert_game(final_game, box=box)
+                            if box is None:
+                                counters["no_box"] += 1
+                            else:
+                                counters["stored"] += 1
+                else:
+                    for event_id in pending:
+                        if deadline is not None and time.monotonic() >= deadline:
+                            report["budget_stopped"] = True
+                            break
+                        _event_id, payload, error = _fetch_box(client, league, event_id)
+                        if payload is None:
+                            counters["failed"] += 1
+                            continue
+                        final_game, box = payload
+                        store.upsert_game(final_game, box=box)
+                        counters["stored" if box is not None else "no_box"] += 1
+                        if delay_seconds:
+                            time.sleep(delay_seconds)
+            coverage = store.box_coverage(league.key)
+            counters["coverage_after"] = coverage
+            counters["sample_errors"] = sample_errors
+            report["lanes"][league.key] = counters
+    report["seconds"] = round(time.monotonic() - started, 2)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--league", default="all")
@@ -1276,6 +1441,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="where --select-cold-lanes writes its committed decision receipt",
     )
     parser.add_argument(
+        "--boxes-only",
+        action="store_true",
+        help=(
+            "Fetch the box score for every FINAL fixture already in the warehouse "
+            "that has none, then exit. Separate from the schedule sweep because the "
+            "warehouse already holds thousands of finals captured before boxes were "
+            "parsed, and re-sweeping 400 scoreboards to reach them would spend the "
+            "whole budget on requests whose results we already have. Costs one "
+            "summary per unboxed final, which is the same request the seeder makes."
+        ),
+    )
+    parser.add_argument(
+        "--box-limits",
+        default="",
+        help=(
+            "comma-separated lanes to cap during --boxes-only, e.g. "
+            "'ncaa_m=500' — the ncaa_m history is thousands of summaries and a "
+            "budget stop must not starve every other lane"
+        ),
+    )
+    parser.add_argument(
         "--max-seconds",
         type=float,
         default=1800.0,
@@ -1339,6 +1525,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         print(",".join(ordered))
         return 0
+    if args.boxes_only:
+        return _boxes_only(
+            db_path=Path(args.db) if Path(args.db).is_absolute() else ROOT / args.db,
+            selector=args.league,
+            workers=max(args.workers, 1),
+            delay_seconds=args.delay,
+            max_seconds=args.max_seconds,
+            limits=_parse_box_limits(args.box_limits),
+            out=Path(args.out) if Path(args.out).is_absolute() else ROOT / args.out,
+        )
     if args.detect_cold:
         selected = select_leagues(args.league)
         allowed = {league.key for league in selected}

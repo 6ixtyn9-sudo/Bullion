@@ -1068,6 +1068,286 @@ def _periods(
 
 
 # ---------------------------------------------------------------------------
+# Box score team statistics
+# ---------------------------------------------------------------------------
+
+#: Statistic names a box score must carry before possession efficiency is
+#: computed. ``_stats_by_name`` normalises to ``snake_case``, so these are the
+#: names ESPN's ``abbreviation``/``name`` fields collapse to, not display names.
+#: A payload that does not carry every one of them is a *shape* gap, not a
+#: zero: inventing possessions from a partial box would publish a pace number
+#: that no provider measured.
+BOX_SCORE_REQUIRED = {
+    "basketball": ("field_goals_made", "field_goals_attempted", "turnovers"),
+    "football": ("total_yards", "turnovers"),
+    "hockey": ("shots_on_goal",),
+    "soccer": ("shots_on_goal", "possession_pct"),
+}
+
+
+@dataclass(frozen=True)
+class TeamBox:
+    """One team's box-score line, in the raw units the provider published.
+
+    Nothing here is derived. ``possessions``/``offensive_rating`` live on
+    :class:`GameBox` and are computed, so an audit can always tell which numbers
+    came from ESPN and which came from this repository.
+    """
+
+    team_id: str
+    side: str  # "home" | "away"
+    stats: Dict[str, float]
+
+    def stat(self, name: str) -> Optional[float]:
+        value = self.stats.get(name)
+        return None if value is None else float(value)
+
+
+@dataclass(frozen=True)
+class GameBox:
+    """Both teams' box lines for one fixture, plus the derived pace numbers."""
+
+    game_id: str
+    home: TeamBox
+    away: TeamBox
+    #: ``None`` when the payload lacked a required statistic — never 0.0.
+    possessions: Optional[float] = None
+    #: Points per 100 possessions, one per side: ``None`` unless ``possessions``
+    #: is known AND the fixture's final score is available on the rows.
+    home_offensive_rating: Optional[float] = None
+    away_offensive_rating: Optional[float] = None
+    #: Which required statistics were missing, so a coverage report can count
+    #: shape gaps separately from "ESPN had no box".
+    missing: Tuple[str, ...] = ()
+
+
+#: Canonical box statistic name -> every raw token ESPN has used for it.
+#:
+#: The box route is only partly verified (see the module note above
+#: ``BOX_SCORE_REQUIRED``): a teammate captured that ``boxscore`` is a summary
+#: top-level key, but not which spelling each sport's team block carries. So the
+#: parser accepts a SET of spellings per statistic and reports the ones it could
+#: not resolve, which is the difference between a parser that works on the real
+#: payload and one that confidently returns zero.
+#:
+#: Keys are compared case- and punctuation-insensitively against the payload's
+#: ``name``, ``abbreviation`` and ``label`` fields, so ``FG%`` and ``fg_pct`` and
+#: ``fieldGoalPct`` all resolve to the same canonical key.
+BOX_STAT_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "field_goals_made": ("fieldgoalsmade", "fgm", "fg", "fgmade"),
+    "field_goals_attempted": (
+        "fieldgoalsattempted", "fgattempted", "fieldgoalattempts", "fga",
+    ),
+    "field_goals_pct": ("fieldgoalpct", "fgpct", "fg%"),
+    "three_point_made": ("threepointfieldgoalsmade", "3pm", "tpm"),
+    "three_point_attempted": ("threepointfieldgoalsattempted", "3pa", "tpa"),
+    "free_throws_made": ("freethrowsmade", "ftm"),
+    "free_throws_attempted": ("freethrowsattempted", "fta"),
+    "offensive_rebounds": ("offensiverebounds", "oreb", "or"),
+    "defensive_rebounds": ("defensiverebounds", "dreb", "dr"),
+    "rebounds": ("rebounds", "reb", "tr"),
+    "turnovers": ("turnovers", "tov", "to"),
+    "steals": ("steals", "stl"),
+    "blocks": ("blocks", "blk"),
+    "assists": ("assists", "ast"),
+    "total_yards": ("totalyards", "yds", "toyal"),
+    "shots_on_goal": ("shotsongoal", "sog", "shots"),
+    "possession_pct": ("possessionpct", "possession", "poss%"),
+    "faceoffs_won": ("faceoffswon", "fow"),
+    "penalty_minutes": ("penaltyminutes", "pim"),
+}
+
+
+def _alias_index() -> Dict[str, str]:
+    """Reverse the alias table once: raw token -> canonical name."""
+    index: Dict[str, str] = {}
+    for canonical, tokens in BOX_STAT_ALIASES.items():
+        index[canonical] = canonical
+        for token in tokens:
+            index[re.sub(r"[^a-z0-9%]", "", token.lower())] = canonical
+    return index
+
+
+_BOX_ALIAS_INDEX = _alias_index()
+
+
+def _box_stats(team_block: Dict[str, Any]) -> Dict[str, float]:
+    """One team's box line, keyed by canonical :data:`BOX_STAT_ALIASES` names.
+
+    Reads ``name``, ``abbreviation`` and ``label`` on every entry and accepts
+    the first token the alias table recognises. An entry that matches nothing is
+    DROPPED rather than stored under its raw key: a statistic this repo cannot
+    name is one it cannot safely consume, and keeping it would make a coverage
+    count look healthy while the estimator still had no input. The raw key list
+    is available to the caller through :func:`unknown_box_statistics`.
+
+    ``value`` is preferred over ``displayValue``; a ``displayValue`` of ``"45%"``
+    or ``"12-27"`` is a rendering, not a number.
+    """
+    values: Dict[str, float] = {}
+    for item in team_block.get("statistics") or []:
+        if not isinstance(item, dict):
+            continue
+        canonical = None
+        for key_field in ("name", "abbreviation", "label"):
+            raw_name = item.get(key_field)
+            if raw_name is None:
+                continue
+            token = re.sub(r"[^a-z0-9%]", "", str(raw_name).lower())
+            canonical = _BOX_ALIAS_INDEX.get(token)
+            if canonical:
+                break
+        if canonical is None:
+            continue
+        raw = item.get("value")
+        if isinstance(raw, bool) or raw is None:
+            continue
+        try:
+            values[canonical] = float(raw)
+        except (TypeError, ValueError):
+            continue
+    return values
+
+
+def unknown_box_statistics(team_block: Dict[str, Any]) -> Tuple[str, ...]:
+    """Raw statistic names on one box line that no alias resolved to.
+
+    Reported in coverage so a probe can widen :data:`BOX_STAT_ALIASES` from
+    evidence instead of a guess.
+    """
+    unknown: List[str] = []
+    for item in team_block.get("statistics") or []:
+        if not isinstance(item, dict):
+            continue
+        tokens = [
+            re.sub(r"[^a-z0-9%]", "", str(item.get(key_field) or "").lower())
+            for key_field in ("name", "abbreviation", "label")
+        ]
+        if not any(token and token in _BOX_ALIAS_INDEX for token in tokens):
+            label = item.get("name") or item.get("abbreviation") or item.get("label")
+            if label:
+                unknown.append(str(label))
+    return tuple(unknown)
+
+
+def possessions_from_box(
+    league_key: str, home: TeamBox, away: TeamBox
+) -> Optional[float]:
+    """Estimated possessions for a basketball fixture from its own box score.
+
+    ``FGA + 0.44*FTA - OREB + TOV`` is the standard possession estimator. It
+    needs free throws and offensive rebounds as well as the mandatory three;
+    when either is absent the estimator returns ``None`` rather than a
+    truncated sum, because a missing term biases pace in a KNOWN direction and
+    a biased pace is worse than no pace.
+
+    Only basketball is computed here. Football, hockey and soccer have no
+    single accepted possession definition, and inventing one per league would
+    be four unvalidated formulas wearing the same field name.
+    """
+    if league_key not in {"nba", "wnba", "ncaa_m", "ncaa_w"}:
+        return None
+    total = 0.0
+    for box in (home, away):
+        fga = box.stat("field_goals_attempted")
+        fta = box.stat("free_throws_attempted")
+        orb = box.stat("offensive_rebounds")
+        tov = box.stat("turnovers")
+        if None in (fga, fta, orb, tov):
+            return None
+        total += fga + 0.44 * fta - orb + tov
+    return total / 2.0
+
+
+def parse_box_score(
+    payload: Dict[str, Any], game: Game, league: League
+) -> Tuple[Optional[GameBox], List[CoverageGap]]:
+    """Parse both teams' box lines from a summary payload, failing closed.
+
+    A summary with no ``boxscore`` key, or whose competitors do not match the
+    scoreboard's two team ids, yields ``None`` plus a gap. It never yields a
+    half-parsed box: an offensive rating computed from one team's numbers is
+    not a smaller version of the truth, it is a different quantity.
+
+    ``has_injuries`` and the rest of the summary are deliberately ignored here;
+    this function's single job is the box.
+    """
+    gaps: List[CoverageGap] = []
+    boxscore = payload.get("boxscore")
+    if not isinstance(boxscore, dict):
+        return None, [
+            CoverageGap(league.key, "boxscore.absent", "no boxscore container", game.game_id)
+        ]
+    players = boxscore.get("players") or []
+    by_side: Dict[str, Dict[str, Any]] = {}
+    for team_block in players:
+        if not isinstance(team_block, dict):
+            continue
+        team = team_block.get("team") or {}
+        side = str(team_block.get("homeAway") or "").strip().lower()
+        if side not in {"home", "away"}:
+            # Older payloads carry no ``homeAway``; resolve by team id against
+            # the game rather than by array position, the same rule the
+            # scoreboard parser follows.
+            resolved = team_ref_id(team)
+            if resolved == game.home_team_id:
+                side = "home"
+            elif resolved == game.away_team_id:
+                side = "away"
+            else:
+                continue
+        stats = _box_stats(team_block)
+        if stats:
+            by_side[side] = {"team_id": team_ref_id(team) or "", "stats": stats}
+    if set(by_side) != {"home", "away"}:
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "boxscore.teams",
+                f"box score carries {sorted(by_side)} not both sides",
+                game.game_id,
+            )
+        )
+        return None, gaps
+    home = TeamBox(str(by_side["home"]["team_id"]), "home", by_side["home"]["stats"])
+    away = TeamBox(str(by_side["away"]["team_id"]), "away", by_side["away"]["stats"])
+    required = BOX_SCORE_REQUIRED.get(
+        "basketball" if league.sport is Sport.BASKETBALL else league.sport.value, ()
+    )
+    missing = tuple(
+        name
+        for name in required
+        if home.stat(name) is None or away.stat(name) is None
+    )
+    if missing:
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "boxscore.statistics",
+                "missing required statistics: " + ", ".join(missing),
+                game.game_id,
+            )
+        )
+    possessions = None if missing else possessions_from_box(league.key, home, away)
+    home_rating = away_rating = None
+    if possessions and possessions > 0.0 and game.actual is not None:
+        home_rating = 100.0 * float(game.actual.home_score) / possessions
+        away_rating = 100.0 * float(game.actual.away_score) / possessions
+    return (
+        GameBox(
+            game_id=game.game_id,
+            home=home,
+            away=away,
+            possessions=possessions,
+            home_offensive_rating=home_rating,
+            away_offensive_rating=away_rating,
+            missing=missing,
+        ),
+        gaps,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Predictor (FPI/BPI-shaped) parsing
 # ---------------------------------------------------------------------------
 

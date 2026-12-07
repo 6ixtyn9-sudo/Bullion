@@ -289,6 +289,12 @@ class Observation:
     #: the market on exactly the fixtures both priced; rows without it are
     #: skipped by the book comparison instead of being scored against nothing.
     book_probability: Optional[float] = None
+    #: The same devigged probability from the fixture's OPENING pre-tip
+    #: snapshot, when one exists (see ``Store.opening_pre_tip_side_prices``).
+    #: ``None`` means "no opening quote": a fixture whose only pre-tip snapshot
+    #: is its close has no measurable movement, and must not be silently
+    #: credited with one by copying the close.
+    book_probability_open: Optional[float] = None
 
 
 def _class_frequency_baseline(
@@ -566,6 +572,25 @@ class CalibrationReport:
     #: refitting anything.
     book_benchmark_se: Optional[float] = None
     book_benchmark_threshold: Optional[float] = None
+    #: The same paired comparison against each fixture's OPENING pre-tip price
+    #: instead of its closing one. Same fixtures, same fold-fitted model
+    #: probabilities — only the benchmark price differs, so the two deltas are
+    #: comparable and their difference is the price movement, not a skill change.
+    #:
+    #: This exists because a model can only fairly be asked to beat a price it
+    #: could have bet at. The close is the sharpest number in the market and the
+    #: latest; a model that trails the close but beats the open is not a broken
+    #: model, it is a model whose edge the market already took. Keeping the two
+    #: verdicts separate and both published is what lets a reader tell those
+    #: apart, and it is deliberately NOT a second gate: ``beats_book`` remains
+    #: the close verdict, so no lane's admission rule changed when this arrived.
+    opening_book_brier: Optional[float] = None
+    paired_model_brier_vs_open: Optional[float] = None
+    n_book_games_open: int = 0
+    #: How many paired fixtures carried BOTH an opening and a closing snapshot
+    #: that differ. Only those can show movement; the rest are one-snapshot
+    #: fixtures where open == close by construction.
+    n_book_games_moved: int = 0
     reasons: List[str] = field(default_factory=list)
     calibration_inputs: Optional[Dict[str, Optional[int]]] = None
 
@@ -586,6 +611,19 @@ class CalibrationReport:
         if self.book_brier is None or self.paired_model_brier is None:
             return None
         return self.paired_model_brier - self.book_brier
+
+    @property
+    def brier_delta_vs_open(self) -> Optional[float]:
+        """Model minus OPENING book Brier: positive means the opening was sharper.
+
+        The pair to :attr:`brier_delta`. On the same fixtures and the same
+        model probabilities, ``brier_delta < brier_delta_vs_open`` means the
+        line moved toward the model (the model was early); the reverse means it
+        moved away.
+        """
+        if self.opening_book_brier is None or self.paired_model_brier_vs_open is None:
+            return None
+        return self.paired_model_brier_vs_open - self.opening_book_brier
 
     def calibrate(self, probability: float, selection: str = "") -> float:
         """Calibrated probability for one selection of this segment.
@@ -700,6 +738,28 @@ class CalibrationReport:
             "brier_delta_vs_book": (
                 None if self.brier_delta is None else round(self.brier_delta, 6)
             ),
+            # A SECOND verdict, not a second gate. "beat the close" and "beat
+            # the open" answer different questions and both are published; the
+            # admission rule still reads ``beats_book`` above. A receipt that
+            # omits these keys was frozen before opening capture existed, and a
+            # reader must treat absence as "not measured", never as "tied".
+            "opening_book_brier": (
+                None
+                if self.opening_book_brier is None
+                else round(self.opening_book_brier, 6)
+            ),
+            "paired_model_brier_vs_open": (
+                None
+                if self.paired_model_brier_vs_open is None
+                else round(self.paired_model_brier_vs_open, 6)
+            ),
+            "brier_delta_vs_open": (
+                None
+                if self.brier_delta_vs_open is None
+                else round(self.brier_delta_vs_open, 6)
+            ),
+            "n_book_games_open": self.n_book_games_open,
+            "n_book_games_moved": self.n_book_games_moved,
             "beats_book": self.beats_book,
             "book_benchmark_implausible": self.book_benchmark_implausible,
             "book_benchmark_se": (
@@ -785,12 +845,14 @@ class CalibrationBook:
         game_id: str = "",
         selection: str = "",
         book_probability: Optional[float] = None,
+        book_probability_open: Optional[float] = None,
     ) -> None:
         book = None if book_probability is None else float(book_probability)
+        opening = None if book_probability_open is None else float(book_probability_open)
         self._rows.setdefault(tuple(segment), []).append(
             Observation(
                 tuple(segment), float(probability), outcome, str(result_day),
-                str(game_id or ""), str(selection or ""), book,
+                str(game_id or ""), str(selection or ""), book, opening,
             )
         )
 
@@ -804,6 +866,7 @@ class CalibrationBook:
                 observation.game_id,
                 observation.selection,
                 observation.book_probability,
+                observation.book_probability_open,
             )
 
     def settled(self, segment: Tuple[str, str, str, str], as_of_day: str) -> List[Observation]:
@@ -955,6 +1018,47 @@ class CalibrationBook:
             and delta is not None
         ):
             report.beats_book = delta < 0.0
+        # The same comparison against the OPENING price. The model side is
+        # reused verbatim: `published` is indexed by position in `book_rows`, so
+        # a row with an opening quote at the same index gets exactly the
+        # probability the model published for that fixture. Recomputing the fold
+        # fit here would produce a different number for the same row and destroy
+        # the only thing that makes the two deltas comparable.
+        open_positions = [
+            index
+            for index, row in enumerate(book_rows)
+            if row.book_probability_open is not None
+            and 0.0 < float(row.book_probability_open) < 1.0
+        ]
+        open_rows = [book_rows[index] for index in open_positions]
+        open_weights = [book_weights[index] for index in open_positions]
+        open_games = {row.game_id for row in open_rows if row.game_id}
+        report.n_book_games_open = 0 if missing_game_id else len(open_games)
+        moved = {
+            book_rows[index].game_id
+            for index in open_positions
+            if abs(
+                float(book_rows[index].book_probability)
+                - float(book_rows[index].book_probability_open)
+            )
+            > 1e-9
+        }
+        report.n_book_games_moved = 0 if missing_game_id else len(moved)
+        if open_rows:
+            report.opening_book_brier = brier_score(
+                [
+                    (float(row.book_probability_open), int(row.outcome))
+                    for row in open_rows
+                ],
+                open_weights,
+            )
+            report.paired_model_brier_vs_open = brier_score(
+                [
+                    (published[index], int(book_rows[index].outcome))
+                    for index in open_positions
+                ],
+                open_weights,
+            )
         # A "book" that scores worse than an uninformative uniform split is not
         # a book: no real devigged quote is anti-predictive on a settled sample,
         # so the paired prices must have come from the wrong snapshot or the
