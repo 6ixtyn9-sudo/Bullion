@@ -32,6 +32,12 @@ from . import (
 
 #: Symmetric home factor + damped Gamma-Poisson MAP fit (see ``fit_ratings``).
 SOURCE = "nhl_poisson"
+#: Upper bound (goals) on the margin edge the fitted home factor may imply.
+#: The rate clamp at 1.35 permits ``lr*(sqrt(1.35)-1/sqrt(1.35))`` ~ +0.87
+#: goals at the NHL scoring level; real home ice is ~+0.25-0.4 goals. At
+#: lr~2.9 this constant gives hf_max ~ 1.229 — it trims the ceiling a little
+#: where hockey actually prices margins, and never binds on a healthy fit.
+MAX_HOME_MARGIN_EDGE = 0.6
 #: Shrinkage prior (pseudo-games) for the NHL fit, chosen by the {2,4,8,12,16}
 #: sweep on the NHL train split only and confirmed on the untouched holdout
 #: (Brier 0.2495 at 16 vs 0.2546 at the global default 4). Hockey's weak
@@ -102,7 +108,12 @@ def forecast(
     reference_day: str,
 ) -> List[Forecast]:
     """Model probabilities for every quoted NHL line. Prices are attached later."""
-    ratings = fit_ratings(results, reference_day=reference_day, prior_weight=PRIOR_WEIGHT)
+    ratings = fit_ratings(
+        results,
+        reference_day=reference_day,
+        prior_weight=PRIOR_WEIGHT,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
+    )
     if not ratings.get("n"):
         return []
     fit_params = model_fit_params(
@@ -111,6 +122,7 @@ def forecast(
         prior_weight=PRIOR_WEIGHT,
         half_life_days=120.0,
         iterations=25,
+        max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
         ot_home_win_share=OT_HOME_WIN_SHARE,
     )
     home_rate, away_rate = rates_for(ratings, game.home_team_id, game.away_team_id,
