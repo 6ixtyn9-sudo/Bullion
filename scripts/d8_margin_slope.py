@@ -34,6 +34,7 @@ import argparse
 import glob
 import json
 import os
+import random
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -56,6 +57,114 @@ def ols(xs: List[float], ys: List[float]) -> Tuple[int, float, float, float]:
     intercept = mean_y - slope * mean_x
     syy = sum((y - mean_y) ** 2 for y in ys)
     return n, intercept, slope, (sxy * sxy) / (sxx * syy)
+
+
+def se_slope(xs: List[float], ys: List[float], slope: float) -> Tuple[Optional[float], Optional[float]]:
+    """OLS standard error of ``slope`` and the ~2-sigma minimum detectable effect.
+
+    ``slope`` must be the OLS slope of ``ys ~ xs`` in the SAME orientation as
+    the (xs, ys) passed here - mixing a sign-flipped slope with raw-orientation
+    covariance adds instead of subtracting in SSE and inflates the se.
+    """
+    n = len(xs)
+    mean_x, mean_y = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    syy = sum((y - mean_y) ** 2 for y in ys)
+    sse = syy - slope * sxy
+    if n <= 2 or sxx <= 0.0 or sse <= 0.0:
+        return None, None
+    se = (sse / (n - 2) / sxx) ** 0.5
+    return se, 2.0 * se
+
+
+def paired_rows(
+    games_old: Dict[str, Dict[str, Any]], games_new: Dict[str, Dict[str, Any]]
+) -> Tuple[List[float], List[float], List[float], int, float]:
+    """Per-fixture ``(line, model_old, model_new)`` for games present in both.
+
+    The line is the OLD generation's main spread line, sign-normalized by the
+    old spread regression; games whose main line moved between generations are
+    skipped, so the paired delta measures the model's response at fixed x and
+    not market movement.
+    """
+    probe = []
+    for game in games_old.values():
+        anchor = game.get("_spread_main")
+        row = game.get("_ml_any")
+        if anchor is None or row is None or not row.get("expected_margin"):
+            continue
+        probe.append((anchor["book"]["line"], row["expected_margin"]))
+    sign = 1.0
+    if len(probe) > 10:
+        _, _, b_probe, _ = ols([p[0] for p in probe], [p[1] for p in probe])
+        sign = 1.0 if b_probe > 0 else -1.0
+    lines: List[float] = []
+    old: List[float] = []
+    new: List[float] = []
+    skipped = 0
+    for gid, game in games_old.items():
+        game_new = games_new.get(gid)
+        if game_new is None:
+            continue
+        anchor, row = game.get("_spread_main"), game.get("_ml_any")
+        anchor_n, row_n = game_new.get("_spread_main"), game_new.get("_ml_any")
+        if anchor is None or row is None or anchor_n is None or row_n is None:
+            continue
+        if not row.get("expected_margin") or not row_n.get("expected_margin"):
+            continue
+        line = anchor["book"]["line"]
+        if line != anchor_n["book"]["line"]:
+            skipped += 1
+            continue
+        lines.append(sign * line)
+        old.append(row["expected_margin"])
+        new.append(row_n["expected_margin"])
+    return lines, old, new, skipped, sign
+
+
+def paired_compare(
+    lines: List[float],
+    old: List[float],
+    new: List[float],
+    boots: int = 2000,
+    seed: int = 20261206,
+) -> Dict[str, Any]:
+    """Bootstrap the slope delta over the SAME fixtures (seeded, deterministic).
+
+    Two independent slope estimates on one window share the fixture draw, so
+    their difference is decided by which fixtures happened to be in the window;
+    resampling fixtures keeps the draw identical across the pair and gives the
+    delta a standard error and a paired z. Grade: z >= 2 = confirmed; anything
+    less is recorded as direction-consistent-but-not-confirmed, never as proof.
+    """
+    n, _, b_o, _ = ols(lines, old)
+    _, _, b_n, _ = ols(lines, new)
+    rng = random.Random(seed)
+    size = len(lines)
+    deltas = []
+    for _ in range(boots):
+        pick = [rng.randrange(size) for _ in range(size)]
+        xs = [lines[i] for i in pick]
+        _, _, d_old, _ = ols(xs, [old[i] for i in pick])
+        _, _, d_new, _ = ols(xs, [new[i] for i in pick])
+        deltas.append(d_new - d_old)
+    mean = sum(deltas) / boots
+    sd = (sum((d - mean) ** 2 for d in deltas) / boots) ** 0.5
+    delta = b_n - b_o
+    z = delta / sd if sd > 0 else 0.0
+    return {
+        "n": n,
+        "slope_old": round(b_o, 4),
+        "slope_new": round(b_n, 4),
+        "delta": round(delta, 4),
+        "delta_se": round(sd, 4),
+        "paired_z": round(z, 2),
+        "mde_2sigma": round(2 * sd, 4) if sd else None,
+        "boots": boots,
+        "seed": seed,
+        "grade": "confirmed" if z >= 2.0 else "direction consistent, not confirmed",
+    }
 
 
 def lane_games(localdata: Path, lane: str) -> Dict[str, Dict[str, Any]]:
@@ -158,13 +267,17 @@ def analyse(localdata: Path, lane: str, out: Optional[str]) -> Dict[str, Any]:
         sign = 1.0 if slope > 0 else -1.0
         n_r, intercept, slope, r2 = ols([sign * k for k in market], model)
         gap = sum(m - sign * k for m, k in zip(model, market)) / n_r
+        se, mde = se_slope([sign * k for k in market], model, slope)
+        se_txt = f", se(b)={se:.4f}, MDE@2s={mde:.4f} ({mde / abs(slope):.0%} rel)" if se else ""
         print(f"  [spread_main_line sigma-free] n={n_r}: margin ~ {slope:.4f} * line"
-              f" + {intercept:+.2f}  (r2={r2:.4f}, line sign x{sign:+.0f})"
+              f" + {intercept:+.2f}  (r2={r2:.4f}, line sign x{sign:+.0f}{se_txt})"
               f"  mean(model-line)={gap:+.2f} pts")
         routes["spread_main_line"] = {
             "n": n_r, "slope": round(slope, 4), "intercept": round(intercept, 2),
             "r2": round(r2, 4), "line_sign": int(sign),
             "mean_model_minus_line": round(gap, 2),
+            "slope_se": round(se, 4) if se else None,
+            "mde_2sigma": round(mde, 4) if mde else None,
         }
     else:
         print("  [spread_main_line] too few main-line rows in the receipts")
@@ -180,8 +293,35 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--localdata", default="localdata", type=Path)
     parser.add_argument("--lane", default="ncaa_m")
     parser.add_argument("--out", default=None, help="write the evidence as JSON")
+    parser.add_argument(
+        "--compare-with", default=None, type=Path,
+        help="second localdata root holding the other receipt generation; pairs "
+        "per fixture and bootstraps the slope delta (the acceptance printout)",
+    )
+    parser.add_argument("--boots", default=2000, type=int)
+    parser.add_argument("--seed", default=20261206, type=int)
     args = parser.parse_args(argv)
-    analyse(args.localdata, args.lane, args.out)
+    routes = analyse(args.localdata, args.lane, args.out if not args.compare_with else None)
+    if args.compare_with:
+        games_old = lane_games(args.localdata, args.lane)
+        games_new = lane_games(args.compare_with, args.lane)
+        lines, old, new, skipped, _ = paired_rows(games_old, games_new)
+        print(f"\n=== {args.lane}: paired slope comparison (same fixtures, two generations) ===")
+        if len(lines) > 10:
+            comp = paired_compare(lines, old, new, boots=args.boots, seed=args.seed)
+            comp["skipped_line_moves"] = skipped
+            print(f"  n_paired={comp['n']} (skipped {skipped} line moves)"
+                  f"  slope {comp['slope_old']} -> {comp['slope_new']}"
+                  f"  delta={comp['delta']:+.4f}")
+            print(f"  bootstrap(B={comp['boots']}, seed={comp['seed']}):"
+                  f"  delta se={comp['delta_se']}  paired z={comp['paired_z']:+.2f}"
+                  f"  MDE@2sigma={comp['mde_2sigma']}")
+            print(f"  grade: {comp['grade']} (confirmed only at paired z>=2)")
+            if args.out:
+                payload = {"lane": args.lane, "routes": routes, "paired_comparison": comp}
+                Path(args.out).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        else:
+            print(f"  too few paired fixtures with an unchanged main line ({len(lines)})")
     return 0
 
 

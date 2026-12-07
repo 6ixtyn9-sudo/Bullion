@@ -87,7 +87,14 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: pw. Judge: the walk-forward sweep plus the same-189-game slope re-run at
 #: pw=2. Pass: >= 5% RELATIVE slope improvement and NO settled-Brier
 #: regression. A material slope DECREASE contradicts the pinned mechanism:
-#: investigate before re-pinning anything.
+#: investigate before re-pinning anything. The pass is an acceptance, not a
+#: confirmation: se(b) ~ 0.052 on the current 189 fixtures makes a 5% bar a
+#: ~0.35-sigma event under the null, so attach the paired/bootstrap comparison
+#: over the SAME fixtures (scripts/d8_margin_slope.py --compare-with, seeded)
+#: and grade it: paired z >= 2 = confirmed; z < 2 = "direction consistent, not
+#: confirmed at n=189". Minimum detectable effect on this window is ~0.10
+#: absolute (~28% relative) - confirming smaller effects needs a bigger
+#: settled window, not a lower bar.
 PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 2.0, "ncaa_w": 6.0}
 #: Rating half-life in days: the NBA/WNBA play a compact schedule, college
 #: rosters and form move faster within a season.
