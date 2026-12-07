@@ -41,7 +41,9 @@ from . import (
     DEFAULT_PRIOR_WEIGHT,
     Result,
     anchored_residual_sigmas,
+    attach_fit_params,
     fit_ratings,
+    model_fit_params,
     normal_cdf,
     normal_line_probs,
     normal_ppf,
@@ -386,6 +388,20 @@ def forecast(
         )
         source = EMPIRICAL_SOURCE
 
+    # Model-fit disclosure (D3): same key set as every engine, joinable across
+    # lanes. A BPI payload that priced from the predictor alone (no settled
+    # history yet) discloses ``None`` for every fitted field.
+    fit_params = model_fit_params(
+        surface=source,
+        ratings=ratings,
+        prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
+        half_life_days=HALF_LIFE_DAYS.get(game.league, 120.0) if ratings else None,
+        iterations=25 if ratings else None,
+        sigma_margin=sigma_margin,
+        sigma_total=sigma_total,
+        posted_line_model_weight=model_weight,
+    )
+
     if expected_margin is None:
         # Last resort for a BPI payload that carries a probability but no
         # projected score: invert the win probability onto the margin axis.
@@ -506,6 +522,7 @@ def forecast(
                     expected_margin=round(margin, 4),
                 )
             )
+    attach_fit_params(forecasts, fit_params)
     return forecasts
 
 

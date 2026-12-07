@@ -430,6 +430,13 @@ class Forecast:
     calibrated_probability: Optional[float] = None
     calibration: Dict[str, Any] = field(default_factory=dict)
     eligibility: Dict[str, Any] = field(default_factory=dict)
+    #: Fitted model state that produced ``raw_probability``: home_factor,
+    #: league_rate, sigma_margin/sigma_total (where the sport prices one),
+    #: prior_weight, half_life_days, iterations, n, max_home_margin_edge,
+    #: rho (soccer), surface. Provider-only surfaces that priced from a
+    #: predictor payload without a fit stamp ``None`` for every fitted field.
+    #: Disclosure, never a gate input: nothing reads this to decide.
+    fit_params: Dict[str, Any] = field(default_factory=dict)
     role: Optional[str] = None
 
     def __post_init__(self) -> None:

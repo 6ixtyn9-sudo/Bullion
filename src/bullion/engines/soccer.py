@@ -19,11 +19,14 @@ from typing import List, Sequence, Tuple
 
 from ..models import BookQuote, Forecast, Game
 from . import (
+    DEFAULT_PRIOR_WEIGHT,
     MAX_GOALS,
     Result,
+    attach_fit_params,
     conditional_win,
     decay_weight,
     fit_ratings,
+    model_fit_params,
     poisson_pmf,
     quoted_lines,
     rates_for,
@@ -163,6 +166,14 @@ def forecast(
         ratings, game.home_team_id, game.away_team_id, neutral=game.neutral_site
     )
     rho = fit_rho(results, ratings, reference_day=reference_day, half_life_days=half_life_days)
+    fit_params = model_fit_params(
+        surface=SOURCE,
+        ratings=ratings,
+        prior_weight=DEFAULT_PRIOR_WEIGHT,
+        half_life_days=half_life_days,
+        iterations=25,
+        rho=rho,
+    )
     matrix = score_matrix(home_rate, away_rate, rho)
     home, draw, away = _one_x_two(matrix)
     expected_total = sum(
@@ -236,4 +247,5 @@ def forecast(
                     expected_margin=round(expected_margin, 4),
                 )
             )
+    attach_fit_params(forecasts, fit_params)
     return forecasts
