@@ -16,7 +16,13 @@ bound off = ``None``, the historical 1.35 rate clamp), over one day's card:
   them sit inside the leg band (default 1.20-3.00);
 * mean model probability minus the two-sided devigged book probability on
   the moneyline (location; positive = over-confidence in favourites/home);
-* mean ``expected_margin`` (the home-oriented fixture margin).
+* mean ``expected_margin`` (the home-oriented fixture margin);
+* the per-game clamp pair: the disclosed ``home_factor`` (bound on) beside
+  the unbounded fit's and ``hf_max``, with the margin shave the bound
+  applies - the disclosure a receipt's ``model_fit`` cannot give, since the
+  engine clamps before writing and ``home_factor == home_factor_max`` is
+  the signature of an active bound whether the underlying fit wanted 1.10
+  or 1.23.
 
 It measures the model layer only: the gate layer (``worse_than_book``, caps,
 cutoffs) is unchanged by P1, so any supply difference comes from the changed
@@ -36,7 +42,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -108,6 +114,77 @@ def _location(priced: List[Any], quotes_by_game: Dict[str, List[Any]]) -> Option
     return round(sum(deltas) / len(deltas), 4) if deltas else None
 
 
+def _round_mean(values) -> Optional[float]:
+    vals = [v for v in values if v is not None]
+    return round(sum(vals) / len(vals), 6) if vals else None
+
+
+def _shave_pair(
+    on_fits: Dict[str, Dict[str, Any]],
+    off_fits: Dict[str, Dict[str, Any]],
+    on_priced: List[Any],
+    off_priced: List[Any],
+) -> Dict[str, Any]:
+    """The per-fixture clamp pair a receipt cannot show.
+
+    The engine clamps ``home_factor = min(home_factor, hf_max)`` before the
+    receipt is written, so a disclosed ``home_factor == home_factor_max`` is
+    the signature of an active bound but cannot say whether the underlying fit
+    wanted 1.10 or 1.23. This joins the bound-on and bound-off runs per game
+    and discloses both values beside ``hf_max`` and the margin shave.
+    """
+
+    def margins(priced: List[Any]) -> Dict[str, float]:
+        out: Dict[str, float] = {}
+        for row in priced:
+            if row.market == "moneyline" and row.expected_margin is not None:
+                out.setdefault(row.game_id, row.expected_margin)
+        return out
+
+    margin_on, margin_off = margins(on_priced), margins(off_priced)
+    rows: List[Dict[str, Any]] = []
+    for gid, fit in on_fits.items():
+        fit_off = off_fits.get(gid)
+        if fit_off is None or gid not in margin_on or gid not in margin_off:
+            continue
+        rows.append(
+            {
+                "game_id": gid,
+                "home_factor_disclosed": fit.get("home_factor"),
+                "home_factor_unbounded": fit_off.get("home_factor"),
+                "home_factor_max": fit.get("home_factor_max"),
+                "shave_pts": round(margin_off[gid] - margin_on[gid], 4),
+            }
+        )
+    clamped = [
+        r
+        for r in rows
+        if r["home_factor_unbounded"] is not None
+        and r["home_factor_max"] is not None
+        and r["home_factor_unbounded"] > r["home_factor_max"]
+    ]
+    shaves = [r["shave_pts"] for r in rows]
+    return {
+        "n_paired": len(rows),
+        "n_clamped": len(clamped),
+        "home_factor_max": rows[0]["home_factor_max"] if rows else None,
+        "home_factor_disclosed_mean": _round_mean(r["home_factor_disclosed"] for r in rows),
+        "home_factor_unbounded_mean": _round_mean(r["home_factor_unbounded"] for r in rows),
+        "home_factor_unbounded_max": max(
+            (r["home_factor_unbounded"] for r in rows if r["home_factor_unbounded"] is not None),
+            default=None,
+        ),
+        "shave_pts_mean": _round_mean(shaves),
+        "shave_pts_max": round(max(shaves), 4) if shaves else None,
+        "note": (
+            "home_factor_disclosed comes from the bound-on run and equals "
+            "min(home_factor_unbounded, home_factor_max) by the engine clamp "
+            "(engines/__init__.py); shave_pts is bound_off margin minus "
+            "bound_on margin - the margin the bound removes from that fixture."
+        ),
+    }
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", required=True, help="path to the warehouse SQLite db")
@@ -143,9 +220,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             game.game_id: store.quotes_for_game(game.game_id) for game in games
         }
 
-        def run(bound: Optional[float]) -> List[Any]:
+        def run(bound: Optional[float]) -> Tuple[List[Any], Dict[str, Dict[str, Any]]]:
             original = getattr(engine, "MAX_HOME_MARGIN_EDGE", None)
             setattr(engine, "MAX_HOME_MARGIN_EDGE", bound)
+            fits: Dict[str, Dict[str, Any]] = {}
             try:
                 priced = []
                 for game in games:
@@ -156,15 +234,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                         reference_day=day,
                     )
                     if forecasts:
+                        fit = getattr(forecasts[0], "fit_params", None)
+                        if fit:
+                            fits[game.game_id] = dict(fit)
                         priced.extend(
                             attach_quotes(forecasts, quotes_by_game.get(game.game_id) or [])
                         )
-                return priced
+                return priced, fits
             finally:
                 setattr(engine, "MAX_HOME_MARGIN_EDGE", original)
 
-        on = run(getattr(engine, "MAX_HOME_MARGIN_EDGE", None))
-        off = run(None)
+        on, on_fits = run(getattr(engine, "MAX_HOME_MARGIN_EDGE", None))
+        off, off_fits = run(None)
 
     evidence = {
         "lane": args.lane,
@@ -172,11 +253,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         "engine_constant": getattr(engine, "MAX_HOME_MARGIN_EDGE", None),
         "bound_on": {**_stats(on), "location_vs_devig": _location(on, quotes_by_game)},
         "bound_off": {**_stats(off), "location_vs_devig": _location(off, quotes_by_game)},
+        "home_factor_pair": _shave_pair(on_fits, off_fits, on, off),
         "note": (
             "bound_on prices with the engine constant; bound_off is the same "
-            "card with max_home_margin_edge=None (historical 1.35 rate clamp). "
-            "Gate layer unchanged; supply differences come from the "
-            "probabilities alone."
+            "card with max_home_margin_edge=None (historical 1.35 rate clamp) - "
+            "the unbounded re-fit. home_factor_pair discloses the per-game "
+            "(disclosed, unbounded, hf_max) triple and the margin shave: a "
+            "receipt's model_fit alone cannot show whether the clamp is active "
+            "or how much edge it removes. Gate layer unchanged; supply "
+            "differences come from the probabilities alone."
         ),
     }
     print(json.dumps(evidence, indent=2))
