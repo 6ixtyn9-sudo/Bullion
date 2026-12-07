@@ -1019,3 +1019,21 @@ def test_any_blocker_counts_measures_reach_first_blocker_measures_the_partition(
     assert run.diagnostics["any_blocker_counts"]["prior_roi_insufficient_sample"] > (
         run.diagnostics["first_blocker_counts"]["prior_roi_insufficient_sample"]
     )
+
+
+def test_policy_carries_the_model_constants_and_election_visibility(tmp_path):
+    """P7: the receipt states the constants it froze under, beside the election.
+
+    The spread/total Brier ride along as EVIDENCE (the election still reads the
+    ML), and the margin bound / anchor weight are recorded so a later reader
+    can tell which model constants priced the card without re-fitting.
+    """
+    _run_with_probe(tmp_path)
+    policy = _frozen_policy(tmp_path)
+    # nhl lane: goals-scale bound, no posted-line anchor.
+    assert policy["max_home_margin_edge"] == 0.6
+    assert policy["ml_anchor_weight"] is None
+    # Election evidence: ML remains the input; spread/total are carried beside it.
+    assert isinstance(policy["surface_election_brier_by_source"], dict)
+    assert isinstance(policy["surface_election_spread_brier_by_source"], dict)
+    assert isinstance(policy["surface_election_total_brier_by_source"], dict)

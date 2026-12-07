@@ -357,6 +357,10 @@ def pick_row(forecast: Forecast, day: str) -> Dict[str, Any]:
         # it. Empty only for forecasts built outside an engine (tests, replay).
         "model_fit": dict(forecast.fit_params),
         "training_outcome_rows": int(forecast.calibration.get("n") or 0),
+        # Reader trap (documented, kept): this counts calibration OUTCOME ROWS
+        # (one per side per market), not games - the game count is
+        # calibration.n_games. The population labels the calibration block
+        # carries are the authority on what each number means.
         "book": _book_row(forecast),
         "prediction": {
             "provider": "espn",
@@ -1363,7 +1367,9 @@ def decision_cutoff(league: League, day: str, scheduled_utc: Iterable[str]) -> O
     usable = [tick for tick in candidates if tick <= deadline]
     if not usable:
         # No scheduled scan exists far enough before tip. Fall back to the lane
-        # publication hour so the decision stays deterministic and pre-tip.
+        # publication hour so the decision stays deterministic; PRE-TIP is
+        # enforced downstream by attach_quotes raising on a post-tip quote,
+        # not by this branch.
         return sast_cutoff_utc(day, league.cutoff_hour_sast)
     return to_utc_z(max(usable))
 
@@ -2412,6 +2418,12 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     consecutive days is counted once, and only legs whose snapshot lets us
     devig the book's own price are paired — a one-sided quote has no fair price
     to compare against. Returns ``None`` when nothing can be paired.
+
+    Population warning (D4/D7): this is a BOUGHT-LEGS population - a third
+    Brier number, neither the cap input nor the paired verdict. It sits beside
+    per-segment numbers with different populations; the calibration block's
+    population labels and the README's "Which Brier is authoritative" section
+    are the authority on which one answers what.
     """
     seen: set[Tuple[Any, ...]] = set()
     model_pairs: List[Tuple[float, int]] = []
