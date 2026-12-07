@@ -40,7 +40,13 @@ TICKET_SCHEMA = "magolide.paper_ticket_receipt"
 PERFORMANCE_SCHEMA = "magolide.paper_ticket_performance"
 NO_BET_SCHEMA = "magolide.no_bet_decision"
 # Version of the frozen pick-row shape, independent of receipt kind.
-RECEIPT_SCHEMA_VERSION = 1
+# Bumped 1 -> 2 (D3/D6 disclosure): v2 rows add ``margin_orientation`` and
+# ``model_fit``. The v1 shape stays pinned in
+# ``tests/test_receipt_schema.py`` — never alter an existing entry; a changed
+# pick shape requires a new version. Nothing in ``src/`` reads the field (it
+# is write-only provenance), and ``replay.py`` gates on the receipt-level
+# ``schema_version`` (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged.
+RECEIPT_SCHEMA_VERSION = 2
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -342,6 +348,14 @@ def pick_row(forecast: Forecast, day: str) -> Dict[str, Any]:
         },
         "expected_margin": forecast.expected_margin,
         "expected_total": forecast.expected_total,
+        # D6 disclosure: ``expected_margin`` is the HOME-team fixture margin on
+        # every row of a game (moneyline both sides, all spread lines). The
+        # value is unchanged; this key only says so at the row level.
+        "margin_orientation": "home",
+        # D3 disclosure: the fitted state behind raw_probability (home factor,
+        # league rate, sigmas, priors, n). Read-only provenance; no gate reads
+        # it. Empty only for forecasts built outside an engine (tests, replay).
+        "model_fit": dict(forecast.fit_params),
         "training_outcome_rows": int(forecast.calibration.get("n") or 0),
         "book": _book_row(forecast),
         "prediction": {

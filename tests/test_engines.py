@@ -1091,3 +1091,50 @@ def test_base_rate_and_cap_judge_the_published_probability_not_the_raw_tilt():
     assert thin.oos_brier is None
     assert thin.sufficient is False
     assert "not_better_than_base_rate" in thin.reasons
+
+
+# ---------------------------------------------------------------------------
+# Model-fit disclosure (D3) — one uniform shape across all four engines
+# ---------------------------------------------------------------------------
+
+MODEL_FIT_KEYS = frozenset({
+    "surface", "home_factor", "home_factor_max", "league_rate", "prior_weight",
+    "half_life_days", "iterations", "n", "max_home_margin_edge",
+    "sigma_margin", "sigma_total", "rho", "posted_line_model_weight",
+    "ot_home_win_share",
+})
+
+
+def test_model_fit_shape_is_uniform_across_engines():
+    """Every engine stamps the SAME model_fit key set on every forecast.
+
+    Receipts join across lanes on model_fit, so a sport that does not price a
+    quantity must disclose ``None`` for it rather than omit the key — the deep
+    shape is what makes D3's disclosure auditable without per-sport readers.
+    """
+    cases = [
+        (nhl_engine, "nhl"),
+        (soccer_engine, "eng.1"),
+        (football_engine, "nfl"),
+        (import_basketball_engine(), "nba"),
+    ]
+    for engine, league in cases:
+        forecasts = engine.forecast(
+            _game(league), _quotes(league), results=_results(league),
+            reference_day="2026-11-30",
+        )
+        assert forecasts, league
+        for forecast in forecasts:
+            assert frozenset(forecast.fit_params) == MODEL_FIT_KEYS, (
+                f"{engine.__name__} {forecast.market}/{forecast.selection}: "
+                f"{sorted(frozenset(forecast.fit_params) ^ MODEL_FIT_KEYS)}"
+            )
+            assert forecast.fit_params["surface"] == forecast.source
+            assert forecast.fit_params["n"] and forecast.fit_params["n"] > 0
+            assert forecast.fit_params["home_factor"] is not None
+
+
+def import_basketball_engine():
+    from bullion.engines import basketball
+
+    return basketball

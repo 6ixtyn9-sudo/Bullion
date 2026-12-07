@@ -15,12 +15,24 @@ from bullion.tickets import RECEIPT_SCHEMA_VERSION, freeze_receipt, pick_row
 from .test_tickets_and_replay import _pool
 
 # Never alter an existing entry: a changed pick shape requires a new version.
+# v1 is the frozen 2026-11-27 shape (and every receipt frozen before the v2
+# bump); v2 adds the D3/D6 disclosure keys (margin_orientation, model_fit).
 PICK_KEYS_BY_VERSION = {
     1: frozenset({
         "forecast_id", "pick_id", "date", "game_id", "league", "scheduled_utc",
         "home", "away", "market", "period", "selection", "line", "role", "model",
         "source", "raw_probability", "calibrated_probability", "push_probability",
         "alternative_probabilities", "expected_margin", "expected_total",
+        "training_outcome_rows", "book", "prediction", "calibration",
+        "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
+        "grade_status", "outcome", "paper_only",
+    }),
+    2: frozenset({
+        "forecast_id", "pick_id", "date", "game_id", "league", "scheduled_utc",
+        "home", "away", "market", "period", "selection", "line", "role", "model",
+        "source", "raw_probability", "calibrated_probability", "push_probability",
+        "alternative_probabilities", "expected_margin", "expected_total",
+        "margin_orientation", "model_fit",
         "training_outcome_rows", "book", "prediction", "calibration",
         "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
         "grade_status", "outcome", "paper_only",
@@ -64,6 +76,38 @@ NESTED_KEYS_BY_VERSION = {
         "prediction": frozenset({
             "frozen", "model", "observed_utc", "provider",
         }),
+    },
+    2: {
+        "calibration": frozenset({
+            "base_rate_brier", "beats_book", "book_benchmark_implausible",
+            "book_benchmark_se", "book_benchmark_threshold", "book_brier",
+            "brier_cap", "brier_delta_vs_book", "brier_score", "calibration_inputs",
+            "calibration_version", "minimum_samples", "n", "n_book_games", "n_games",
+            "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
+            "skill_vs_base_rate", "status", "sufficient_for_accas",
+        }),
+        "eligibility": frozenset({
+            "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",
+            "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
+            "model_brier", "prior_roi_cold_start_provisional", "reasons",
+        }),
+        "price_evidence": frozenset({
+            "book", "observed_utc", "selected_decimal_price",
+        }),
+        "book": frozenset({
+            "book", "frozen", "game_id", "line", "main_line", "market",
+            "observed_utc", "operational_validation", "period", "pre_match",
+            "price_provenance", "provider", "selected_decimal_price", "side_prices",
+            "source_modified_utc", "source_permission",
+        }),
+        "prediction": frozenset({
+            "frozen", "model", "observed_utc", "provider",
+        }),
+        # The pin test runs on engine-less hand-built rows, whose model_fit is
+        # empty; the DEEP shape every engine must stamp (one uniform key set
+        # across all four engines) is pinned in test_engines.py
+        # (test_model_fit_shape_is_uniform_across_engines).
+        "model_fit": frozenset(),
     },
 }
 

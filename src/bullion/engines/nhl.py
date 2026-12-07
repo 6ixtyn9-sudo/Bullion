@@ -20,8 +20,10 @@ from ..models import BookQuote, Forecast, Game
 from . import (
     MAX_GOALS,
     Result,
+    attach_fit_params,
     conditional_win,
     fit_ratings,
+    model_fit_params,
     poisson_pmf,
     quoted_lines,
     rates_for,
@@ -103,6 +105,14 @@ def forecast(
     ratings = fit_ratings(results, reference_day=reference_day, prior_weight=PRIOR_WEIGHT)
     if not ratings.get("n"):
         return []
+    fit_params = model_fit_params(
+        surface=SOURCE,
+        ratings=ratings,
+        prior_weight=PRIOR_WEIGHT,
+        half_life_days=120.0,
+        iterations=25,
+        ot_home_win_share=OT_HOME_WIN_SHARE,
+    )
     home_rate, away_rate = rates_for(ratings, game.home_team_id, game.away_team_id,
                                      neutral=game.neutral_site)
     game_day = reference_day
@@ -197,4 +207,5 @@ def forecast(
                     expected_margin=round(expected_margin, 4),
                 )
             )
+    attach_fit_params(forecasts, fit_params)
     return forecasts

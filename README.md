@@ -364,7 +364,11 @@ chunked-transfer `IncompleteRead`, which is an `HTTPException` and not an
 * every leg carries `forecast_id`, `pick_id`, `league`, `game_id`,
   `scheduled_utc`, `home`, `away`, `market`, `period: "full_game"`,
   `selection`, `line`, `raw_probability`, `calibrated_probability`, `book{...}`
-  (with `selected_decimal_price` + `side_prices`), `calibration`, `eligibility`.
+  (with `selected_decimal_price` + `side_prices`), `calibration`, `eligibility`;
+* receipt schema v2 rows add `margin_orientation` (always `"home"` — see the
+  semantic note below) and `model_fit` (the fitted state behind
+  `raw_probability`: home factor, league rate, sigmas, priors, `n` —
+  disclosure only, no gate reads it).
 
 `auto_tickets_performance.json` (`magolide.paper_ticket_performance`) carries
 `history[*].candidate_pool_outcomes` and `history[*].positions[*].legs[*].outcome`
@@ -384,7 +388,11 @@ Neither ever feeds a gate: every decision and replay reads the JSON.
 Semantic notes for cross-sport readers: soccer 1X2 is
 `market="moneyline"` with `selection` in `{home, draw, away}`; hockey pucklines
 and soccer handicaps are `market="spread"` with a **home-oriented** `line`;
-integer lines carry a real `push_probability`.
+integer lines carry a real `push_probability`. `expected_margin` on EVERY row
+of a fixture (moneyline both sides, all spread lines) is the HOME-team model
+margin for that fixture — never the away row's own margin; subtract from the
+home side only. The row-level `margin_orientation: "home"` key says the same
+thing at the row level so the reading does not depend on this paragraph.
 
 ## Settlement, calibration and acca rules
 

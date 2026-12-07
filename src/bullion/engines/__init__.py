@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..models import parse_utc
 
@@ -99,6 +99,14 @@ def fit_ratings(
     iterations: int = 25,
     home_advantage_prior: float = 1.10,
     prior_weight: float = 4.0,
+    #: Upper bound on the margin edge the fitted home factor may imply, in
+    #: SCORING UNITS (goals for hockey/soccer, points for football/basketball).
+    #: The 1.35 rate clamp permits ``lr*(sqrt(1.35)-1/sqrt(1.35))``: +0.45
+    #: goals at the NHL's scoring level, but +21.4 POINTS per game at a
+    #: basketball scoring level of 71. A points-scale league must bound the
+    #: edge itself, not the rate ratio. ``None`` keeps the historical 1.35
+    #: clamp (behaviour-preserving for every existing caller and test).
+    max_home_margin_edge: Optional[float] = None,
 ) -> Dict[str, object]:
     """Regularised attack/defence ratings via weighted iterative fitting.
 
@@ -136,6 +144,7 @@ def fit_ratings(
         return {
             "league_rate": 0.0,
             "home_factor": home_advantage_prior,
+            "home_factor_max": 1.35,
             "attack": {},
             "defence": {},
             "n": 0,
@@ -152,6 +161,16 @@ def fit_ratings(
     home_factor = home_advantage_prior
     # prior_weight pseudo-games at the league's own scoring rate, in goals.
     prior_goals = prior_weight * league_rate
+    # Cap the home factor by the margin edge it may imply, not by a rate
+    # ratio: with the symmetric factor a balanced fixture's expected margin
+    # is ``lr*(s - 1/s)`` (s = sqrt(hf)), so a bound E_max on that margin is
+    # ``s <= (e + sqrt(e^2 + 4))/2`` with ``e = E_max/lr``, and ``hf = s^2``.
+    # Without the parameter this stays the historical 1.35 rate clamp.
+    hf_max = 1.35
+    if max_home_margin_edge is not None and league_rate > 0:
+        e = float(max_home_margin_edge) / league_rate
+        s = (e + math.sqrt(e * e + 4.0)) / 2.0
+        hf_max = s * s
     for _ in range(iterations):
         scale = math.sqrt(home_factor)
         scored: Dict[str, float] = {team: 0.0 for team in teams}
@@ -221,15 +240,74 @@ def fit_ratings(
         if home_expected_base > 0 and away_expected_base > 0:
             raw_hf = (home_goals / home_expected_base) / (away_goals / away_expected_base)
             home_factor = _clamp(
-                home_factor * max(raw_hf / home_factor, 1e-9) ** 0.5, 1.0, 1.35
+                home_factor * max(raw_hf / home_factor, 1e-9) ** 0.5, 1.0, hf_max
             )
     return {
         "league_rate": league_rate,
         "home_factor": home_factor,
+        "home_factor_max": hf_max,
         "attack": attack,
         "defence": defence,
         "n": len(rows),
     }
+
+
+def model_fit_params(
+    *,
+    surface: str,
+    ratings: Optional[Dict[str, Any]] = None,
+    prior_weight: Optional[float] = None,
+    half_life_days: Optional[float] = None,
+    iterations: Optional[int] = None,
+    max_home_margin_edge: Optional[float] = None,
+    sigma_margin: Optional[float] = None,
+    sigma_total: Optional[float] = None,
+    rho: Optional[float] = None,
+    posted_line_model_weight: Optional[float] = None,
+    ot_home_win_share: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Uniform model-fit disclosure for receipts (D3).
+
+    Every engine stamps the SAME key set, so a reader can join ``model_fit``
+    across lanes without knowing which sport priced the fixture; fields the
+    sport does not price (or a provider-only surface that never ran a fit) are
+    ``None`` rather than absent. Disclosure only: nothing reads it to decide.
+    """
+    ratings = ratings or {}
+    return {
+        "surface": surface,
+        "home_factor": (
+            None
+            if ratings.get("home_factor") is None
+            else round(float(ratings["home_factor"]), 4)
+        ),
+        "home_factor_max": (
+            None
+            if ratings.get("home_factor_max") is None
+            else round(float(ratings["home_factor_max"]), 4)
+        ),
+        "league_rate": (
+            None
+            if ratings.get("league_rate") is None
+            else round(float(ratings["league_rate"]), 4)
+        ),
+        "prior_weight": prior_weight,
+        "half_life_days": half_life_days,
+        "iterations": iterations,
+        "n": None if ratings.get("n") is None else int(ratings["n"]),
+        "max_home_margin_edge": max_home_margin_edge,
+        "sigma_margin": None if sigma_margin is None else round(float(sigma_margin), 4),
+        "sigma_total": None if sigma_total is None else round(float(sigma_total), 4),
+        "rho": None if rho is None else round(float(rho), 4),
+        "posted_line_model_weight": posted_line_model_weight,
+        "ot_home_win_share": ot_home_win_share,
+    }
+
+
+def attach_fit_params(forecasts, fit_params: Dict[str, Any]) -> None:
+    """Stamp one fixture's fit disclosure onto every forecast it produced."""
+    for forecast in forecasts:
+        forecast.fit_params = dict(fit_params)
 
 
 def _clamp(value: float, low: float, high: float) -> float:

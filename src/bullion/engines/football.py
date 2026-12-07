@@ -24,7 +24,9 @@ from ..models import BookQuote, Forecast, Game
 from . import (
     DEFAULT_PRIOR_WEIGHT,
     Result,
+    attach_fit_params,
     fit_ratings,
+    model_fit_params,
     normal_cdf,
     normal_line_probs,
     normal_ppf,
@@ -61,6 +63,7 @@ def forecast(
     predictor: Optional[PredictorEvidence] = None,
 ) -> List[Forecast]:
     """Model probabilities for every quoted football line on one surface."""
+    ratings: dict = {}
     if surface == FPI_SOURCE:
         if predictor is None:
             return []
@@ -124,6 +127,20 @@ def forecast(
             (0.0 - expected_margin) / max(sigma_margin, 0.5)
         )
         source = EMPIRICAL_SOURCE
+
+    # Model-fit disclosure (D3): the same key set every engine stamps, so a
+    # receipt reader can join model_fit across lanes. A provider-only surface
+    # that priced from a predictor payload without a local fit (FPI on a lane
+    # with no settled history yet) discloses ``None`` for every fitted field.
+    fit_params = model_fit_params(
+        surface=source,
+        ratings=ratings,
+        prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
+        half_life_days=120.0 if ratings else None,
+        iterations=25 if ratings else None,
+        sigma_margin=sigma_margin,
+        sigma_total=sigma_total,
+    )
 
     forecasts: List[Forecast] = [
         Forecast(
@@ -217,6 +234,7 @@ def forecast(
                     expected_margin=round(expected_margin, 4),
                 )
             )
+    attach_fit_params(forecasts, fit_params)
     return forecasts
 
 
