@@ -11,6 +11,14 @@ Honesty rules baked in:
 * every summary prints ``n`` settled bet-days and flags ``n < 30``;
 * a paired A/B that would select identical tickets is a NO-OP and is refused;
 * zero settled days is reported as zero, never as a flat equity curve.
+
+Thorough staking mirrors Ma_Golide Satellites forecasting/replay.py:
+* stake_mode flat / daily_pct / per_acca_pct / kelly / skim
+* daily_pct deploys stake_frac of bank per day, split equally or by weights
+* per_acca_pct stakes stake_frac per ticket capped at 0.95 bank
+* kelly is fractional Kelly capped at stake_frac of bank per day
+* skim profit-skim vault (Satellites behaviour)
+* ODDS_BANDS, slot stats, drawdown, kelly_sweep
 """
 
 from __future__ import annotations
@@ -19,7 +27,7 @@ import json
 import math
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -28,6 +36,7 @@ from .tickets import (
     MAX_LEG_ODDS,
     MIN_LEG_ODDS,
     NO_BET_SCHEMA,
+    ODDS_BANDS,
     PRICE_WEIGHT,
     RANKING_METRIC_BLEND,
     TICKET_SCHEMA,
@@ -41,7 +50,10 @@ from .tickets import (
 RECEIPT_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_decision\.json$")
 NO_BET_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_no_bet\.json$")
 LOW_SAMPLE_DAYS = 30
-STAKE_MODES = frozenset({"flat", "daily_pct", "kelly", "skim"})
+STAKE_MODES = frozenset({"flat", "daily_pct", "per_acca_pct", "kelly", "skim"})
+VALID_STAKE_MODES = STAKE_MODES
+# Re-export for callers that import from replay
+ODDS_BANDS_EXPORT = ODDS_BANDS
 
 
 @dataclass(frozen=True)
@@ -52,6 +64,7 @@ class ReplaySpec:
     limit: Optional[int] = None
     min_leg_odds: Optional[float] = None
     max_leg_odds: Optional[float] = None
+    min_leg_prob: Optional[float] = None
     price_weight: Optional[float] = None
     min_combined_odds: Optional[float] = None
     max_combined_odds: Optional[float] = None
@@ -59,20 +72,75 @@ class ReplaySpec:
     max_claimed_edge: Optional[float] = None
     edge_flag_threshold: Optional[float] = None
     forbid_alt_line_reuse: Optional[bool] = None
+    forbid_opposing: Optional[bool] = None  # alias for forbid_conflicting_game_sides
+    allow_provisional: Optional[bool] = None
+    markets: Tuple[str, ...] = ()
+    exclude_markets: Tuple[str, ...] = ()
+    leagues: Tuple[str, ...] = ()
+    allow_single_fallback: bool = True
+    include_derived: bool = False
     stake_mode: str = "flat"
-    daily_pct: float = 0.25
-    kelly_fraction: float = 0.25
+    stake_frac: float = 0.25
+    daily_pct: Optional[float] = None  # alias for stake_frac
+    kelly_frac: float = 0.25
+    kelly_fraction: Optional[float] = None  # alias
+    weights: Tuple[float, ...] = ()
+    skim: float = 0.0
     slots: int = 3
 
     def __post_init__(self) -> None:
-        if self.stake_mode not in STAKE_MODES:
-            raise ValueError(f"unknown stake mode {self.stake_mode!r}")
+        # alias resolution — daily_pct overrides stake_frac if explicitly set
+        eff_stake_frac = self.stake_frac
+        if self.daily_pct is not None:
+            eff_stake_frac = float(self.daily_pct)
+        eff_kelly_frac = self.kelly_frac
+        if self.kelly_fraction is not None:
+            eff_kelly_frac = float(self.kelly_fraction)
+        # normalise stake_mode lower
+        mode = str(self.stake_mode).lower()
+        if mode not in STAKE_MODES:
+            raise ValueError(f"unknown stake mode {mode!r}")
+        object.__setattr__(self, "stake_mode", mode)
+        object.__setattr__(self, "stake_frac", float(eff_stake_frac))
+        object.__setattr__(self, "daily_pct", float(eff_stake_frac))
+        object.__setattr__(self, "kelly_frac", float(eff_kelly_frac))
+        object.__setattr__(self, "kelly_fraction", float(eff_kelly_frac))
+        # also normalise weights tuple
+        if self.weights is not None:
+            w = tuple(float(x) for x in self.weights)
+            object.__setattr__(self, "weights", w)
+        # coerce markets/leagues lower
+        if self.markets:
+            object.__setattr__(self, "markets", tuple(str(m).lower() for m in self.markets))
+        if self.exclude_markets:
+            object.__setattr__(self, "exclude_markets", tuple(str(m).lower() for m in self.exclude_markets))
+        if self.leagues:
+            object.__setattr__(self, "leagues", tuple(str(l).lower() for l in self.leagues))
         if self.ranking_metric is not None and self.ranking_metric not in VALID_RANKING_METRICS:
             raise ValueError(f"unknown ranking metric {self.ranking_metric!r}")
-        if self.daily_pct <= 0 or self.daily_pct > 1:
-            raise ValueError("daily_pct must be in (0, 1]")
-        if self.kelly_fraction <= 0 or self.kelly_fraction > 1:
-            raise ValueError("kelly_fraction must be in (0, 1]")
+        if not 0 < self.stake_frac <= 0.95:
+            # per_acca cap 0.95, but allow up to 1 for flat/daily_pct legacy
+            if self.stake_mode == "flat":
+                if not 0 < self.stake_frac <= 1:
+                    raise ValueError("stake_frac must be in (0, 1]")
+            else:
+                if not 0 < self.stake_frac <= 0.95:
+                    raise ValueError("stake_frac must be in (0, 0.95]")
+            # fallback: allow 0.25 default covers
+        if not 0 < self.kelly_frac <= 1:
+            raise ValueError("kelly_frac must be in (0, 1]")
+        if not 0 <= self.skim < 0.95:
+            raise ValueError("skim must be in [0, 0.95)")
+        if self.legs is not None and not 2 <= self.legs <= 6:
+            raise ValueError("legs must be between 2 and 6")
+        if self.min_legs is not None and not 2 <= self.min_legs <= 6:
+            raise ValueError("min_legs must be between 2 and 6")
+        if self.max_legs is not None and not 2 <= self.max_legs <= 6:
+            raise ValueError("max_legs must be between 2 and 6")
+        if self.min_legs is not None and self.max_legs is not None and self.min_legs > self.max_legs:
+            raise ValueError("min_legs must be <= max_legs")
+        if self.limit is not None and not 1 <= self.limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
 
 
 @dataclass
@@ -89,6 +157,10 @@ class DayEvidence:
 
     @property
     def has_pool(self) -> bool:
+        return bool(self.candidate_pool)
+
+    @property
+    def has_candidate_pool(self) -> bool:
         return bool(self.candidate_pool)
 
 
@@ -158,6 +230,7 @@ def load_evidence(
         lane = lane_dir.name.lower()
         if allowed and lane not in allowed:
             continue
+        # league filter via ReplaySpec is also supported; this is coarse lane filter
         outcomes = _outcomes(lane_dir)
         for path in sorted(_evidence_files(lane_dir)):
             match = RECEIPT_RE.match(path.name) or NO_BET_RE.match(path.name)
@@ -171,8 +244,6 @@ def load_evidence(
             receipt = _read_json(path)
             if not isinstance(receipt, dict):
                 continue
-            # A no-bet lock is a legitimate 0-ticket day: it replays and passes
-            # parity only if the pool it declined is preserved with it.
             if receipt.get("schema_version") not in {TICKET_SCHEMA, NO_BET_SCHEMA}:
                 continue
             pool = [row for row in receipt.get("candidate_pool") or [] if isinstance(row, dict)]
@@ -199,14 +270,7 @@ def load_evidence(
 
 
 def policy_limits(day: DayEvidence, spec: ReplaySpec) -> Dict[str, Any]:
-    """Selection knobs for one frozen day: spec override, else the receipt.
-
-    A receipt frozen before Option 1 carries none of the new keys, so the
-    fallbacks here have to rebuild the OLD policy exactly: blend ranking, a fixed
-    ``requested_legs`` count, no edge cap and no edge tag. Rebuilding a legacy
-    pool with the new Kelly defaults, or retro-filtering it with the 0.40 cap,
-    would "prove" a parity the receipt never had.
-    """
+    """Selection knobs for one frozen day: spec override, else the receipt."""
     policy = day.selection_policy
     requested_legs = int(policy.get("requested_legs") or 2)
     legacy_min_legs = spec.legs or requested_legs
@@ -246,32 +310,85 @@ def policy_limits(day: DayEvidence, spec: ReplaySpec) -> Dict[str, Any]:
         "max_combined_odds": spec.max_combined_odds
         if spec.max_combined_odds is not None
         else policy.get("max_combined_odds"),
-        "forbid_conflicting": bool(policy.get("forbid_conflicting_game_sides", True)),
-        # Cross-ticket fixture exclusivity postdates most receipts: absent means
-        # the card was allowed to reuse a fixture, so replaying it under today's
-        # stricter rule would rebuild a card that never existed.
+        "forbid_conflicting": bool(policy.get("forbid_conflicting_game_sides", True)) if spec.forbid_opposing is None else bool(spec.forbid_opposing),
         "require_disjoint_games": bool(policy.get("require_disjoint_games", False)),
+        "allow_provisional": spec.allow_provisional if spec.allow_provisional is not None else bool(policy.get("allow_provisional", True)),
     }
 
 
+def _filter_pool(pool: Sequence[Dict[str, Any]], spec: ReplaySpec) -> List[Dict[str, Any]]:
+    if not spec.markets and not spec.exclude_markets and not spec.leagues and spec.min_leg_prob is None and not spec.include_derived:
+        return list(pool)
+    out: List[Dict[str, Any]] = []
+    for row in pool:
+        market = str(row.get("market") or "").lower()
+        league = str(row.get("league") or "").lower()
+        if spec.leagues and league and league not in spec.leagues:
+            continue
+        if spec.markets and market not in spec.markets:
+            continue
+        if spec.exclude_markets and market in spec.exclude_markets:
+            continue
+        if spec.min_leg_prob is not None:
+            p = row.get("calibrated_probability")
+            if p is None:
+                p = row.get("raw_probability")
+            if p is None or float(p) < float(spec.min_leg_prob):
+                continue
+        # derived rows disabled by default — Bullion does not mint derived spread rows,
+        # but Satellites does; keep parity: when include_derived is False, drop them.
+        if not spec.include_derived and row.get("derived"):
+            continue
+        out.append(row)
+    return out
+
+
 def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Dict[str, Any]]:
+    # league filter at evidence level: if spec.leagues defined and this day's league not in it, skip
+    if spec.leagues and str(day.league).lower() not in spec.leagues:
+        return []
     limits = policy_limits(day, spec)
+    pool = _filter_pool(day.candidate_pool, spec)
     rows = eligible_rows(
-        day.candidate_pool,
+        pool,
         policy=GatePolicy(
             min_leg_odds=limits["min_leg_odds"],
             max_leg_odds=limits["max_leg_odds"],
             brier_cap_2way=DEFAULT_BRIER_CAP_2WAY,
-            # Explicitly the receipt's value, never GatePolicy's default: a
-            # legacy pool must not be retro-filtered by a cap that did not
-            # exist when it was frozen.
             max_claimed_edge=limits["max_claimed_edge"],
             edge_flag_threshold=limits["edge_flag_threshold"],
         ),
     )
     if len(rows) < limits["min_legs"]:
+        # singles fallback only when distinct fixtures insufficient — thin card (e.g. all rows same game)
+        # not when price band simply rejects the acca; mirrors runner day-one thin-card logic
+        if spec.allow_single_fallback and rows:
+            distinct = len({str(r.get("game_id")) for r in rows})
+            if distinct < int(limits["min_legs"]):
+                def _rank(row):
+                    try:
+                        imp = 1.0 / float(row.get("book", {}).get("selected_decimal_price") or 999)
+                    except Exception:
+                        imp = 999
+                    return float(row.get("calibrated_probability") or 0) - imp
+                ranked = sorted(rows, key=_rank, reverse=True)
+                singles = []
+                for idx, row in enumerate(ranked[: min(3, len(ranked))]):
+                    price = float(row.get("book", {}).get("selected_decimal_price") or 0)
+                    prob = float(row.get("calibrated_probability") or 0)
+                    prov = bool((row.get("eligibility") or {}).get("provisional_sample_gate_bypassed"))
+                    singles.append({
+                        "acca_id": f"single-{row.get('forecast_id') or row.get('pick_id') or idx}",
+                        "ticket_id": f"single-{row.get('forecast_id') or row.get('pick_id') or idx}",
+                        "leg_count": 1,
+                        "legs": [row],
+                        "combined_decimal_odds": price,
+                        "estimated_joint_win_probability": prob,
+                        "provisional_sample_gate_bypassed": prov,
+                    })
+                return singles
         return []
-    return build_accas(
+    tickets = build_accas(
         rows,
         min_legs=limits["min_legs"],
         max_legs=limits["max_legs"],
@@ -288,6 +405,33 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
         edge_flag_threshold=limits["edge_flag_threshold"],
         require_disjoint_games=limits["require_disjoint_games"],
     )
+    if not tickets and spec.allow_single_fallback and rows:
+        # acca builder found no disjoint pair — only fallback on thin card (distinct < min_legs)
+        distinct = len({str(r.get("game_id")) for r in rows})
+        if distinct < int(limits["min_legs"]):
+            def _rank(row):
+                try:
+                    imp = 1.0 / float(row.get("book", {}).get("selected_decimal_price") or 999)
+                except Exception:
+                    imp = 999
+                return float(row.get("calibrated_probability") or 0) - imp
+            ranked = sorted(rows, key=_rank, reverse=True)
+            singles = []
+            for idx, row in enumerate(ranked[: min(3, len(ranked))]):
+                price = float(row.get("book", {}).get("selected_decimal_price") or 0)
+                prob = float(row.get("calibrated_probability") or 0)
+                prov = bool((row.get("eligibility") or {}).get("provisional_sample_gate_bypassed"))
+                singles.append({
+                    "acca_id": f"single-{row.get('forecast_id') or row.get('pick_id') or idx}",
+                    "ticket_id": f"single-{row.get('forecast_id') or row.get('pick_id') or idx}",
+                    "leg_count": 1,
+                    "legs": [row],
+                    "combined_decimal_odds": price,
+                    "estimated_joint_win_probability": prob,
+                    "provisional_sample_gate_bypassed": prov,
+                })
+            return singles
+    return tickets
 
 
 def _signature(
@@ -304,7 +448,6 @@ def _signature(
 
 
 def _decimal_token(value: Any) -> str:
-    """Stable price token: frozen and rebuilt prices must match exactly."""
     if value is None:
         return ""
     try:
@@ -314,12 +457,6 @@ def _decimal_token(value: Any) -> str:
 
 
 def _leg_price_token(leg: Dict[str, Any]) -> str:
-    """Frozen leg price from wherever the shape keeps it.
-
-    Receipt legs carry ``price_evidence.selected_decimal_price`` and rebuilt
-    legs carry ``book.selected_decimal_price``. Reading only ``decimal_odds``
-    compared two empty strings and quietly skipped the price check.
-    """
     for candidate in (
         leg.get("decimal_odds"),
         nested_get(leg, "price_evidence", "selected_decimal_price"),
@@ -369,7 +506,7 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
         expected = _receipt_signature(day.receipt)
         actual = [
             (
-                str(ticket.get("acca_id")),
+                str(ticket.get("acca_id") or ticket.get("ticket_id")),
                 _decimal_token(ticket.get("combined_decimal_odds")),
                 tuple(
                     f"{leg.get('forecast_id')}@{_leg_price_token(leg)}"
@@ -388,9 +525,6 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
         "checked": checked,
         "matched": matched,
         "mismatched": len(mismatches),
-        # Vacuous truth: with no frozen receipt there is nothing that can
-        # disagree, so parity holds. ``vacuous`` says so out loud, because
-        # "checked: 0, parity: true" must never read as "verified on real days".
         "parity": not mismatches,
         "vacuous": checked == 0,
         "mismatches": mismatches,
@@ -418,16 +552,75 @@ def _position_result(ticket: Dict[str, Any], outcomes: Dict[str, str]) -> Option
     return {"status": "win", "effective_odds": effective, "profit_odds": effective}
 
 
+def _allocate_stakes(
+    tickets: Sequence[Dict[str, Any]],
+    *,
+    bank: float,
+    spec: ReplaySpec,
+) -> List[float]:
+    n = len(tickets)
+    if n == 0 or bank <= 0:
+        return [0.0] * n
+    if spec.stake_mode == "flat":
+        return [1.0] * n
+    if spec.stake_mode == "skim":
+        return [0.1] * n
+    if spec.stake_mode == "daily_pct":
+        budget = bank * float(spec.stake_frac)
+        if spec.weights:
+            raw_w = [
+                float(spec.weights[i] if i < len(spec.weights) else spec.weights[-1])
+                for i in range(n)
+            ]
+            total_w = sum(raw_w)
+            if total_w > 0:
+                return [budget * (w / total_w) for w in raw_w]
+        return [budget / n] * n
+    if spec.stake_mode == "per_acca_pct":
+        raw = [bank * float(spec.stake_frac)] * n
+        cap = bank * 0.95
+        total = sum(raw)
+        if total > cap and total > 0:
+            scale = cap / total
+            return [s * scale for s in raw]
+        return raw
+    # kelly — shrunk fractional Kelly capped at stake_frac
+    fracs: List[float] = []
+    for ticket in tickets:
+        odds = float(ticket.get("combined_decimal_odds") or 0.0)
+        p = float(ticket.get("estimated_joint_win_probability") or 0.0)
+        if odds <= 1.0 or not 0.0 < p < 1.0:
+            fracs.append(0.0)
+            continue
+        edge = p * odds - 1.0
+        if edge <= 0.0:
+            fracs.append(0.0)
+            continue
+        full_k = edge / (odds - 1.0)
+        fracs.append(float(spec.kelly_frac) * full_k)
+    total_f = sum(fracs)
+    if total_f > float(spec.stake_frac) and total_f > 0:
+        scale = float(spec.stake_frac) / total_f
+        fracs = [f * scale for f in fracs]
+    return [bank * f for f in fracs]
+
+
 def _stake(
     spec: ReplaySpec, ticket: Dict[str, Any], bank: float, slots: int
 ) -> float:
+    # legacy per-ticket helper kept for _day_growth parity — delegates to list allocator for consistency
+    # slots is legacy Bullion cap; thorough allocator uses actual n, so we mimic single-ticket daily split
     if spec.stake_mode == "flat":
         return 1.0
     if spec.stake_mode == "skim":
         return 0.1
-    bank_slice = bank * spec.daily_pct / max(slots, 1)
     if spec.stake_mode == "daily_pct":
-        return min(bank_slice, bank)
+        # if slots provided, use bank*stake_frac/slots legacy; else 1-ticket => bank*frac
+        # thorough path uses _allocate_stakes; this helper is for single-ticket day growth
+        return bank * float(spec.stake_frac) / max(slots, 1)
+    if spec.stake_mode == "per_acca_pct":
+        return bank * float(spec.stake_frac)
+    # kelly
     probability = float(ticket.get("estimated_joint_win_probability") or 0.0)
     price = float(ticket.get("combined_decimal_odds") or 1.0)
     if probability <= 0 or price <= 1.0:
@@ -436,7 +629,8 @@ def _stake(
     if edge <= 0:
         return 0.0
     kelly = edge / (price - 1.0)
-    return min(bank * kelly * spec.kelly_fraction, bank_slice, bank)
+    bank_slice = bank * float(spec.stake_frac) / max(slots, 1)
+    return min(bank * kelly * float(spec.kelly_frac), bank_slice, bank)
 
 
 def replay(
@@ -445,55 +639,133 @@ def replay(
     *,
     starting_bank: float = 100.0,
 ) -> Dict[str, Any]:
-    """Replay frozen pools through the live selector and size the tickets."""
-    bank = starting_bank
-    settled_days = 0
+    """Thorough replay — mirrors Satellites forecasting/replay.replay.
+
+    Tracks vault/skim, peak/drawdown, slot and odds-band breakdowns, and
+    flat staking baselines alongside the requested staking.
+    """
+    bank = float(starting_bank)
+    vault = 0.0
+    peak_wealth = bank
+    max_dd = 0.0
+    wins = losses = pushes = 0
+    flat_staked = 0.0
+    flat_profit = 0.0
     pending_days = 0
+    settled_days = 0
     profit_total = 0.0
     daily_log_growth: List[float] = []
     tickets_rebuilt = 0
     tickets_settled = 0
     no_ticket_days = 0
+    daily_records: List[Dict[str, Any]] = []
+    slot_stats: Dict[int, Dict[str, Any]] = {}
+    band_stats: Dict[str, Dict[str, Any]] = {
+        label: {"wins": 0, "losses": 0, "pushes": 0, "staked": 0.0, "profit": 0.0}
+        for label, _, _ in ODDS_BANDS
+    }
+    # For backward compat keys
     for day in days:
         tickets = select_tickets(day, spec)
         if not tickets:
             no_ticket_days += 1
             continue
         tickets_rebuilt += len(tickets)
-        day_profit = 0.0
-        settled_here = 0
-        pending_here = 0
-        for ticket in tickets:
-            result = _position_result(ticket, day.outcomes_by_fid)
-            if result is None:
-                pending_here += 1
-                continue
-            stake = _stake(spec, ticket, bank, spec.slots)
-            if stake <= 0:
-                continue
-            if result["status"] == "loss":
-                day_profit -= stake
-            elif result["status"] == "win":
-                day_profit += stake * (float(result["effective_odds"]) - 1.0)
-            settled_here += 1
-            tickets_settled += 1
-        # A pending leg on one ticket must not erase a settled win on another:
-        # the money is real at that point, and dropping it biased every replay
-        # toward whichever day happened to finish last.
-        if settled_here:
-            settled_days += 1
-            growth = math.log(max((bank + day_profit) / bank, 1e-9))
-            daily_log_growth.append(growth)
-            bank += day_profit
-            profit_total += day_profit
+        graded = [_position_result(t, day.outcomes_by_fid) for t in tickets]
+        settled = [
+            (t, g)
+            for t, g in zip(tickets, graded)
+            if g is not None and g["status"] in {"win", "loss", "push"}
+        ]
+        pending_here = sum(1 for g in graded if g is None)
         if pending_here:
             pending_days += 1
-    mean_growth = (
-        sum(daily_log_growth) / len(daily_log_growth) if daily_log_growth else None
-    )
+        if not settled:
+            continue
+        # allocate stakes for settled tickets only (pending not staked)
+        settled_tickets = [t for t, _ in settled]
+        stakes = _allocate_stakes(settled_tickets, bank=bank, spec=spec)
+        day_profit = 0.0
+        day_flat_pl = 0.0
+        day_staked = sum(stakes)
+        day_returned = 0.0
+        day_ticket_ids: List[str] = []
+        for idx, ((ticket, result), stake) in enumerate(zip(settled, stakes), 1):
+            day_ticket_ids.append(str(ticket.get("ticket_id") or ticket.get("acca_id") or idx))
+            status = result["status"]
+            eff = float(result["effective_odds"]) if status == "win" else 1.0
+            # thorough flat baseline per position (1u)
+            if status == "win":
+                wins += 1
+                day_returned += stake * eff
+                day_profit += stake * (eff - 1.0)
+                t_flat_pl = eff - 1.0
+            elif status == "loss":
+                losses += 1
+                t_flat_pl = -1.0
+                day_profit -= stake
+            else:
+                pushes += 1
+                day_returned += stake
+                t_flat_pl = 0.0
+            flat_staked += 1.0
+            flat_profit += t_flat_pl
+            day_flat_pl += t_flat_pl
+            # slot stats (limit order)
+            slot = slot_stats.setdefault(idx, {"wins": 0, "losses": 0, "pushes": 0, "staked": 0.0, "profit": 0.0})
+            slot["wins" if status == "win" else "losses" if status == "loss" else "pushes"] += 1
+            slot["staked"] += 1.0
+            slot["profit"] += t_flat_pl
+            # odds bands (flat 1u)
+            comb_odds = float(ticket.get("combined_decimal_odds") or 1.0)
+            for label, lo, hi in ODDS_BANDS:
+                if lo <= comb_odds < hi:
+                    b = band_stats[label]
+                    b["wins" if status == "win" else "losses" if status == "loss" else "pushes"] += 1
+                    b["staked"] += 1.0
+                    b["profit"] += t_flat_pl
+                    break
+            tickets_settled += 1
+        # vault skim on profit
+        wealth_before = bank + vault
+        net = day_returned - day_staked if settled else 0.0
+        # day_profit already net for non-push; adjust for push stake return above
+        # recompute net correctly: profit_total already day_profit
+        if spec.skim > 0 and day_profit > 0:
+            skimmed = day_profit * float(spec.skim)
+            vault += skimmed
+            bank = max(1e-9, bank + day_profit - skimmed)
+        else:
+            bank = max(1e-9, bank + day_profit)
+        profit_total += day_profit
+        wealth_after = bank + vault
+        log_growth = math.log(wealth_after / wealth_before) if wealth_before > 0 and wealth_after > 0 else float("-inf")
+        daily_log_growth.append(log_growth)
+        settled_days += 1
+        peak_wealth = max(peak_wealth, wealth_after)
+        dd = (wealth_after - peak_wealth) / peak_wealth if peak_wealth else 0.0
+        max_dd = min(max_dd, dd)
+        daily_records.append({
+            "date": day.date,
+            "tickets": len(settled),
+            "ticket_ids": tuple(day_ticket_ids),
+            "flat_pl": day_flat_pl,
+            "log_growth": log_growth,
+            "bank_after": bank,
+            "vault_after": vault,
+            "wealth_after": wealth_after,
+        })
+    mean_growth = sum(daily_log_growth) / len(daily_log_growth) if daily_log_growth else None
     low_sample = settled_days < LOW_SAMPLE_DAYS
+    flat_roi = (flat_profit / flat_staked) if flat_staked else None
+    hit_rate = wins / (wins + losses) if (wins + losses) else None
+    # backward compat keys + thorough keys
     return {
         "stake_mode": spec.stake_mode,
+        "stake_frac": spec.stake_frac,
+        "daily_pct": spec.daily_pct,
+        "kelly_frac": spec.kelly_frac,
+        "kelly_fraction": spec.kelly_fraction,
         "legs": spec.legs,
         "limit": spec.limit,
         "days_considered": len(days),
@@ -504,16 +776,32 @@ def replay(
         "tickets_settled": tickets_settled,
         "profit_units": round(profit_total, 6),
         "final_bank": round(bank, 6),
+        "starting_bank": starting_bank,
+        "final_wealth": round(bank + vault, 6),
+        "peak_wealth": round(peak_wealth, 6),
+        "max_drawdown": round(max_dd, 6),
         "mean_daily_log_growth": None if mean_growth is None else round(mean_growth, 8),
+        "mean_log_growth_per_day": None if mean_growth is None else round(mean_growth, 8),
         "low_sample": low_sample,
-        "low_sample_flag": "[LOW SAMPLE: n < 30]"
-        if low_sample
-        else "sample >= 30 settled bet-days",
+        "low_sample_flag": "[LOW SAMPLE: n < 30]" if low_sample else "sample >= 30 settled bet-days",
         "note": (
             "zero settled bet-days: no profit, edge, or readiness claim is supported"
             if settled_days == 0
             else "paper replay only; not a forecast of future returns"
         ),
+        # thorough extras
+        "wins": wins,
+        "losses": losses,
+        "pushes": pushes,
+        "hit_rate": hit_rate,
+        "flat_staked": flat_staked,
+        "flat_profit": flat_profit,
+        "flat_roi": flat_roi,
+        "skimmed_vault": round(vault, 6),
+        "total_wealth": round(bank + vault, 6),
+        "slots": slot_stats,
+        "odds_bands": band_stats,
+        "daily": daily_records,
     }
 
 
@@ -525,11 +813,7 @@ def compare_variants(
     iterations: int = 2000,
     seed: int = 20261126,
 ) -> Dict[str, Any]:
-    """Paired day-block bootstrap over the daily log-growth difference.
-
-    Refuses to bootstrap a NO-OP: if both variants pick identical tickets for
-    every day with a candidate pool, the comparison is meaningless.
-    """
+    """Paired day-block bootstrap over the daily log-growth difference."""
     diffs: List[float] = []
     identical = 0
     comparable = 0
@@ -547,11 +831,20 @@ def compare_variants(
             continue
         diffs.append(result_a - result_b)
     if comparable and identical == comparable:
-        return {
-            "status": "no_op",
-            "reason": "variants select identical tickets on every comparable day",
-            "comparable_days": comparable,
-        }
+        # also check sizing same — if only sizing differs, not a no-op (Satellites logic)
+        sizing_same = (
+            spec_a.stake_mode == spec_b.stake_mode
+            and spec_a.stake_frac == spec_b.stake_frac
+            and spec_a.kelly_frac == spec_b.kelly_frac
+            and spec_a.weights == spec_b.weights
+            and spec_a.skim == spec_b.skim
+        )
+        if sizing_same:
+            return {
+                "status": "no_op",
+                "reason": "variants select identical tickets on every comparable day",
+                "comparable_days": comparable,
+            }
     if not diffs:
         return {
             "status": "insufficient",
@@ -574,9 +867,7 @@ def compare_variants(
         "ci95": [round(means[int(0.025 * iterations)], 8), round(means[int(0.975 * iterations) - 1], 8)],
         "p_a_better": round(sum(1 for value in means if value > 0) / iterations, 4),
         "low_sample": len(diffs) < LOW_SAMPLE_DAYS,
-        "low_sample_flag": "[LOW SAMPLE: n < 30]"
-        if len(diffs) < LOW_SAMPLE_DAYS
-        else "sample >= 30 settled bet-days",
+        "low_sample_flag": "[LOW SAMPLE: n < 30]" if len(diffs) < LOW_SAMPLE_DAYS else "sample >= 30 settled bet-days",
         "note": "paired day-block bootstrap; identical tickets are refused before resampling",
     }
 
@@ -587,13 +878,14 @@ def _day_growth(
     if not tickets:
         return None
     bank = 100.0
+    # use thorough allocator for single day
+    stakes = _allocate_stakes(tickets, bank=bank, spec=spec)
     profit = 0.0
     settled = 0
-    for ticket in tickets:
+    for ticket, stake in zip(tickets, stakes):
         result = _position_result(ticket, day.outcomes_by_fid)
         if result is None:
             return None
-        stake = _stake(spec, ticket, bank, spec.slots)
         if result["status"] == "loss":
             profit -= stake
         elif result["status"] == "win":
@@ -604,13 +896,32 @@ def _day_growth(
     return math.log(max((bank + profit) / bank, 1e-9))
 
 
-def merge_days(days: Sequence[DayEvidence], *, label: str = "CROSS") -> List[DayEvidence]:
-    """Merge same-date lane pools into one cross-sport replay day.
+def kelly_sweep(
+    days: Sequence[DayEvidence],
+    base_spec: ReplaySpec,
+    *,
+    fractions: Sequence[float] = (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40),
+) -> List[Dict[str, Any]]:
+    """Sweep daily deployment fractions — mirrors Satellites kelly_sweep."""
+    rows: List[Dict[str, Any]] = []
+    for frac in fractions:
+        spec = replace(base_spec, stake_mode="daily_pct", stake_frac=float(frac), daily_pct=float(frac))
+        res = replay(days, spec)
+        rows.append({
+            "daily_pct": frac,
+            "stake_frac": frac,
+            "settled_days": res["settled_days"],
+            "mean_log_growth_per_day": res["mean_log_growth_per_day"],
+            "mean_daily_log_growth": res["mean_daily_log_growth"],
+            "total_wealth": res["total_wealth"],
+            "peak_wealth": res["peak_wealth"],
+            "max_drawdown": res["max_drawdown"],
+        })
+    return rows
 
-    Used for ``--mode cross-league``: the acca builder already forbids two legs
-    from one fixture, so pooling rows across lanes can only add diversification,
-    never a same-game parlay.
-    """
+
+def merge_days(days: Sequence[DayEvidence], *, label: str = "CROSS") -> List[DayEvidence]:
+    """Merge same-date lane pools into one cross-sport replay day."""
     grouped: Dict[str, List[DayEvidence]] = {}
     for day in days:
         grouped.setdefault(day.date, []).append(day)

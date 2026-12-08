@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""Replay frozen decision pools: parity, variants, sizing, paired A/B.
+"""Replay frozen decision pools: parity, variants, sizing, paired A/B — thorough.
+
+Thorough mode mirrors Ma_Golide Satellites forecasting/replay + scripts/replay_harness.py:
+  inventory, parity, single-variant replay, paired A/B bootstrap, kelly/daily-pct
+  deployment sweep, slot + odds-band breakdowns.
 
 Examples
 --------
     python3 scripts/replay_harness.py --parity
     python3 scripts/replay_harness.py --mode cross-league --legs 2 --limit 3
-    python3 scripts/replay_harness.py --stake-mode kelly --kelly 0.25 --slots 3
+    python3 scripts/replay_harness.py --stake-mode daily_pct --daily-pct 0.25 --slots 3
+    python3 scripts/replay_harness.py --stake-mode per_acca_pct --stake-frac 0.25
+    python3 scripts/replay_harness.py --variant "stake_mode=daily_pct,stake_frac=0.25"
     python3 scripts/replay_harness.py --variant legs=3 --against legs=2 --ab
+    python3 scripts/replay_harness.py --variant "stake_mode=kelly,kelly_frac=0.25,stake_frac=0.25" --kelly-sweep
+    python3 scripts/replay_harness.py --variant "markets=moneyline,leagues=nba" --slots-breakdown
 
 Zero settled days prints zeros and a low-sample flag — never a flat curve that
 looks like a result.
@@ -17,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -24,10 +33,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.replay import (  # noqa: E402
-    VALID_RANKING_METRICS,
+    LOW_SAMPLE_DAYS,
     ReplaySpec,
+    VALID_RANKING_METRICS,
     check_parity,
     compare_variants,
+    kelly_sweep,
     load_evidence,
     merge_days,
     replay,
@@ -40,6 +51,7 @@ VALID_KEYS = {
     "limit",
     "min_leg_odds",
     "max_leg_odds",
+    "min_leg_prob",
     "price_weight",
     "min_odds",
     "max_odds",
@@ -47,21 +59,29 @@ VALID_KEYS = {
     "max_claimed_edge",
     "edge_flag_threshold",
     "forbid_alt_line_reuse",
+    "forbid_opposing",
+    "allow_provisional",
+    "allow_single_fallback",
+    "include_derived",
     "stake_mode",
+    "stake_frac",
     "daily_pct",
+    "kelly_frac",
     "kelly_fraction",
+    "weights",
+    "skim",
     "slots",
+    "markets",
+    "exclude_markets",
+    "leagues",
 }
 
-# CLI spellings that mean a ReplaySpec field of a different name. Resolved
-# BEFORE the VALID_KEYS check, which used to reject ``min_odds=`` for a key it
-# then went on to accept.
 ALIASES = {
     "min_odds": "min_combined_odds",
     "max_odds": "max_combined_odds",
 }
 
-BOOL_FIELDS = {"forbid_alt_line_reuse"}
+BOOL_FIELDS = {"forbid_alt_line_reuse", "forbid_opposing", "allow_provisional", "allow_single_fallback", "include_derived"}
 INT_FIELDS = {"legs", "min_legs", "max_legs", "limit", "slots"}
 
 
@@ -89,19 +109,99 @@ def parse_variant(raw: Optional[str], base: ReplaySpec) -> ReplaySpec:
             raise SystemExit(f"unknown variant key {key!r}; known: {sorted(VALID_KEYS)}")
         field = ALIASES.get(key, key)
         if field in {"stake_mode", "ranking_metric"}:
-            overrides[field] = value
+            overrides[field] = value.lower() if field == "stake_mode" else value
         elif field in BOOL_FIELDS:
             overrides[field] = _parse_bool(value)
         elif field in INT_FIELDS:
             overrides[field] = int(value)
+        elif field in {"weights"}:
+            parts = [float(x) for x in value.split(":") if x.strip()]
+            if not parts or any(x <= 0 for x in parts):
+                raise SystemExit(f"weights must be positive colon-separated numbers: {value!r}")
+            overrides[field] = tuple(parts)
+        elif field in {"markets", "exclude_markets", "leagues"}:
+            # colon or pipe separated, ! prefix for exclude in markets syntax compat
+            if field == "markets" and "|" in value:
+                inc, exc = [], []
+                for item in value.split("|"):
+                    item = item.strip().lower()
+                    if not item:
+                        continue
+                    if item.startswith("!"):
+                        exc.append(item[1:])
+                    else:
+                        inc.append(item)
+                overrides["markets"] = tuple(inc)
+                if exc:
+                    overrides["exclude_markets"] = tuple(exc)
+            else:
+                # leagues or simple markets comma? but variant uses comma as separator, so markets uses | or :
+                sep = ":" if ":" in value else "|"
+                items = tuple(item.strip().lower() for item in value.split(sep) if item.strip())
+                overrides[field] = items
         else:
+            # float fields
             overrides[field] = float(value)
     metric = overrides.get("ranking_metric")
     if metric is not None and metric not in VALID_RANKING_METRICS:
         raise SystemExit(
             f"unknown ranking_metric {metric!r}; known: {sorted(VALID_RANKING_METRICS)}"
         )
+    # handle alias daily_pct -> stake_frac sync happens in ReplaySpec __post_init__
     return ReplaySpec(**{**base.__dict__, **overrides})
+
+
+def _fmt_pct(v: Optional[float]) -> str:
+    return "--" if v is None else f"{v*100:+.1f}%"
+
+def _fmt_rate(v: Optional[float]) -> str:
+    return "--" if v is None else f"{v*100:.1f}%"
+
+
+def _print_inventory(days, *, since: Optional[str], lanes: List[str]) -> None:
+    by_lane: Dict[str, Counter] = {}
+    for d in days:
+        c = by_lane.setdefault(d.lane, Counter())
+        c["receipts"] += 1
+        if d.has_pool:
+            c["with_pool"] += 1
+        else:
+            c["legacy_no_pool"] += 1
+        if d.outcomes_by_fid:
+            c["with_outcomes"] += 1
+    scope = f"since {since}" if since else "all dates"
+    lane_scope = ",".join(lanes) if lanes else "all lanes"
+    print(f"REPLAY INVENTORY ({scope}, {lane_scope}) — {len(days)} receipt-days across {len(by_lane)} active lane(s)")
+    if not by_lane:
+        print("  (no immutable auto_tickets_*_decision.json receipts found)")
+        return
+    for lane in sorted(by_lane):
+        c = by_lane[lane]
+        print(f"  {lane:18s} receipts={c['receipts']:3d} pool={c['with_pool']:3d} legacy_no_pool={c['legacy_no_pool']:3d} with_outcomes={c['with_outcomes']:3d}")
+
+
+def _print_slots_and_bands(res: Dict[str, Any]) -> None:
+    if res.get("settled_days", 0) == 0:
+        return
+    slots = res.get("slots") or {}
+    bands = res.get("odds_bands") or {}
+    if slots:
+        print("\n  BY RANK SLOT (flat 1u):")
+        for idx in sorted(slots):
+            s = slots[idx]
+            dec = s["wins"] + s["losses"]
+            roi = s["profit"] / s["staked"] if s["staked"] else None
+            hit = s["wins"] / dec if dec else None
+            print(f"    Slot #{idx:<2d} {s['wins']:3d}W-{s['losses']:3d}L-{s['pushes']:2d}P ({_fmt_rate(hit):>6s}) flat={s['profit']:+7.2f}u ({_fmt_pct(roi):>7s})")
+    if bands:
+        print("\n  BY COMBINED ODDS BAND (flat 1u):")
+        for label, b in bands.items():
+            if b["staked"] == 0:
+                continue
+            dec = b["wins"] + b["losses"]
+            roi = b["profit"] / b["staked"] if b["staked"] else None
+            hit = b["wins"] / dec if dec else None
+            print(f"    {label:8s} {b['wins']:3d}W-{b['losses']:3d}L-{b['pushes']:2d}P ({_fmt_rate(hit):>6s}) flat={b['profit']:+7.2f}u ({_fmt_pct(roi):>7s})")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -127,24 +227,36 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--min-leg-odds", type=float, default=None)
     parser.add_argument("--max-leg-odds", type=float, default=None)
     parser.add_argument("--price-weight", type=float, default=None)
-    parser.add_argument("--stake-mode", choices=["flat", "daily_pct", "kelly", "skim"], default="flat")
-    parser.add_argument("--daily-pct", type=float, default=0.25)
-    parser.add_argument("--kelly", type=float, default=0.25)
-    parser.add_argument("--slots", type=int, default=3)
-    parser.add_argument("--variant", default=None, help="A: key=value,key=value")
+    parser.add_argument("--stake-mode", choices=["flat", "daily_pct", "per_acca_pct", "kelly", "skim"], default="flat")
+    parser.add_argument("--daily-pct", type=float, default=0.25, help="alias for stake_frac when stake_mode=daily_pct")
+    parser.add_argument("--stake-frac", type=float, default=None, help="stake fraction of bank (0.25 equals 25 pct)")
+    parser.add_argument("--kelly", type=float, default=0.25, help="kelly fraction")
+    parser.add_argument("--weights", default=None, help="colon-separated weights e.g. 3:2:1 for daily_pct split")
+    parser.add_argument("--skim", type=float, default=0.0, help="profit skim to vault (0.1 equals 10 pct of daily profit)")
+    parser.add_argument("--slots", type=int, default=3, help="legacy slots for per-ticket daily_pct (now uses actual n)")
+    parser.add_argument("--variant", default=None, help="A: key=value,key=value (comma sep)")
     parser.add_argument("--against", default=None, help="B for --ab")
-    parser.add_argument("--ab", action="store_true", help="paired A/B bootstrap")
+    parser.add_argument("--ab", action="store_true", help="paired A/B bootstrap (needs --variant and --against)")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--slots-breakdown", action="store_true", help="print rank-slot and odds-band breakdown")
+    parser.add_argument("--kelly-sweep", action="store_true", help="sweep daily_pct deployment fractions")
+    parser.add_argument("--bootstraps", type=int, default=2000, help="bootstrap resamples for --ab")
+    parser.add_argument("--markets", default=None, help="comma or pipe separated markets filter")
+    parser.add_argument("--leagues", default=None, help="comma or pipe separated leagues filter")
     args = parser.parse_args(argv)
 
     localdata = Path(args.localdata)
     if not localdata.is_absolute():
         localdata = ROOT / localdata
     lanes = [item.strip() for item in (args.lane or "").split(",") if item.strip()]
+    # also support leagues filter via variant; lanes filter is directory name
     days = load_evidence(localdata, lanes=lanes, since=args.since, until=args.until)
     if args.mode == "cross-league":
         days = merge_days(days)
 
+    # Build base spec from CLI flat args
+    weights_tuple = tuple(float(x) for x in args.weights.split(":") if x.strip()) if args.weights else ()
+    stake_frac_cli = args.stake_frac if args.stake_frac is not None else args.daily_pct
     base = ReplaySpec(
         legs=args.legs,
         limit=args.limit,
@@ -152,44 +264,107 @@ def main(argv: Optional[List[str]] = None) -> int:
         max_leg_odds=args.max_leg_odds,
         price_weight=args.price_weight,
         stake_mode=args.stake_mode,
+        stake_frac=stake_frac_cli,
         daily_pct=args.daily_pct,
+        kelly_frac=args.kelly,
         kelly_fraction=args.kelly,
+        weights=weights_tuple,
+        skim=args.skim,
         slots=args.slots,
+        markets=tuple(s.strip().lower() for s in args.markets.split(",") if s.strip()) if args.markets else (),
+        leagues=tuple(s.strip().lower() for s in args.leagues.split(",") if s.strip()) if args.leagues else (),
     )
+
+    # In non-JSON mode, print inventory header (thorough)
+    if not args.json:
+        _print_inventory(days, since=args.since, lanes=lanes)
+
     report: Dict[str, Any] = {
         "schema_version": "bullion.replay_report",
         "mode": args.mode,
         "lanes": lanes or "all",
         "days_with_pool": len(days),
-        # No-bet locks replay as 0-ticket days: their frozen pool is still
-        # evidence, and ``--parity`` still has to agree no ticket was due.
         "no_bet_days": sum(
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
     if args.parity:
-        report["parity"] = check_parity(days)
+        parity = check_parity(days)
+        report["parity"] = parity
+        if not args.json:
+            print(f"\n[PARITY] checked={parity['checked']} matched={parity['matched']} mismatched={parity['mismatched']} vacuous={parity['vacuous']}")
+            for m in parity.get("mismatches", []):
+                print(f"  MISMATCH {m['date']} {m['lane']}: expected={m['expected']} rebuilt={m['rebuilt']}")
+
     if args.ab:
         spec_a = parse_variant(args.variant, base)
         spec_b = parse_variant(args.against or args.variant, base)
-        report["ab"] = compare_variants(days, spec_a, spec_b)
+        ab = compare_variants(days, spec_a, spec_b, iterations=args.bootstraps)
+        report["ab"] = ab
         report["variant_a"] = {**spec_a.__dict__}
         report["variant_b"] = {**spec_b.__dict__}
+        if not args.json:
+            # print both replays for context
+            for label, spec in [("A", spec_a), ("B", spec_b)]:
+                res = replay(days, spec)
+                print(f"\n[{label}: {args.variant if label=='A' else args.against}] settled={res['settled_days']} profit={res['profit_units']:+.2f}u bank={res['final_bank']:.1f} wealth={res['total_wealth']:.1f} hit={_fmt_rate(res.get('hit_rate'))} ROI={_fmt_pct(res.get('flat_roi'))} {res['low_sample_flag']}")
+                if args.slots_breakdown:
+                    _print_slots_and_bands(res)
+            status = ab.get("status")
+            if status == "no_op":
+                print(f"\n[A/B] NO-OP across {ab.get('comparable_days')} day(s) — identical tickets & sizing; bootstrap refused.")
+            elif status == "insufficient":
+                print(f"\n[A/B] insufficient — {ab.get('reason')}")
+            else:
+                flag = " [LOW SAMPLE]" if ab.get("low_sample") else ""
+                ci = ab.get("ci95") or [0,0]
+                print(f"\n[A/B] status={status} days={ab.get('comparable_days')} settled={ab.get('settled_days')}{flag}")
+                print(f"  Δ mean log growth (B-A): {ab.get('mean_daily_log_growth_diff',0):+.4f}/day 95% CI [{ci[0]:+.4f}, {ci[1]:+.4f}] p(B>A)={ab.get('p_a_better',0):.2%}")
     else:
         spec = parse_variant(args.variant, base)
-        report["replay"] = replay(days, spec)
+        res = replay(days, spec)
+        report["replay"] = res
         report["spec"] = {**spec.__dict__}
+        if not args.json:
+            flag = res["low_sample_flag"]
+            # thorough summary
+            print(f"\n[REPLAY] {args.variant or 'live'} mode={report['mode']} settled_days={res['settled_days']} pending={res['pending_days']} no_ticket={res['no_ticket_days']} {flag}")
+            if res["settled_days"] == 0:
+                print("  0 settled replayable days — wait for pool-equipped receipts to settle.")
+            else:
+                print(f"  Record: {res['wins']}W-{res['losses']}L-{res['pushes']}P ({_fmt_rate(res['hit_rate']):>6s})  Flat: {res['flat_profit']:+.2f}u / {res['flat_staked']:.0f}u ({_fmt_pct(res['flat_roi']):>7s})")
+                print(f"  Wealth: bank={res['final_bank']:.1f} vault={res['skimmed_vault']:.1f} total={res['total_wealth']:.1f} peak={res['peak_wealth']:.1f} maxDD={res['max_drawdown']*100:+.1f}%")
+                print(f"  Growth: mean_log_g={res['mean_daily_log_growth']:+.4f}/day")
+                print(f"  Note: {res['note']}")
+                if args.slots_breakdown:
+                    _print_slots_and_bands(res)
+        if args.kelly_sweep:
+            sweep = kelly_sweep(days, spec)
+            report["kelly_sweep"] = sweep
+            if not args.json:
+                print("\n[KELLY / DAILY DEPLOYMENT SWEEP]")
+                if not sweep or sweep[0]["settled_days"] == 0:
+                    print("  0 settled replayable days.")
+                else:
+                    print(f"  {'Deploy/day':>10s} | {'Mean log g':>10s} | {'Wealth':>9s} | {'Peak':>9s} | {'MaxDD':>8s}")
+                    for row in sweep:
+                        print(f"  {row['daily_pct']*100:9.0f}% | {row['mean_log_growth_per_day']:+10.4f} | {row['total_wealth']:8.1f}% | {row['peak_wealth']:8.1f}% | {row['max_drawdown']*100:+7.1f}%")
+            else:
+                report["kelly_sweep"] = sweep
 
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         for key in ("parity", "replay", "ab"):
-            if key in report:
+            if key in report and args.json:
                 print(f"— {key} —")
                 print(json.dumps(report[key], indent=2, sort_keys=True))
-        if "replay" in report:
+        if "replay" in report and not args.slots_breakdown and not args.kelly_sweep and not args.ab and not args.parity:
+            # minimal already printed
+            pass
+        if "replay" in report and report["replay"].get("low_sample_flag"):
             print(report["replay"]["low_sample_flag"], "|", report["replay"]["note"])
-    if args.parity and report["parity"]["mismatched"]:
+    if args.parity and report.get("parity", {}).get("mismatched"):
         return 1
     return 0
 
