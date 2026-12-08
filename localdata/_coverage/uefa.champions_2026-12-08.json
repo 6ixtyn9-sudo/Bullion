@@ -5,6 +5,7 @@
     "post_freeze": false
   },
   "gate": {
+    "allow_provisional": false,
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
@@ -17,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T10:15:23Z",
+  "generated_utc": "2026-12-08T12:15:25Z",
   "run": {
     "candidate_pool": 63,
     "cutoff_utc": "2026-12-08T17:15:00Z",
@@ -26,7 +27,7 @@
       "any_blocker_counts": {
         "calibration_not_sufficient_for_accas": 36,
         "edge_above_sanity_cap": 17,
-        "non_positive_expected_value": 38,
+        "non_positive_expected_value": 39,
         "price_outside_ticket_band": 18
       },
       "calibration_inputs": {
@@ -43,11 +44,11 @@
         "rows_seen": 1443,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T10:15:22Z",
+      "earliest_quote_observed_utc": "2026-12-08T12:15:25Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 7,
+        "calibration_not_sufficient_for_accas": 6,
         "edge_above_sanity_cap": 12,
-        "non_positive_expected_value": 26,
+        "non_positive_expected_value": 27,
         "price_outside_ticket_band": 18
       },
       "forecast_arrival": {
@@ -56,7 +57,7 @@
         "n": 69,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T10:15:22Z",
+      "latest_quote_observed_utc": "2026-12-08T12:15:25Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -75,10 +76,17 @@
         }
       }
     },
-    "eligible_legs": 0,
+    "eligible_legs": 6,
     "forecasts": 63,
     "games": 9,
-    "gaps": [],
+    "gaps": [
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "uefa.champions",
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+      }
+    ],
     "lane": "uefa.champions",
     "reason": "decision cutoff 2026-12-08T17:15:00Z not reached; scan only",
     "receipt_path": null,
@@ -89,7 +97,7 @@
       "spread",
       "total"
     ],
-    "tickets": 0
+    "tickets": 3
   },
   "schema_version": "bullion.lane_run"
 }

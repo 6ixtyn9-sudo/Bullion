@@ -5,6 +5,7 @@
     "post_freeze": false
   },
   "gate": {
+    "allow_provisional": false,
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
@@ -17,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T10:15:22Z",
+  "generated_utc": "2026-12-08T12:15:25Z",
   "run": {
     "candidate_pool": 0,
     "cutoff_utc": null,
@@ -44,7 +45,14 @@
     "eligible_legs": 0,
     "forecasts": 0,
     "games": 0,
-    "gaps": [],
+    "gaps": [
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "fra.1",
+        "reason": "prior ROI insufficient_sample n=3: sample-size gates provisional"
+      }
+    ],
     "lane": "fra.1",
     "reason": "no scheduled fixtures on the requested day",
     "receipt_path": null,

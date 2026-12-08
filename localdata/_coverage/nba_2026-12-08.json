@@ -5,6 +5,7 @@
     "post_freeze": false
   },
   "gate": {
+    "allow_provisional": false,
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
@@ -17,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T10:15:26Z",
+  "generated_utc": "2026-12-08T12:15:29Z",
   "run": {
     "candidate_pool": 12,
     "cutoff_utc": "2026-12-08T23:15:00Z",
@@ -47,21 +48,21 @@
         "rows_seen": 4694,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T10:15:23Z",
+      "earliest_quote_observed_utc": "2026-12-08T12:15:25Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 2,
         "edge_above_sanity_cap": 2,
         "non_positive_expected_value": 6,
         "price_outside_ticket_band": 1,
-        "worse_than_book": 1
+        "prior_roi_not_positive": 1
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-08T06:15:25Z",
-        "latest_created_utc": "2026-12-08T06:15:25Z",
-        "n": 24,
+        "latest_created_utc": "2026-12-08T12:15:27Z",
+        "n": 28,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T10:15:23Z",
+      "latest_quote_observed_utc": "2026-12-08T12:15:25Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -80,7 +81,7 @@
         }
       }
     },
-    "eligible_legs": 0,
+    "eligible_legs": 2,
     "forecasts": 24,
     "games": 6,
     "gaps": [
@@ -111,6 +112,12 @@
         "league": "nba",
         "reason": "no odds offers on event",
         "state": "final"
+      },
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "nba",
+        "reason": "prior ROI non_positive n=13: sample-size gates provisional"
       }
     ],
     "lane": "nba",

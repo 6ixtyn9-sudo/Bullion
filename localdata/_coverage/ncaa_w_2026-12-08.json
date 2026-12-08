@@ -5,6 +5,7 @@
     "post_freeze": false
   },
   "gate": {
+    "allow_provisional": false,
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
@@ -17,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T10:16:17Z",
+  "generated_utc": "2026-12-08T12:16:18Z",
   "run": {
     "candidate_pool": 0,
     "cutoff_utc": "2026-12-08T15:15:00Z",
@@ -645,6 +646,12 @@
         "game_id": "401927109",
         "league": "ncaa_w",
         "reason": "no pre-tip quote for forecast"
+      },
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "ncaa_w",
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
       }
     ],
     "lane": "ncaa_w",
