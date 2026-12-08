@@ -217,15 +217,22 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
             if p * price - 1.0 > rule.max_claimed_ev:
                 implausible += 1
                 continue
-            # p_market via devig
+            # p_market via devig — strict two-sided for EDGE/MODEL, fallback
+            # only for BANKER baseline. Using vig-inclusive 1/price for edge
+            # selection contaminates claimed edge by ~4.5% (H-03).
             side_prices = book.get("side_prices") or {}
-            p_market = devig_probability(side_prices, str(row.get("selection") or ""), price, allow_single_side_fallback=True)
-            if p_market is None:
-                # fallback to implied
+            sel = str(row.get("selection") or "")
+            p_market_strict = devig_probability(side_prices, sel, price, allow_single_side_fallback=False)
+            p_market_fallback = devig_probability(side_prices, sel, price, allow_single_side_fallback=True)
+            if p_market_fallback is None:
                 try:
-                    p_market = 1.0 / price
+                    p_market_fallback = 1.0 / price
                 except ZeroDivisionError:
                     continue
+            # For pool we store the strict value when available; single-sided
+            # legs get the fallback but are marked as fallback for later filter
+            p_market = p_market_strict if p_market_strict is not None else p_market_fallback
+            is_fallback = p_market_strict is None
             # grade: 1 win, 0 loss, None pending/push
             fid = str(row.get("forecast_id") or row.get("pick_id") or "")
             outcome = day.outcomes_by_fid.get(fid)
@@ -241,17 +248,14 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
             league = str(row.get("league") or day.league or day.lane).lower()
             market = str(row.get("market") or "").lower()
             game_id = str(row.get("game_id") or "")
-            # cutoff/tip for freeze timing
-            cutoff = str(row.get("freeze_age_hours") and day.frozen_at or day.frozen_at)  # use frozen_at as cutoff proxy
-            # Bullion rows store scheduled_utc and freeze_age_hours; reconstruct tip and cutoff
+            # cutoff is per-leg price observation (book.observed_utc), not
+            # lane-wide day.frozen_at. Using the receipt frozen_at made every
+            # lane share one cutoff, so midday/afternoon/evening never had legs
+            # (H-02). observed_utc is the true cutoff per leg.
             tip = str(row.get("scheduled_utc") or "")
-            # For Bullion, frozen_at is the decision cutoff time; use it as freeze proxy
-            # For walk_forward we need cutoff <= freeze <= tip logic; use frozen_at as cutoff
-            # If row has no tip, skip
-            if not tip:
+            cutoff = str(book.get("observed_utc") or day.frozen_at)
+            if not tip or not cutoff:
                 continue
-            # Use day.frozen_at as cutoff for that row's league/date
-            cutoff = day.frozen_at
             pool[day.date].append({
                 "league": league,
                 "date": day.date,
@@ -269,6 +273,7 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
                 "cutoff": cutoff,
                 "tip": tip,
                 "grade": grade,
+                "is_fallback": is_fallback,
                 "badge": None,
                 "close": None,
                 "forecast_id": fid,
@@ -305,6 +310,9 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
         threshold, rank, keep = None, (lambda leg: -leg["p_market"]), (lambda leg: leg["p_market"] >= BANKER_MIN_P)
     best_per_game: Dict[str, dict] = {}
     for leg in legs:
+        # H-03: single-sided fallback legs have vig and must not drive EDGE/MODEL
+        if leg.get("is_fallback") and spec.key in ("edge", "model"):
+            continue
         if not keep(leg) or (threshold is not None and leg["ev"] < threshold):
             continue
         cur = best_per_game.get(leg["game"])
@@ -414,9 +422,17 @@ def walk_forward(pool: Dict[str, List[dict]], rule: Rule) -> List[dict]:
                 cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": settle(chosen, combined)})
                 used_games.update(leg["game"] for leg in chosen)
                 open_at = [leg for leg in open_at if leg["game"] not in used_games]
-        for ticket in cards["edge"]["tickets"]:
-            if ticket["profit"] is not None:
+        edge_settled = [t for t in cards["edge"]["tickets"] if t["profit"] is not None]
+        if edge_settled:
+            for ticket in edge_settled:
                 leg_profits.extend(leg_profit(leg) for leg in ticket["legs"] if leg_profit(leg) is not None)
+        else:
+            # M-02: when EDGE starves (cold n<10), let MODEL inform the bar
+            # so the threshold doesn't stay loose forever. Uses existing
+            # mechanism, no new state.
+            for ticket in cards["model"]["tickets"]:
+                if ticket["profit"] is not None:
+                    leg_profits.extend(leg_profit(leg) for leg in ticket["legs"] if leg_profit(leg) is not None)
         for leg in pool[date]:
             leg.setdefault("ev", leg["p_market"] * leg["price"] - 1.0)
         positive = sum(1 for leg in pool[date] if leg["ev"] > 0.0)

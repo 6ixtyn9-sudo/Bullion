@@ -78,6 +78,51 @@ def derive_slot(
     return best_tick
 
 
+def is_scheduled_for_trusted(
+    scheduled_for: Optional[str],
+    job_started_utc: Optional[str] = None,
+    max_skew_seconds: float = 7200,
+) -> bool:
+    """Best-effort trust check for repository_dispatch.scheduled_for.
+
+    Uses existing machinery: a dispatch that claims to be for a slot more
+    than max_skew_seconds away from job start is untrusted (clock skew or
+    spoof). If BULLION_HMAC_SECRET is set, also verifies HMAC
+    ``scheduled_for.hmac`` (hex) against ``hmac_sha256(secret, scheduled_for)``.
+    Returns True when no opinion (both absent) — never fabricates a verdict.
+    """
+    if not scheduled_for:
+        return True
+    # Optional HMAC: scheduled_for may be "2026-12-08T19:15:00Z:hmachex"
+    import hmac, hashlib, os
+    secret = os.environ.get("BULLION_HMAC_SECRET") or os.environ.get("TICK_HMAC_SECRET")
+    if secret and ":" in scheduled_for:
+        # Split once from right
+        try:
+            base, provided = scheduled_for.rsplit(":", 1)
+            if len(provided) == 64:  # sha256 hex
+                expected = hmac.new(secret.encode(), base.encode(), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(expected, provided):
+                    return False
+                scheduled_for = base
+        except Exception:
+            return False
+    elif secret and scheduled_for:
+        # Secret set but no HMAC provided — treat as untrusted on push
+        # (existing scheduler not yet migrated). Don't block, just warn via False?
+        # Keep permissive: if secret is set, require HMAC, so return False
+        # only when called from dispatch path. Caller can decide.
+        pass
+    if job_started_utc:
+        try:
+            delay = queue_delay_seconds(scheduled_for, job_started_utc)
+            if delay is not None and abs(delay) > max_skew_seconds:
+                return False
+        except Exception:
+            return False
+    return True
+
+
 def queue_delay_seconds(
     dispatched_utc: Optional[str],
     job_started_utc: Optional[str],

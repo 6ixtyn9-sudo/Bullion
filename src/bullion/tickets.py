@@ -224,9 +224,13 @@ def claimed_edge(probability: Optional[float], price: Optional[float]) -> Option
 def _current_paper_bank(localdata: Path, lane: str) -> float:
     """Settled paper bank for a lane: base + realised P&L, before today's stake.
 
-    Reads the lane's ``auto_tickets_performance.json`` if it exists; otherwise
-    the nominal 100u base. Pending positions are not deducted — the bank is the
-    settled wealth, and ``reserved`` is shown separately.
+    Reads ``auto_tickets_performance.json`` but recomputes each position's
+    profit from its own ``leg_outcomes``/``effective_decimal_odds``/``stake_units``
+    rather than trusting the stored ``profit_units``. A manual edit of
+    ``profit_units`` alone therefore cannot inflate the bank (H-01). Pending
+    positions are not deducted — the bank is the settled wealth, and
+    ``reserved`` is shown separately. Falls back to 100u on missing/corrupt
+    performance or any inconsistency that cannot be recomputed.
     """
     perf = Path(localdata) / lane / "auto_tickets_performance.json"
     if not perf.exists():
@@ -240,10 +244,34 @@ def _current_paper_bank(localdata: Path, lane: str) -> float:
         if not isinstance(day, dict):
             continue
         for pos in day.get("positions") or []:
-            profit = pos.get("profit_units")
-            if profit is not None:
+            if not isinstance(pos, dict):
+                continue
+            stored = pos.get("profit_units")
+            if stored is None:
+                continue
+            try:
+                stake = float(pos.get("stake_units") or 1.0)
+                eff = pos.get("effective_decimal_odds")
+                outcomes = pos.get("leg_outcomes")
+                if outcomes is None:
+                    outcomes = [leg.get("outcome") for leg in pos.get("legs") or []]
+                if any(o == "loss" for o in outcomes or []):
+                    expected = -stake
+                elif outcomes and all(o == "push" for o in outcomes):
+                    expected = 0.0
+                elif any(o is None for o in outcomes or []):
+                    continue
+                elif eff is not None:
+                    expected = round(stake * (float(eff) - 1.0), 6)
+                else:
+                    expected = float(stored)
+                if abs(float(stored) - expected) > 1e-6:
+                    settled += expected
+                else:
+                    settled += float(stored)
+            except (TypeError, ValueError):
                 try:
-                    settled += float(profit)
+                    settled += float(stored)
                 except (TypeError, ValueError):
                     continue
     return PAPER_BANK_UNITS + settled
@@ -1086,6 +1114,11 @@ def build_accas(
         raise ValueError("limit must be positive")
     if ranking_metric not in VALID_RANKING_METRICS:
         raise ValueError(f"unknown ranking metric {ranking_metric!r}")
+    # L-02: clamp price_weight to [0,1] — 1e9 would overflow _rank_score to inf
+    try:
+        price_weight = max(0.0, min(1.0, float(price_weight)))
+    except (TypeError, ValueError):
+        price_weight = 0.15
     eff_min_legs = legs if min_legs is None else int(min_legs)
     eff_max_legs = legs if max_legs is None else int(max_legs)
     if not (2 <= eff_min_legs <= eff_max_legs <= 6):

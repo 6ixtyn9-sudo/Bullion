@@ -10,7 +10,9 @@ same path: ``captured_at 2026-11-29T21:15:26Z``, ``missed_freeze_window``,
 happened. This script makes that sequence impossible to commit silently.
 
 Violations (each excused ONLY by a ``[receipt-purge: <reason>]`` marker in
-the commit message, with a non-empty reason from the allow-list):
+the commit message, with a non-empty reason from the allow-list, AND only
+on a pull_request — a direct push to main with a marker is still a
+violation):
 
 1. DELETION of any ``localdata/<lane>/auto_tickets_<date>_*.json`` receipt.
 2. REWRITE of such a receipt whose ``captured_at`` moves later for the same
@@ -19,6 +21,10 @@ the commit message, with a non-empty reason from the allow-list):
    or earlier passes; a receipt that stops parsing counts as destroyed.
 3. DELETION of anything under ``localdata/_coverage/`` or
    ``localdata/_runs/``.
+4. DELETION of ``localdata/bullion/auto_ticket_<date>.json`` (receipt
+   if present) or ``.txt`` (view) — the cross-league paper ticket. JSON
+   uses captured_at monotonicity when present; TXT rewrites are not flagged
+   because the view is recomposed per freeze by design.
 
 Renames (git R status at 100% similarity) are moves, not deletions, and pass;
 a moved-and-changed receipt presents as delete+add and is flagged, because a
@@ -35,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -49,8 +56,11 @@ DEFAULT_ALLOWED_REASONS = (
 )
 
 RECEIPT_RE = re.compile(r"^localdata/[^/]+/auto_tickets_\d{4}-\d{2}-\d{2}_.*\.json$")
+AUTOBET_JSON_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.json$")
+AUTOBET_TXT_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.txt$")
+AUTOBET_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.(json|txt)$")
 PROTECTED_DIR_RE = re.compile(r"^localdata/(_coverage|_runs)/")
-MARKER_RE = re.compile(r"\[receipt-purge:\s*([^\]]*?)\s*\]")
+MARKER_RE = re.compile(r"\[receipt-purge:\s*([^]]*?)\s*\]")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -91,6 +101,13 @@ def _captured_at(repo: Path, ref: str, path: str) -> Optional[str]:
     return str(value) if value else None
 
 
+def _content(repo: Path, ref: str, path: str) -> Optional[str]:
+    try:
+        return _git(repo, "show", f"{ref}:{path}")
+    except RuntimeError:
+        return None
+
+
 def purge_marker(repo: Path, head: str, allow_list: Tuple[str, ...]) -> Tuple[bool, str]:
     message = _git(repo, "log", "-1", "--format=%B", head)
     match = MARKER_RE.search(message)
@@ -122,6 +139,8 @@ def audit(
         if status == "D":
             if RECEIPT_RE.match(path):
                 violations.append(f"receipt deleted: {path}")
+            elif AUTOBET_RE.match(path):
+                violations.append(f"autobet ticket deleted: {path}")
             elif PROTECTED_DIR_RE.match(path):
                 violations.append(f"telemetry/history deleted: {path}")
             continue
@@ -144,15 +163,55 @@ def audit(
                     f"receipt captured_at moved later "
                     f"({before} -> {after}): {path}"
                 )
+        elif status == "M" and AUTOBET_JSON_RE.match(path):
+            before = _captured_at(repo, base, path)
+            after = _captured_at(repo, head, path)
+            if before is None and after is None:
+                violations.append(
+                    f"autobet receipt rewritten and no longer parses: {path}"
+                )
+            elif before is not None and after is None:
+                violations.append(
+                    f"autobet receipt rewritten and no longer parses: {path}"
+                )
+            elif before is None and after is not None:
+                continue
+            elif after > before:
+                violations.append(
+                    f"autobet captured_at moved later "
+                    f"({before} -> {after}): {path}"
+                )
+            else:
+                # captured_at same/earlier but content changed — still a rewrite
+                before_content = _content(repo, base, path)
+                after_content = _content(repo, head, path)
+                if before_content != after_content:
+                    # Allow monotonic no-change? Any content change without
+                    # captured_at bump is still a history rewrite.
+                    violations.append(f"autobet receipt content changed: {path}")
+        elif status == "M" and AUTOBET_TXT_RE.match(path):
+            # TXT is a recomposed view (EDGE→MODEL→BANKER per freeze), not a
+            # write-once receipt — rewrites are expected as freezes advance.
+            # Deletions are still protected above; content changes are not.
+            pass
     excused: List[str] = []
     if violations:
-        ok, detail = purge_marker(repo, head, allow_list)
-        if ok:
-            excused = violations
-            excused.append(f"excused by receipt-purge marker: {detail}")
-            violations = []
+        # Purge marker is only honoured on pull_request, never on direct push
+        # to main. The daily bot pushes to main, so it must never be able to
+        # excuse a deletion with a marker it controls.
+        event = os.environ.get("GITHUB_EVENT_NAME", "")
+        if event == "push":
+            violations.append(
+                "not excused: purge marker not accepted on push to main; use pull_request"
+            )
         else:
-            violations.append(f"not excused: {detail}")
+            ok, detail = purge_marker(repo, head, allow_list)
+            if ok:
+                excused = violations
+                excused.append(f"excused by receipt-purge marker: {detail}")
+                violations = []
+            else:
+                violations.append(f"not excused: {detail}")
     return violations, excused
 
 
