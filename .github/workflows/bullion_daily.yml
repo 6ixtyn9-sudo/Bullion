@@ -15,6 +15,14 @@
 #   21:15 SAST (19:15Z) -> ET-day US card freeze (20:00 SAST cutoff) + weekend 15:00-16:30 EST matinees
 #   23:15 SAST (21:15Z) -> EU soccer grading + US settlement (ET card already locked)
 # (Runs are idempotent and write-once at cutoff.)
+#
+# Payload: every repository_dispatch must carry client_payload.scheduled_for,
+# the UTC instant the scheduler MEANT to fire (e.g. "2026-12-08T19:15:00Z").
+# Tick identity (tick_slot_utc) and the queue lag (job_started - dispatched)
+# derive from it, never from the arrival time, so a late-landing tick is still
+# attributed to its own slot and a dropped dispatch is visible as a missing
+# slot (scripts/tick_audit.py). An absent scheduled_for records null fields
+# plus a telemetry note — never a guessed slot.
 
 name: bullion-daily
 
@@ -192,15 +200,23 @@ jobs:
           path: localdata/bullion.db
           key: bullion-db-${{ github.run_id }}-backfill
 
+      - name: Write tick heartbeat
+        env:
+          SCHEDULED_FOR: ${{ github.event.client_payload.scheduled_for || '' }}
+        run: |
+          python3 scripts/write_heartbeat.py --localdata localdata
+
       - name: Run daily lanes
         env:
           LEAGUE: ${{ github.event.client_payload.league || inputs.league }}
           DAY: ${{ github.event.client_payload.date || inputs.date }}
           AS_OF: ${{ github.event.client_payload.as_of || inputs.as_of }}
+          SCHEDULED_FOR: ${{ github.event.client_payload.scheduled_for || '' }}
         run: |
           ARGS=(--league "${LEAGUE:-all}" --max-seconds 2400)
           if [ -n "${DAY}" ]; then ARGS+=(--date "${DAY}"); fi
           if [ -n "${AS_OF}" ]; then ARGS+=(--as-of "${AS_OF}"); fi
+          if [ -n "${SCHEDULED_FOR}" ]; then ARGS+=(--scheduled-for "${SCHEDULED_FOR}"); fi
           python3 scripts/daily.py "${ARGS[@]}"
 
       - name: Show cards
