@@ -135,6 +135,33 @@ LEGACY_EDGE_FLAG_THRESHOLD = 0.15
 RECEIPT_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_decision\.json$")
 NO_BET_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_no_bet\.json$")
 
+# ---------------------------------------------------------------------------
+# Paper staking — 25% daily deployment (mirrors Ma_Golide Satellites)
+# ---------------------------------------------------------------------------
+#: All supported live/replay stake modes. ``flat`` stakes 1u per position.
+#: ``daily_pct`` deploys ``stake_frac`` of current bank per day, split equally
+#: (or by ``weights``). ``per_acca_pct`` stakes ``stake_frac`` of bank per
+#: ticket capped at 0.95 bank total. ``kelly`` is fractional Kelly capped at
+#: ``stake_frac`` of bank per day. ``skim`` is a 0.1u probe (replay only).
+VALID_STAKE_MODES = frozenset({"flat", "daily_pct", "per_acca_pct", "kelly", "skim"})
+DEFAULT_STAKE_MODE = "daily_pct"
+DEFAULT_STAKE_FRAC = 0.25
+DEFAULT_KELLY_FRAC = 0.25
+DEFAULT_SKIM = 0.0
+# Live paper tickets deploy 25% of the settled bank each day, split among the
+# day's positions. Replay harness shares the same constants so live == replay.
+LIVE_STAKE_MODE = "daily_pct"
+LIVE_STAKE_FRAC = 0.25
+LIVE_KELLY_FRAC = 0.25
+#: Combined-odds bands for the thorough replay report (mirrors Satellites).
+ODDS_BANDS: Tuple[Tuple[str, float, float], ...] = (
+    ("<2.0", 0.0, 2.0),
+    ("2.0-3.0", 2.0, 3.0),
+    ("3.0-4.0", 3.0, 4.0),
+    ("4.0-6.0", 4.0, 6.0),
+    (">=6.0", 6.0, float("inf")),
+)
+
 
 # ---------------------------------------------------------------------------
 # Small math helpers
@@ -192,6 +219,109 @@ def claimed_edge(probability: Optional[float], price: Optional[float]) -> Option
         return float(probability) * float(price) - 1.0
     except (TypeError, ValueError):  # pragma: no cover - defensive
         return None
+
+
+def _current_paper_bank(localdata: Path, lane: str) -> float:
+    """Settled paper bank for a lane: base + realised P&L, before today's stake.
+
+    Reads the lane's ``auto_tickets_performance.json`` if it exists; otherwise
+    the nominal 100u base. Pending positions are not deducted — the bank is the
+    settled wealth, and ``reserved`` is shown separately.
+    """
+    perf = Path(localdata) / lane / "auto_tickets_performance.json"
+    if not perf.exists():
+        return PAPER_BANK_UNITS
+    try:
+        report = json.loads(perf.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return PAPER_BANK_UNITS
+    settled = 0.0
+    for day in report.get("history") or []:
+        if not isinstance(day, dict):
+            continue
+        for pos in day.get("positions") or []:
+            profit = pos.get("profit_units")
+            if profit is not None:
+                try:
+                    settled += float(profit)
+                except (TypeError, ValueError):
+                    continue
+    return PAPER_BANK_UNITS + settled
+
+
+def _allocate_live_stakes(
+    tickets: Sequence[Dict[str, Any]],
+    bank: float,
+    stake_mode: str,
+    stake_frac: float,
+    kelly_frac: float,
+    weights: Optional[Sequence[float]] = None,
+    skim: float = 0.0,
+) -> List[float]:
+    """Live stake allocator — mirrors ``forecasting.replay._allocate_stakes``.
+
+    * flat: 1.0u per position
+    * daily_pct: ``bank*stake_frac`` split equally or by ``weights``
+    * per_acca_pct: ``bank*stake_frac`` per ticket capped at 0.95 bank total
+    * kelly: fractional Kelly capped at ``stake_frac`` of bank per day
+    * skim: 0.1u probe (kept for parity with replay)
+    """
+    n = len(tickets)
+    if n == 0 or bank <= 0:
+        return [0.0] * n
+    if stake_mode == "flat":
+        return [1.0] * n
+    if stake_mode == "skim":
+        return [0.1] * n
+    if stake_mode == "daily_pct":
+        budget = bank * float(stake_frac)
+        if weights:
+            raw_w = [
+                float(weights[i] if i < len(weights) else weights[-1]) for i in range(n)
+            ]
+            total_w = sum(raw_w)
+            if total_w > 0:
+                return [budget * (w / total_w) for w in raw_w]
+        return [budget / n] * n
+    if stake_mode == "per_acca_pct":
+        raw = [bank * float(stake_frac)] * n
+        cap = bank * 0.95
+        total = sum(raw)
+        if total > cap and total > 0:
+            scale = cap / total
+            return [s * scale for s in raw]
+        return raw
+    # kelly
+    fracs: List[float] = []
+    for ticket in tickets:
+        odds = float(ticket.get("combined_decimal_odds") or 0.0)
+        p = float(ticket.get("estimated_joint_win_probability") or 0.0)
+        if odds <= 1.0 or not 0.0 < p < 1.0:
+            fracs.append(0.0)
+            continue
+        edge = p * odds - 1.0
+        if edge <= 0.0:
+            fracs.append(0.0)
+            continue
+        full_k = edge / (odds - 1.0)
+        fracs.append(float(kelly_frac) * full_k)
+    total_f = sum(fracs)
+    if total_f > float(stake_frac) and total_f > 0:
+        scale = float(stake_frac) / total_f
+        fracs = [f * scale for f in fracs]
+    return [bank * f for f in fracs]
+
+
+def _stake_policy_label(stake_mode: str, stake_frac: float, kelly_frac: float) -> str:
+    if stake_mode == "flat":
+        return "flat_one_paper_unit_per_position_no_refill_no_real_money"
+    if stake_mode == "daily_pct":
+        return f"daily_pct_{stake_frac:g}_of_bank_per_day_split_equally_no_real_money"
+    if stake_mode == "per_acca_pct":
+        return f"per_acca_pct_{stake_frac:g}_of_bank_per_ticket_capped_0.95_no_real_money"
+    if stake_mode == "kelly":
+        return f"kelly_frac_{kelly_frac:g}_capped_{stake_frac:g}_of_bank_per_day_no_real_money"
+    return f"{stake_mode}_{stake_frac:g}_no_real_money"
 
 
 # ---------------------------------------------------------------------------
@@ -1552,21 +1682,81 @@ def freeze_receipt(
             },
         )
         return None
+    # --- 25% staking: derive from selection_policy, fallback to flat for legacy ---
+    pol = dict(selection_policy or {})
+    # stake_mode: explicit key wins, otherwise flat (so old tests stay flat)
+    stake_mode = str(pol.get("stake_mode") or "flat").lower()
+    if stake_mode not in VALID_STAKE_MODES:
+        stake_mode = "flat"
+    # stake_frac aliases: stake_frac / daily_pct / stake_units_per_acca legacy
+    raw_frac = pol.get("stake_frac")
+    if raw_frac is None:
+        raw_frac = pol.get("daily_pct")
+    if raw_frac is None:
+        raw_frac = pol.get("stake_units_per_acca")
+    try:
+        stake_frac = float(raw_frac) if raw_frac is not None else DEFAULT_STAKE_FRAC
+    except (TypeError, ValueError):
+        stake_frac = DEFAULT_STAKE_FRAC
+    if not 0 < stake_frac <= 1:
+        stake_frac = DEFAULT_STAKE_FRAC
+    raw_k = pol.get("kelly_frac")
+    if raw_k is None:
+        raw_k = pol.get("kelly_fraction")
+    try:
+        kelly_frac = float(raw_k) if raw_k is not None else DEFAULT_KELLY_FRAC
+    except (TypeError, ValueError):
+        kelly_frac = DEFAULT_KELLY_FRAC
+    raw_weights = pol.get("weights") or pol.get("stake_weights") or pol.get("stake_weights_per_position")
+    weights: Optional[List[float]] = None
+    if isinstance(raw_weights, (list, tuple)) and raw_weights:
+        try:
+            weights = [float(x) for x in raw_weights if float(x) > 0]
+        except (TypeError, ValueError):
+            weights = None
+    try:
+        skim = float(pol.get("skim") or DEFAULT_SKIM)
+    except (TypeError, ValueError):
+        skim = DEFAULT_SKIM
+    # Current settled bank before today's risk
+    bank = _current_paper_bank(localdata, league.lane)
+    tickets_for_stake = [*accas, *(singles or [])]
+    stakes = _allocate_live_stakes(
+        tickets_for_stake, bank, stake_mode, stake_frac, kelly_frac, weights, skim
+    )
+    # Ensure selection_policy records the resolved staking so replay can audit it
+    pol.setdefault("stake_mode", stake_mode)
+    pol.setdefault("stake_frac", stake_frac)
+    pol.setdefault("kelly_frac", kelly_frac)
+    if weights is not None:
+        pol.setdefault("weights", weights)
+    if skim:
+        pol.setdefault("skim", skim)
+    # legacy flat key for old readers
+    if stake_mode == "flat":
+        pol.setdefault("stake_units_per_acca", 1.0)
+        pol.setdefault("stake_units_per_position", 1.0)
+    else:
+        avg = round(sum(stakes) / len(stakes), 6) if stakes else 1.0
+        pol.setdefault("stake_units_per_acca", avg)
+        pol.setdefault("stake_units_per_position", avg)
+
     ticket_rows: Dict[str, List[Dict[str, Any]]] = {"acca": [], "single": []}
     for index, ticket in enumerate(
-        [*accas, *(singles or [])], start=1
+        tickets_for_stake, start=1
     ):
         ticket_type = "single" if ticket.get("leg_count") == 1 else "acca"
         legs = [dict(leg) for leg in ticket["legs"]]
         for leg in legs:
             _freeze_age(leg)
+        stake_units = float(stakes[index - 1]) if index - 1 < len(stakes) else 1.0
         row = {
             "ticket_id": ticket.get("ticket_id") or ticket["acca_id"],
             "ticket_type": ticket_type,
             "publication_index": index,
             "leg_count": int(ticket.get("leg_count") or len(legs)),
             "combined_decimal_odds": ticket["combined_decimal_odds"],
-            "stake_units": 1.0,
+            "stake_units": round(stake_units, 6),
             "estimated_joint_win_probability": ticket[
                 "estimated_joint_win_probability"
             ],
@@ -1586,6 +1776,7 @@ def freeze_receipt(
         if ticket_type == "single":
             row["estimated_win_probability"] = ticket["estimated_joint_win_probability"]
         ticket_rows[ticket_type].append(row)
+    avg_stake = round(sum(stakes) / len(stakes), 6) if stakes else 1.0
     receipt = {
         "schema_version": TICKET_SCHEMA,
         "receipt_schema_version": RECEIPT_SCHEMA_VERSION,
@@ -1602,12 +1793,16 @@ def freeze_receipt(
             "planned_cutoff_utc": None,
             "candidate_count": len(candidate_pool),
         },
-        "stake_units_per_acca": 1.0,
-        "stake_units_per_position": 1.0,
+        "stake_mode": stake_mode,
+        "stake_frac": stake_frac,
+        "kelly_frac": kelly_frac,
+        "stake_units_per_acca": avg_stake,
+        "stake_units_per_position": avg_stake,
+        "stake_units_allocated": [round(float(s), 6) for s in stakes],
         "accas": ticket_rows["acca"],
         "singles": ticket_rows["single"],
         "candidate_pool": candidate_pool,
-        "selection_policy": selection_policy or {},
+        "selection_policy": pol,
     }
     _write_once(receipt_path, receipt)
     return json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -1810,6 +2005,20 @@ def settle_lane(
     staked = sum(float(pos["stake_units"]) for pos in settled)
     wins = sum(pos["grade_status"] == "win" for pos in settled)
     losses = sum(pos["grade_status"] == "loss" for pos in settled)
+    # Derive stake_policy from most recent receipt if available, else flat
+    recent = None
+    for path in sorted(lane_dir.glob("auto_tickets_*_decision.json")):
+        try:
+            recent = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+    if recent is not None:
+        rm = str(recent.get("stake_mode") or recent.get("selection_policy", {}).get("stake_mode") or "flat")
+        rf = float(recent.get("stake_frac") or recent.get("selection_policy", {}).get("stake_frac") or 0.25)
+        rk = float(recent.get("kelly_frac") or recent.get("selection_policy", {}).get("kelly_frac") or 0.25)
+        stake_label = _stake_policy_label(rm, rf, rk)
+    else:
+        stake_label = "flat_one_paper_unit_per_position_no_refill_no_real_money"
     report = {
         "schema_version": PERFORMANCE_SCHEMA,
         "league": league.receipt_league,
@@ -1822,7 +2031,7 @@ def settle_lane(
         "settled_stake_units": staked,
         "profit_units": round(profit, 6),
         "roi": (profit / staked) if staked else None,
-        "stake_policy": "flat_one_paper_unit_per_position_no_refill_no_real_money",
+        "stake_policy": stake_label,
         "low_sample_flag": len(settled) < 30,
         "low_sample_note": (
             "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported"
@@ -2381,10 +2590,25 @@ def render_card(
         )
     else:
         header = f"{', '.join(labels) or '0 paper positions'} · 1 ticket publication · times in SAST"
+    # Staking disclosure — mirrors live allocation (read before policy var)
+    _pol = receipt.get("selection_policy") or {}
+    _pol_stake = _pol.get("stake_mode") or receipt.get("stake_mode") or "flat"
+    _pol_frac = _pol.get("stake_frac") or receipt.get("stake_frac") or 1.0
+    if _pol_stake == "flat":
+        stake_line = "PAPER ONLY — flat one unit per position; no automatic betting writes."
+    elif _pol_stake == "daily_pct":
+        stake_line = f"PAPER ONLY — {float(_pol_frac)*100:g}% of settled bank per day, split equally among positions; no automatic betting writes."
+    elif _pol_stake == "per_acca_pct":
+        stake_line = f"PAPER ONLY — {float(_pol_frac)*100:g}% of bank per position (capped 0.95 bank); no automatic betting writes."
+    elif _pol_stake == "kelly":
+        _kf = _pol.get("kelly_frac", receipt.get("kelly_frac", 0.25))
+        stake_line = f"PAPER ONLY — fractional Kelly (kelly_frac {float(_kf):g}) capped {float(_pol_frac)*100:g}% of bank/day; no automatic betting writes."
+    else:
+        stake_line = f"PAPER ONLY — staking {_pol_stake} {float(_pol_frac):g}; no automatic betting writes."
     lines.extend(
         [
             header,
-            "PAPER ONLY — flat one unit per position; no automatic betting writes.",
+            stake_line,
             "Frozen tickets retain their original decision basis; empty scans do not cancel them.",
             "",
         ]
@@ -2451,10 +2675,13 @@ def render_card(
         + f"legs {policy.get('min_leg_odds')}-{policy.get('max_leg_odds')} · "
         f"accas {leg_range} · limit {policy.get('limit')}"
     )
+    pol_stake2 = policy.get("stake_mode") or receipt.get("stake_mode") or "flat"
+    pol_frac2 = policy.get("stake_frac") or receipt.get("stake_frac")
+    stake_text = pol_stake2 if pol_stake2 == "flat" else f"{pol_stake2} {float(pol_frac2)*100:g}%" if pol_frac2 is not None else pol_stake2
     lines.extend(
         [
             f"DECISION FROZEN AT {_clock(receipt.get('frozen_at'))}",
-            gates_line + (f"\nranking: {ranking} · staking flat" if ranking else ""),
+            gates_line + (f"\nranking: {ranking} · staking {stake_text}" if ranking else f"staking {stake_text}"),
         ]
     )
     gap_line = _basis_gap_line(receipt)

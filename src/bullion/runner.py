@@ -1252,7 +1252,15 @@ def run_lane(
         "ml_anchor_weight": basketball_engine.POSTED_LINE_MODEL_WEIGHTS.get(league.key),
         "probe_report_used": probe_report is not None,
         "paper_only": True,
+        "stake_mode": "daily_pct",
+        "stake_frac": 0.25,
+        "daily_pct": 0.25,
+        "kelly_frac": 0.25,
+        "kelly_fraction": 0.25,
+        "skim": 0.0,
+        "weights": (),
         "stake_units_per_acca": 1.0,
+        "stake_units_per_position": 1.0,
     }
     if basketball_engine.POSTED_LINE_MODEL_WEIGHTS.get(league.key) is not None:
         # Recorded on the receipt so a later reader can tell which dispersion
