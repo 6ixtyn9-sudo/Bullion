@@ -389,6 +389,37 @@ def main(argv: Optional[List[str]] = None) -> int:
     (out_dir / f"daily_{day}.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    # Bullion Autobet (cross-league, 4 freezes 10/15/23/24 UTC) — uses existing
+    # frozen pools only, no extra API calls. Reuses the daily tick's localdata
+    # so a manually-triggered run also produces the autobet. Failures never
+    # fail the daily run; they are instrumented.
+    try:
+        import subprocess
+
+        env = {**os.environ, "ALLOW_BULLION_WRITES": "true"}
+        # Use the same localdata the daily run just wrote
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/bullion_autobet.py"), "--localdata", str(localdata), "--write"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.stdout:
+            print(result.stdout, file=sys.stderr)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
+        if result.returncode != 0:
+            print(f"[autobet] exited {result.returncode}", file=sys.stderr)
+        else:
+            # Also echo the autobet card for the commit log
+            autobet_path = localdata / "bullion" / f"auto_ticket_{day}.txt"
+            # Autobet date is the latest frozen date, not necessarily the SAST day
+            # — list whatever it just wrote
+            for cand in (localdata / "bullion").glob("auto_ticket_*.txt"):
+                print(f"[autobet] wrote {cand}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - autobet never fails daily
+        print(f"[autobet] failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
     failures = [
