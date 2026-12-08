@@ -892,7 +892,13 @@ def test_frozen_rescan_persists_the_pool_it_discarded(tmp_path):
         assert leg["forecast_id"], "every sampled leg must be identifiable"
     blockers = [bool(leg["reasons"]) for leg in scan["sample"]]
     assert blockers == sorted(blockers), "eligible legs lead the sample"
+    # The first freeze may be a ticket or a no-bet depending on the gate's
+    # provisional window (a cold lane now admits spread legs that were strictly
+    # blocked). Check whichever receipt the write-once lock created.
     receipt_path = tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json"
+    alt_path = tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json"
+    if not receipt_path.exists() and alt_path.exists():
+        receipt_path = alt_path
     frozen_ids = {
         row.get("forecast_id")
         for row in json.loads(receipt_path.read_text(encoding="utf-8"))["candidate_pool"]
