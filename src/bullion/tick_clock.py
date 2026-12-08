@@ -11,12 +11,42 @@ anywhere in history, and nothing inside the repo could say so).
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 
 from bullion.models import now_utc, parse_utc
 from bullion.tickets import SCAN_TICKS_UTC
+
+
+#: A bare epoch-seconds stamp, 9-11 digits (2001-09-09 .. 2286-11-20). The
+#: external scheduler cannot format ISO 8601: cron-job.org substitutes only
+#: ``%cjo:unixtime%`` (and a UUID) into a request body, so the one dynamic stamp
+#: it can produce is epoch seconds. Accepting that shape here is what lets the
+#: dispatch payload carry the real fire time without a workflow change - and the
+#: difference matters: on 2026-12-08 every tick was stamped with the literal
+#: example string from our own documentation, so the run recorded ``19:15`` for a
+#: 10:15Z job and a queue delay of -32383s.
+_EPOCH_RE = re.compile(r"^\d{9,11}$")
+
+
+def normalise_stamp(value: Optional[str]) -> Optional[str]:
+    """Return an ISO-8601 UTC stamp, converting bare epoch seconds if given.
+
+    Anything else is passed through untouched: a malformed stamp must still fail
+    downstream (and be reported), not be silently rewritten here.
+    """
+    if not value:
+        return value
+    text = str(value).strip()
+    if _EPOCH_RE.match(text):
+        try:
+            moment = datetime.fromtimestamp(int(text), tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            return value
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return value
 
 
 def derive_slot(

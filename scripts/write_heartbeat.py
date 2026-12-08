@@ -19,7 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.models import now_utc  # noqa: E402
-from bullion.tick_clock import derive_slot, write_heartbeat  # noqa: E402
+from bullion.tick_clock import (  # noqa: E402
+    derive_slot,
+    normalise_stamp,
+    write_heartbeat,
+)
 
 
 def main(argv=None) -> int:
@@ -31,7 +35,9 @@ def main(argv=None) -> int:
         help="UTC dispatch instant; defaults to the SCHEDULED_FOR env",
     )
     args = parser.parse_args(argv)
-    scheduled_for = args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
+    scheduled_for = normalise_stamp(
+        args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
+    )
     slot = derive_slot(scheduled_for)
     job_started = now_utc()
     localdata = Path(args.localdata)

@@ -83,3 +83,44 @@ class TestHeartbeat:
         assert json.loads(
             (tmp_path / "_runs" / "heartbeat_1915.json").read_text()
         )["slot_date_utc"] == "2026-12-08"
+
+
+class TestEpochStamps:
+    """cron-job.org can only produce epoch seconds; accepts that shape, nothing else.
+
+    The negative-delay incident of 2026-12-08 is the reason this exists: the
+    scheduler had no way to send ISO 8601, so the payload carried a hardcoded
+    literal and every tick was filed under 19:15.
+    """
+
+    def test_epoch_seconds_become_an_iso_stamp(self):
+        from bullion.tick_clock import normalise_stamp
+
+        # 2026-12-08T10:15:00Z
+        assert normalise_stamp("1796724900") == "2026-12-08T10:15:00Z"
+
+    def test_an_epoch_stamp_derives_its_own_slot(self):
+        from bullion.tick_clock import derive_slot, normalise_stamp
+
+        assert derive_slot(normalise_stamp("1796724900")) == "10:15"
+
+    def test_iso_passes_through_untouched(self):
+        from bullion.tick_clock import normalise_stamp
+
+        assert normalise_stamp("2026-12-08T10:15:00Z") == "2026-12-08T10:15:00Z"
+
+    def test_garbage_is_not_rewritten_into_a_plausible_stamp(self):
+        from bullion.tick_clock import derive_slot, normalise_stamp
+
+        # Passed through byte-for-byte: rewriting is how a bad payload becomes
+        # a plausible-looking stamp.
+        assert normalise_stamp("2026-12-08T19:15:00Z ") == "2026-12-08T19:15:00Z "
+        assert normalise_stamp("yesterday") == "yesterday"
+        assert derive_slot(normalise_stamp("yesterday")) is None
+        assert normalise_stamp(None) is None
+
+    def test_a_twelve_digit_number_is_not_treated_as_epoch(self):
+        # Milliseconds would silently land in the wrong century; refuse the shape.
+        from bullion.tick_clock import normalise_stamp
+
+        assert normalise_stamp("1796724900123") == "1796724900123"
