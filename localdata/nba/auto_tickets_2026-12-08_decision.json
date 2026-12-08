@@ -1,4 +1,5 @@
 {
+  "accas": [],
   "candidate_pool": [
     {
       "alternative_probabilities": {
@@ -2419,90 +2420,591 @@
   "frozen_at": "2026-12-08T23:16:00Z",
   "league": "NBA",
   "paper_only": true,
-  "positions": [],
-  "reason": "no qualifying pre-tip ticket at cutoff",
   "receipt_schema_version": 4,
-  "schema_version": "magolide.no_bet_decision",
+  "schema_version": "magolide.paper_ticket_receipt",
   "selection_policy": {
     "allow_provisional": true,
-    "brier_cap": 0.25,
-    "brier_cap_three_way": 0.22,
-    "brier_cap_two_way": 0.25,
-    "cap_vs_base_rate": true,
-    "clean_roi_history": true,
-    "edge_flag_threshold": 0.1,
-    "forbid_alt_line_reuse": true,
-    "forbid_conflicting_game_sides": true,
-    "lane_permission": "named_book_coverage_below_50pct",
-    "limit": 3,
-    "max_claimed_edge": 0.15,
-    "max_combined_odds": 5.0,
-    "max_home_margin_edge": 6.0,
-    "max_leg_odds": 3.0,
     "max_legs": 3,
-    "min_book_brier_games": 30,
-    "min_combined_odds": null,
-    "min_games": 30,
-    "min_leg_odds": 1.2,
     "min_legs": 2,
-    "min_roi_samples": 10,
-    "min_samples": 30,
-    "ml_anchor_weight": null,
-    "paper_only": true,
-    "price_weight": 0.15,
-    "prior_roi_scope": "per_market",
-    "probe_captured_utc": "2026-12-08T14:35:34Z",
-    "probe_market_evidence": {
-      "moneyline": {
-        "event_coverage": 0.25,
-        "sample_size": 8,
-        "status": "ok"
-      },
-      "moneyline_draw": {
-        "event_coverage": 0.0,
-        "sample_size": 8,
-        "status": "ok"
-      },
-      "spread": {
-        "event_coverage": 0.25,
-        "sample_size": 8,
-        "status": "ok"
-      },
-      "total": {
-        "event_coverage": 0.25,
-        "sample_size": 8,
-        "status": "ok"
-      }
-    },
-    "probe_report_used": true,
-    "ranking_metric": "kelly_log_growth",
-    "requested_legs": 3,
-    "require_disjoint_games": true,
-    "require_disjoint_legs": true,
-    "require_model_beats_book_brier": true,
-    "stake_units_per_acca": 1.0,
-    "surface_election_brier_by_source": {
-      "empirical_score": 0.21412483962355336,
-      "espn_bpi": 0.25064016449830506
-    },
-    "surface_election_spread_brier_by_source": {},
-    "surface_election_total_brier_by_source": {},
-    "surface_resolution": "empirical_score",
-    "ticket_markets": [
-      "moneyline",
-      "spread",
-      "total"
-    ]
+    "ranking_metric": "kelly_log_growth"
   },
-  "status": "frozen_no_bet",
-  "target_date": "2026-12-08",
+  "singles": [
+    {
+      "bookmakers": [
+        "DraftKings"
+      ],
+      "combined_decimal_odds": 1.8695652173913042,
+      "estimated_joint_win_probability": 0.600325,
+      "estimated_win_probability": 0.600325,
+      "leg_count": 1,
+      "legs": [
+        {
+          "alternative_probabilities": {
+            "over": 0.600325,
+            "under": 0.399675
+          },
+          "away": "Boston Celtics",
+          "book": {
+            "book": "DraftKings",
+            "frozen": true,
+            "game_id": "401937079",
+            "line": 215.5,
+            "main_line": true,
+            "market": "total",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "operational_validation": "probation",
+            "period": "full_game",
+            "pre_match": true,
+            "price_provenance": "named_book",
+            "provider": "espn",
+            "selected_decimal_price": 1.8695652173913042,
+            "side_prices": {
+              "over": 1.8695652173913042,
+              "under": 1.9433962264150944
+            },
+            "source_modified_utc": null,
+            "source_permission": "unresolved"
+          },
+          "bucket": "OK",
+          "calibrated_probability": 0.600325,
+          "calibration": {
+            "base_rate_brier": 0.250429,
+            "beats_book": false,
+            "book_benchmark_implausible": false,
+            "book_benchmark_se": 0.000853,
+            "book_benchmark_threshold": 0.26,
+            "book_brier": 0.249573,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.010272,
+            "brier_delta_vs_open": 0.009497,
+            "brier_population": "all settled rows with outcomes; RAW probabilities; weighted 1/rows_for_game. Gate cap input only - not comparable to book_brier.",
+            "brier_score": 0.259845,
+            "calibration_inputs": {
+              "games_excluded_no_regulation": 0,
+              "games_excluded_push_only": 0,
+              "games_excluded_unresolved": 0,
+              "games_included": 59,
+              "games_offered": 59,
+              "games_with_unresolved_rows": 0,
+              "rows_missing_game_id": 0,
+              "rows_no_regulation": 0,
+              "rows_offered": 344,
+              "rows_push": 0,
+              "rows_seen": 344,
+              "rows_unresolved": 0
+            },
+            "calibration_version": "platt-walkforward",
+            "minimum_samples": 30,
+            "n": 344,
+            "n_book_games": 59,
+            "n_book_games_moved": 51,
+            "n_book_games_open": 59,
+            "n_games": 59,
+            "oos_brier": null,
+            "opening_book_brier": 0.250348,
+            "paired_model_brier": 0.259845,
+            "paired_model_brier_vs_open": 0.259845,
+            "paired_population": "settled fixtures with a usable two-sided devigged pre-tip quote; model side scored fold-fitted out of sample.",
+            "platt": {
+              "a": 1.0,
+              "b": 0.0,
+              "b_by_class": {},
+              "b_dir": null,
+              "directional": false,
+              "per_class": false
+            },
+            "reasons": [
+              "brier_above_cap",
+              "not_better_than_base_rate"
+            ],
+            "segment": {
+              "league": "nba",
+              "market": "total",
+              "period": "full_game",
+              "source": "empirical_score"
+            },
+            "skill_vs_base_rate": -0.037601,
+            "status": "provisional",
+            "sufficient_for_accas": false,
+            "verdict_authority": "brier_delta_vs_book over paired_population, armed at n_book_games >= min_book_brier_games, is the only model-vs-book verdict this repo publishes."
+          },
+          "calibration_version": "platt-walkforward",
+          "date": "2026-12-08",
+          "eligibility": {
+            "acca_eligible": true,
+            "allow_provisional": true,
+            "beats_book": false,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.010272,
+            "brier_delta_vs_open": 0.009497,
+            "claimed_edge": 0.122346,
+            "cold_start_admitted": true,
+            "edge_implausible": true,
+            "evidence_state": "provisional",
+            "hard_reasons": [],
+            "model_brier": 0.2598449985817742,
+            "n_book_games_moved": 51,
+            "n_book_games_open": 59,
+            "prior_roi_cold_start_provisional": true,
+            "provisional_reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book"
+            ],
+            "provisional_sample_gate_bypassed": true,
+            "reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book"
+            ]
+          },
+          "expected_margin": null,
+          "expected_total": 220.5042,
+          "forecast_id": "026ef994da4c2877d639",
+          "freeze_age_hours": 0.73,
+          "game_id": "401937079",
+          "grade_status": "pending",
+          "home": "Atlanta Hawks",
+          "league": "nba",
+          "line": 215.5,
+          "margin_orientation": "home",
+          "market": "total",
+          "model": "empirical_score",
+          "model_fit": {
+            "half_life_days": 90.0,
+            "home_factor": 1.0146,
+            "home_factor_max": 1.0549,
+            "iterations": 25,
+            "league_rate": 112.169,
+            "max_home_margin_edge": 6.0,
+            "n": 1721,
+            "ot_home_win_share": null,
+            "posted_line_model_weight": null,
+            "prior_weight": 4.0,
+            "rho": null,
+            "sigma_margin": 14.2612,
+            "sigma_total": 19.687,
+            "surface": "empirical_score"
+          },
+          "outcome": null,
+          "paper_only": true,
+          "period": "full_game",
+          "pick_id": "026ef994da4c2877d639",
+          "prediction": {
+            "frozen": true,
+            "model": "empirical_score",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "provider": "espn"
+          },
+          "price_evidence": {
+            "book": "DraftKings",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "selected_decimal_price": 1.8695652173913042
+          },
+          "prior_heavy": false,
+          "push_probability": 0.0,
+          "raw_probability": 0.600325,
+          "role": null,
+          "scheduled_utc": "2026-12-09T00:00:00Z",
+          "selection": "over",
+          "source": "empirical_score",
+          "training_outcome_rows": 344
+        }
+      ],
+      "paper_only": true,
+      "provisional_leg_count": 1,
+      "provisional_sample_gate_bypassed": true,
+      "publication_index": 1,
+      "ranking_status": "single_fallback_cold_start",
+      "stake_units": 1.0,
+      "ticket_id": "single-026ef994da4c2877d639",
+      "ticket_type": "single"
+    },
+    {
+      "bookmakers": [
+        "DraftKings"
+      ],
+      "combined_decimal_odds": 2.65,
+      "estimated_joint_win_probability": 0.411734,
+      "estimated_win_probability": 0.411734,
+      "leg_count": 1,
+      "legs": [
+        {
+          "alternative_probabilities": {
+            "away": 0.589562,
+            "home": 0.410438
+          },
+          "away": "Boston Celtics",
+          "book": {
+            "book": "DraftKings",
+            "frozen": true,
+            "game_id": "401937079",
+            "line": null,
+            "main_line": true,
+            "market": "moneyline",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "operational_validation": "probation",
+            "period": "full_game",
+            "pre_match": true,
+            "price_provenance": "named_book",
+            "provider": "espn",
+            "selected_decimal_price": 2.65,
+            "side_prices": {
+              "away": 1.5076142131979695,
+              "home": 2.65
+            },
+            "source_modified_utc": null,
+            "source_permission": "unresolved"
+          },
+          "bucket": "OK",
+          "calibrated_probability": 0.411734,
+          "calibration": {
+            "base_rate_brier": 0.24773,
+            "beats_book": false,
+            "book_benchmark_implausible": false,
+            "book_benchmark_se": 0.023093,
+            "book_benchmark_threshold": 0.319279,
+            "book_brier": 0.237328,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.006937,
+            "brier_delta_vs_open": 0.00208,
+            "brier_population": "all settled rows with outcomes; RAW probabilities; weighted 1/rows_for_game. Gate cap input only - not comparable to book_brier.",
+            "brier_score": 0.214125,
+            "calibration_inputs": {
+              "games_excluded_no_regulation": 0,
+              "games_excluded_push_only": 4,
+              "games_excluded_unresolved": 0,
+              "games_included": 1700,
+              "games_offered": 1704,
+              "games_with_unresolved_rows": 0,
+              "rows_missing_game_id": 0,
+              "rows_no_regulation": 0,
+              "rows_offered": 3400,
+              "rows_push": 8,
+              "rows_seen": 3408,
+              "rows_unresolved": 0
+            },
+            "calibration_version": "platt-walkforward",
+            "minimum_samples": 30,
+            "n": 3400,
+            "n_book_games": 59,
+            "n_book_games_moved": 58,
+            "n_book_games_open": 59,
+            "n_games": 1700,
+            "oos_brier": null,
+            "opening_book_brier": 0.242185,
+            "paired_model_brier": 0.244265,
+            "paired_model_brier_vs_open": 0.244265,
+            "paired_population": "settled fixtures with a usable two-sided devigged pre-tip quote; model side scored fold-fitted out of sample.",
+            "platt": {
+              "a": 0.968201,
+              "b": -0.006165,
+              "b_by_class": {},
+              "b_dir": -0.006165,
+              "directional": true,
+              "per_class": false
+            },
+            "reasons": [],
+            "segment": {
+              "league": "nba",
+              "market": "moneyline",
+              "period": "full_game",
+              "source": "empirical_score"
+            },
+            "skill_vs_base_rate": 0.135652,
+            "status": "calibrated",
+            "sufficient_for_accas": true,
+            "verdict_authority": "brier_delta_vs_book over paired_population, armed at n_book_games >= min_book_brier_games, is the only model-vs-book verdict this repo publishes."
+          },
+          "calibration_version": "platt-walkforward",
+          "date": "2026-12-08",
+          "eligibility": {
+            "acca_eligible": true,
+            "allow_provisional": true,
+            "beats_book": false,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.006937,
+            "brier_delta_vs_open": 0.00208,
+            "claimed_edge": 0.091095,
+            "cold_start_admitted": true,
+            "edge_implausible": false,
+            "evidence_state": "walk_forward_calibrated",
+            "hard_reasons": [],
+            "model_brier": 0.21412483962355336,
+            "n_book_games_moved": 58,
+            "n_book_games_open": 59,
+            "prior_roi_cold_start_provisional": true,
+            "provisional_reasons": [
+              "worse_than_book"
+            ],
+            "provisional_sample_gate_bypassed": true,
+            "reasons": [
+              "worse_than_book"
+            ]
+          },
+          "expected_margin": -3.229,
+          "expected_total": 220.5042,
+          "forecast_id": "08298cb7b5f030cf811a",
+          "freeze_age_hours": 0.73,
+          "game_id": "401937079",
+          "grade_status": "pending",
+          "home": "Atlanta Hawks",
+          "league": "nba",
+          "line": null,
+          "margin_orientation": "home",
+          "market": "moneyline",
+          "model": "empirical_score",
+          "model_fit": {
+            "half_life_days": 90.0,
+            "home_factor": 1.0146,
+            "home_factor_max": 1.0549,
+            "iterations": 25,
+            "league_rate": 112.169,
+            "max_home_margin_edge": 6.0,
+            "n": 1721,
+            "ot_home_win_share": null,
+            "posted_line_model_weight": null,
+            "prior_weight": 4.0,
+            "rho": null,
+            "sigma_margin": 14.2612,
+            "sigma_total": 19.687,
+            "surface": "empirical_score"
+          },
+          "outcome": null,
+          "paper_only": true,
+          "period": "full_game",
+          "pick_id": "08298cb7b5f030cf811a",
+          "prediction": {
+            "frozen": true,
+            "model": "empirical_score",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "provider": "espn"
+          },
+          "price_evidence": {
+            "book": "DraftKings",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "selected_decimal_price": 2.65
+          },
+          "prior_heavy": false,
+          "push_probability": 0.0,
+          "raw_probability": 0.410438,
+          "role": null,
+          "scheduled_utc": "2026-12-09T00:00:00Z",
+          "selection": "home",
+          "source": "empirical_score",
+          "training_outcome_rows": 3400
+        }
+      ],
+      "paper_only": true,
+      "provisional_leg_count": 1,
+      "provisional_sample_gate_bypassed": true,
+      "publication_index": 2,
+      "ranking_status": "single_fallback_cold_start",
+      "stake_units": 1.0,
+      "ticket_id": "single-08298cb7b5f030cf811a",
+      "ticket_type": "single"
+    },
+    {
+      "bookmakers": [
+        "DraftKings"
+      ],
+      "combined_decimal_odds": 1.8849557522123894,
+      "estimated_joint_win_probability": 0.560642,
+      "estimated_win_probability": 0.560642,
+      "leg_count": 1,
+      "legs": [
+        {
+          "alternative_probabilities": {
+            "over": 0.560642,
+            "under": 0.439358
+          },
+          "away": "Boston Celtics",
+          "book": {
+            "book": "DraftKings",
+            "frozen": true,
+            "game_id": "401937079",
+            "line": 217.5,
+            "main_line": true,
+            "market": "total",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "operational_validation": "probation",
+            "period": "full_game",
+            "pre_match": true,
+            "price_provenance": "named_book",
+            "provider": "espn",
+            "selected_decimal_price": 1.8849557522123894,
+            "side_prices": {
+              "over": 1.8849557522123894,
+              "under": 1.9345794392523366
+            },
+            "source_modified_utc": null,
+            "source_permission": "unresolved"
+          },
+          "bucket": "OK",
+          "calibrated_probability": 0.560642,
+          "calibration": {
+            "base_rate_brier": 0.250429,
+            "beats_book": false,
+            "book_benchmark_implausible": false,
+            "book_benchmark_se": 0.000853,
+            "book_benchmark_threshold": 0.26,
+            "book_brier": 0.249573,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.010272,
+            "brier_delta_vs_open": 0.009497,
+            "brier_population": "all settled rows with outcomes; RAW probabilities; weighted 1/rows_for_game. Gate cap input only - not comparable to book_brier.",
+            "brier_score": 0.259845,
+            "calibration_inputs": {
+              "games_excluded_no_regulation": 0,
+              "games_excluded_push_only": 0,
+              "games_excluded_unresolved": 0,
+              "games_included": 59,
+              "games_offered": 59,
+              "games_with_unresolved_rows": 0,
+              "rows_missing_game_id": 0,
+              "rows_no_regulation": 0,
+              "rows_offered": 344,
+              "rows_push": 0,
+              "rows_seen": 344,
+              "rows_unresolved": 0
+            },
+            "calibration_version": "platt-walkforward",
+            "minimum_samples": 30,
+            "n": 344,
+            "n_book_games": 59,
+            "n_book_games_moved": 51,
+            "n_book_games_open": 59,
+            "n_games": 59,
+            "oos_brier": null,
+            "opening_book_brier": 0.250348,
+            "paired_model_brier": 0.259845,
+            "paired_model_brier_vs_open": 0.259845,
+            "paired_population": "settled fixtures with a usable two-sided devigged pre-tip quote; model side scored fold-fitted out of sample.",
+            "platt": {
+              "a": 1.0,
+              "b": 0.0,
+              "b_by_class": {},
+              "b_dir": null,
+              "directional": false,
+              "per_class": false
+            },
+            "reasons": [
+              "brier_above_cap",
+              "not_better_than_base_rate"
+            ],
+            "segment": {
+              "league": "nba",
+              "market": "total",
+              "period": "full_game",
+              "source": "empirical_score"
+            },
+            "skill_vs_base_rate": -0.037601,
+            "status": "provisional",
+            "sufficient_for_accas": false,
+            "verdict_authority": "brier_delta_vs_book over paired_population, armed at n_book_games >= min_book_brier_games, is the only model-vs-book verdict this repo publishes."
+          },
+          "calibration_version": "platt-walkforward",
+          "date": "2026-12-08",
+          "eligibility": {
+            "acca_eligible": true,
+            "allow_provisional": true,
+            "beats_book": false,
+            "brier_cap": 0.25,
+            "brier_delta_vs_book": 0.010272,
+            "brier_delta_vs_open": 0.009497,
+            "claimed_edge": 0.056786,
+            "cold_start_admitted": true,
+            "edge_implausible": false,
+            "evidence_state": "provisional",
+            "hard_reasons": [],
+            "model_brier": 0.2598449985817742,
+            "n_book_games_moved": 51,
+            "n_book_games_open": 59,
+            "prior_roi_cold_start_provisional": true,
+            "provisional_reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book"
+            ],
+            "provisional_sample_gate_bypassed": true,
+            "reasons": [
+              "calibration_not_sufficient_for_accas",
+              "brier_above_lane_cap",
+              "worse_than_book"
+            ]
+          },
+          "expected_margin": null,
+          "expected_total": 220.5042,
+          "forecast_id": "1d00389d3940d22eddf9",
+          "freeze_age_hours": 0.73,
+          "game_id": "401937079",
+          "grade_status": "pending",
+          "home": "Atlanta Hawks",
+          "league": "nba",
+          "line": 217.5,
+          "margin_orientation": "home",
+          "market": "total",
+          "model": "empirical_score",
+          "model_fit": {
+            "half_life_days": 90.0,
+            "home_factor": 1.0146,
+            "home_factor_max": 1.0549,
+            "iterations": 25,
+            "league_rate": 112.169,
+            "max_home_margin_edge": 6.0,
+            "n": 1721,
+            "ot_home_win_share": null,
+            "posted_line_model_weight": null,
+            "prior_weight": 4.0,
+            "rho": null,
+            "sigma_margin": 14.2612,
+            "sigma_total": 19.687,
+            "surface": "empirical_score"
+          },
+          "outcome": null,
+          "paper_only": true,
+          "period": "full_game",
+          "pick_id": "1d00389d3940d22eddf9",
+          "prediction": {
+            "frozen": true,
+            "model": "empirical_score",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "provider": "espn"
+          },
+          "price_evidence": {
+            "book": "DraftKings",
+            "observed_utc": "2026-12-08T23:16:00Z",
+            "selected_decimal_price": 1.8849557522123894
+          },
+          "prior_heavy": false,
+          "push_probability": 0.0,
+          "raw_probability": 0.560642,
+          "role": null,
+          "scheduled_utc": "2026-12-09T00:00:00Z",
+          "selection": "over",
+          "source": "empirical_score",
+          "training_outcome_rows": 344
+        }
+      ],
+      "paper_only": true,
+      "provisional_leg_count": 1,
+      "provisional_sample_gate_bypassed": true,
+      "publication_index": 3,
+      "ranking_status": "single_fallback_cold_start",
+      "stake_units": 1.0,
+      "ticket_id": "single-1d00389d3940d22eddf9",
+      "ticket_type": "single"
+    }
+  ],
+  "stake_units_per_acca": 1.0,
+  "stake_units_per_position": 1.0,
+  "status": "frozen",
   "ticket_decision": {
     "candidate_count": 14,
     "captured_utc": "2026-12-08T23:16:00Z",
     "eligible_count": 4,
-    "permission": "named_book_coverage_below_50pct",
+    "permission": "named_book_coverage_below_50pct (bypassed for cold start)",
     "planned_cutoff_utc": "2026-12-08T23:15:00Z",
-    "probe_captured_utc": "2026-12-08T14:35:34Z",
-    "status": "frozen_no_bet"
+    "status": "frozen"
   }
 }
