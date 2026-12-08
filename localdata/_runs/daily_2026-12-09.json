@@ -1,15 +1,30 @@
 {
   "box_features_enabled": false,
+  "carried_over_generated_utc": "2026-12-08T12:29:38Z",
+  "carried_over_lanes": [
+    "cfb",
+    "eng.1",
+    "esp.1",
+    "fra.1",
+    "ger.1",
+    "ita.1",
+    "ncaa_m",
+    "ncaa_w",
+    "nfl",
+    "nhl",
+    "uefa.champions",
+    "wnba"
+  ],
   "dispatched_utc": null,
-  "generated_utc": "2026-12-08T12:29:38Z",
-  "job_started_utc": "2026-12-08T12:28:38Z",
+  "generated_utc": "2026-12-08T15:22:03Z",
+  "job_started_utc": "2026-12-08T15:21:57Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "queue_delay_seconds": null,
   "rehydrated": {
-    "files": 0,
+    "files": 3,
     "restored": 0,
-    "rows": 0,
+    "rows": 298,
     "skipped": 0
   },
   "runs": [
@@ -602,11 +617,18 @@
       "tickets": 3
     },
     {
-      "candidate_pool": 0,
+      "candidate_pool": 14,
       "cutoff_utc": "2026-12-08T23:15:00Z",
       "day": "2026-12-08",
       "diagnostics": {
-        "any_blocker_counts": {},
+        "any_blocker_counts": {
+          "brier_above_lane_cap": 10,
+          "calibration_not_sufficient_for_accas": 10,
+          "edge_above_sanity_cap": 3,
+          "non_positive_expected_value": 7,
+          "price_outside_ticket_band": 1,
+          "worse_than_book": 14
+        },
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 4,
@@ -622,19 +644,43 @@
           "rows_unresolved": 0
         },
         "cutoff_margin_minutes": 1.0,
-        "first_blocker_counts": {},
+        "earliest_quote_observed_utc": "2026-12-08T23:16:00Z",
+        "first_blocker_counts": {
+          "calibration_not_sufficient_for_accas": 3,
+          "edge_above_sanity_cap": 2,
+          "non_positive_expected_value": 7,
+          "price_outside_ticket_band": 1,
+          "worse_than_book": 1
+        },
         "forecast_arrival": {
           "earliest_created_utc": "2026-12-08T06:15:25Z",
-          "latest_created_utc": "2026-12-08T12:15:27Z",
-          "n": 28,
+          "latest_created_utc": "2026-12-08T15:21:58Z",
+          "n": 32,
           "observed_day": "2026-12-08"
         },
-        "prior_roi_bands": {}
+        "latest_quote_observed_utc": "2026-12-08T23:16:00Z",
+        "prior_roi_bands": {
+          "moneyline": {
+            "minimum_samples": 10,
+            "n": 0,
+            "status": "cold_start"
+          },
+          "spread": {
+            "minimum_samples": 10,
+            "n": 0,
+            "status": "cold_start"
+          },
+          "total": {
+            "minimum_samples": 10,
+            "n": 0,
+            "status": "cold_start"
+          }
+        }
       },
-      "duration_seconds": 1.15,
-      "eligible_legs": 0,
-      "finished_utc": "2026-12-08T12:28:46Z",
-      "forecasts": 24,
+      "duration_seconds": 6.149,
+      "eligible_legs": 4,
+      "finished_utc": "2026-12-08T15:22:03Z",
+      "forecasts": 28,
       "games": 6,
       "gaps": [
         {
@@ -670,16 +716,26 @@
           "game_id": "",
           "league": "nba",
           "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+        },
+        {
+          "field": "probe.provisional_cold_start",
+          "game_id": "",
+          "league": "nba",
+          "reason": "probe named_book_coverage_below_50pct bypassed for cold start; allowing ['moneyline', 'spread', 'total']"
         }
       ],
       "lane": "nba",
-      "lane_wait_seconds": 7.632,
-      "reason": "research_only: named_book_coverage_below_50pct",
+      "lane_wait_seconds": 0.504,
+      "reason": "no qualifying pre-tip ticket at cutoff",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-08T12:28:45Z",
+      "started_utc": "2026-12-08T15:21:57Z",
       "status": "frozen_no_bet",
-      "ticket_markets": [],
+      "ticket_markets": [
+        "moneyline",
+        "spread",
+        "total"
+      ],
       "tickets": 0
     },
     {
@@ -1873,7 +1929,7 @@
         "rows": 0
       }
     },
-    "seconds": 0.45
+    "seconds": 0.47
   },
   "telemetry_notes": [
     "dispatched_utc absent: the event carried no scheduled_for, so tick_slot_utc and queue_delay_seconds are null"
@@ -1881,25 +1937,13 @@
   "tick_slot_utc": null,
   "warehouse": {
     "counts": {
-      "book_snapshots": 19024,
-      "forecast_snapshots": 80444,
+      "book_snapshots": 19430,
+      "forecast_snapshots": 80488,
       "games": 25371,
-      "predictor_snapshots": 4586
+      "predictor_snapshots": 4682
     },
     "lane_finals": {
-      "cfb": 826,
-      "eng.1": 780,
-      "esp.1": 772,
-      "fra.1": 768,
-      "ger.1": 768,
-      "ita.1": 770,
-      "nba": 1721,
-      "ncaa_m": 8335,
-      "ncaa_w": 8023,
-      "nfl": 772,
-      "nhl": 850,
-      "uefa.champions": 497,
-      "wnba": 374
+      "nba": 1721
     }
   }
 }
