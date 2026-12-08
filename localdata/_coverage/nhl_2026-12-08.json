@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-08_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T12:18:46Z",
+  "generated_utc": "2026-12-08T12:28:40Z",
   "run": {
     "candidate_pool": 60,
     "cutoff_utc": "2026-12-08T23:15:00Z",
@@ -46,7 +46,8 @@
         "rows_seen": 3606,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T12:18:43Z",
+      "cutoff_margin_minutes": 1.0,
+      "earliest_quote_observed_utc": "2026-12-08T23:16:00Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 9,
         "edge_above_sanity_cap": 8,
@@ -60,7 +61,7 @@
         "n": 60,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T12:18:43Z",
+      "latest_quote_observed_utc": "2026-12-08T23:16:00Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -119,10 +120,10 @@
       }
     ],
     "lane": "nhl",
-    "reason": "decision cutoff 2026-12-08T23:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/nhl/auto_tickets_2026-12-08_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",

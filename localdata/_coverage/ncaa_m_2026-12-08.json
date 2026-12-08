@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-08_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,19 +18,19 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T12:19:47Z",
+  "generated_utc": "2026-12-08T12:29:34Z",
   "run": {
-    "candidate_pool": 244,
-    "cutoff_utc": "2026-12-08T22:15:00Z",
+    "candidate_pool": 238,
+    "cutoff_utc": "2026-12-08T23:15:00Z",
     "day": "2026-12-08",
     "diagnostics": {
       "any_blocker_counts": {
-        "brier_above_lane_cap": 172,
-        "calibration_not_sufficient_for_accas": 172,
+        "brier_above_lane_cap": 168,
+        "calibration_not_sufficient_for_accas": 168,
         "edge_above_sanity_cap": 23,
-        "non_positive_expected_value": 174,
+        "non_positive_expected_value": 170,
         "price_outside_ticket_band": 43,
-        "worse_than_book": 244
+        "worse_than_book": 238
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
@@ -46,21 +46,22 @@
         "rows_seen": 22706,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T12:18:53Z",
+      "cutoff_margin_minutes": 1.0,
+      "earliest_quote_observed_utc": "2026-12-08T23:16:00Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 37,
+        "calibration_not_sufficient_for_accas": 36,
         "edge_above_sanity_cap": 3,
-        "non_positive_expected_value": 153,
+        "non_positive_expected_value": 150,
         "price_outside_ticket_band": 43,
-        "worse_than_book": 8
+        "worse_than_book": 6
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-08T06:16:06Z",
-        "latest_created_utc": "2026-12-08T12:15:59Z",
-        "n": 484,
+        "latest_created_utc": "2026-12-08T12:29:17Z",
+        "n": 500,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T12:18:53Z",
+      "latest_quote_observed_utc": "2026-12-08T23:16:00Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -79,8 +80,8 @@
         }
       }
     },
-    "eligible_legs": 45,
-    "forecasts": 430,
+    "eligible_legs": 42,
+    "forecasts": 420,
     "games": 76,
     "gaps": [
       {
@@ -481,13 +482,19 @@
         "game_id": "",
         "league": "ncaa_m",
         "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+      },
+      {
+        "field": "slate.tipped_before_freeze",
+        "game_id": "",
+        "league": "ncaa_m",
+        "reason": "1 of 56 day games tipped before freeze"
       }
     ],
     "lane": "ncaa_m",
-    "reason": "decision cutoff 2026-12-08T22:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/ncaa_m/auto_tickets_2026-12-08_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",
