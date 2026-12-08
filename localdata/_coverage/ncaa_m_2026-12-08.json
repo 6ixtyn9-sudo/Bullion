@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T12:16:12Z",
+  "generated_utc": "2026-12-08T12:19:47Z",
   "run": {
     "candidate_pool": 244,
     "cutoff_utc": "2026-12-08T22:15:00Z",
@@ -30,7 +30,6 @@
         "edge_above_sanity_cap": 23,
         "non_positive_expected_value": 174,
         "price_outside_ticket_band": 43,
-        "prior_roi_insufficient_sample": 172,
         "worse_than_book": 244
       },
       "calibration_inputs": {
@@ -47,7 +46,7 @@
         "rows_seen": 22706,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T12:15:29Z",
+      "earliest_quote_observed_utc": "2026-12-08T12:18:53Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 37,
         "edge_above_sanity_cap": 3,
@@ -61,26 +60,26 @@
         "n": 484,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T12:15:29Z",
+      "latest_quote_observed_utc": "2026-12-08T12:18:53Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 36,
-          "status": "positive"
+          "n": 0,
+          "status": "cold_start"
         },
         "spread": {
           "minimum_samples": 10,
           "n": 0,
-          "status": "insufficient_sample"
+          "status": "cold_start"
         },
         "total": {
           "minimum_samples": 10,
           "n": 0,
-          "status": "insufficient_sample"
+          "status": "cold_start"
         }
       }
     },
-    "eligible_legs": 0,
+    "eligible_legs": 45,
     "forecasts": 430,
     "games": 76,
     "gaps": [
@@ -476,6 +475,12 @@
         "game_id": "",
         "league": "ncaa_m",
         "reason": "espn_bpi cannot price permitted markets ['total']; demoted to empirical_score"
+      },
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "ncaa_m",
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
       }
     ],
     "lane": "ncaa_m",
@@ -488,7 +493,7 @@
       "spread",
       "total"
     ],
-    "tickets": 0
+    "tickets": 3
   },
   "schema_version": "bullion.lane_run"
 }

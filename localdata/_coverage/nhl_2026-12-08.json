@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T12:15:23Z",
+  "generated_utc": "2026-12-08T12:18:46Z",
   "run": {
     "candidate_pool": 60,
     "cutoff_utc": "2026-12-08T23:15:00Z",
@@ -30,8 +30,6 @@
         "edge_above_sanity_cap": 9,
         "non_positive_expected_value": 37,
         "price_outside_ticket_band": 3,
-        "prior_roi_insufficient_sample": 20,
-        "prior_roi_not_positive": 20,
         "worse_than_book": 60
       },
       "calibration_inputs": {
@@ -48,7 +46,7 @@
         "rows_seen": 3606,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T12:15:20Z",
+      "earliest_quote_observed_utc": "2026-12-08T12:18:43Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 9,
         "edge_above_sanity_cap": 8,
@@ -62,26 +60,26 @@
         "n": 60,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T12:15:20Z",
+      "latest_quote_observed_utc": "2026-12-08T12:18:43Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 16,
-          "status": "positive"
+          "n": 0,
+          "status": "cold_start"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 10,
-          "status": "non_positive"
+          "n": 0,
+          "status": "cold_start"
         },
         "total": {
           "minimum_samples": 10,
           "n": 0,
-          "status": "insufficient_sample"
+          "status": "cold_start"
         }
       }
     },
-    "eligible_legs": 0,
+    "eligible_legs": 12,
     "forecasts": 60,
     "games": 14,
     "gaps": [
@@ -112,6 +110,12 @@
         "league": "nhl",
         "reason": "no odds offers on event",
         "state": "final"
+      },
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "nhl",
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
       }
     ],
     "lane": "nhl",
@@ -124,7 +128,7 @@
       "spread",
       "total"
     ],
-    "tickets": 0
+    "tickets": 3
   },
   "schema_version": "bullion.lane_run"
 }
