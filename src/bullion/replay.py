@@ -902,6 +902,111 @@ def _day_growth(
     return math.log(max((bank + profit) / bank, 1e-9))
 
 
+def replay_autobet(
+    localdata: Path,
+    rule=None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+) -> Dict[str, Any]:
+    """Replay Bullion Autobet (cross-league 4-freeze 25%% daily_pct) over frozen pools.
+
+    Uses existing machinery: bullion_autobet.load_pool + walk_forward with
+    PAPER_BANK_UNITS and daily_pct staking. Returns a harness-ready report with
+    per-card banks, wins/losses, flat vs 25%% wealth. No new state file.
+    """
+    # lazy import avoids circular (bullion_autobet imports load_evidence from this module)
+    import sys
+    from pathlib import Path as _Path
+
+    # import autobet module via importlib to keep stdlib-only
+    import importlib.util
+
+    root = _Path(__file__).resolve().parents[2]
+    spec_path = root / "scripts" / "bullion_autobet.py"
+    spec = importlib.util.spec_from_file_location("bullion_autobet_replay", spec_path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["bullion_autobet_replay"] = mod
+    spec.loader.exec_module(mod)  # type: ignore
+
+    Rule = mod.Rule
+    r = rule or Rule()
+    pool, implausible = mod.load_pool(_Path(localdata), r)
+    if not pool:
+        return {
+            "mode": "autobet",
+            "stake_mode": "daily_pct",
+            "stake_frac": stake_frac,
+            "starting_bank": starting_bank,
+            "days_considered": 0,
+            "settled_days": 0,
+            "pending_days": 0,
+            "no_ticket_days": 0,
+            "profit_units": 0.0,
+            "final_bank": round(starting_bank, 6),
+            "cards": {},
+            "record": [],
+            "note": "no eligible Bullion frozen legs found (need auto_tickets_*_decision.json pools)",
+            "low_sample": True,
+            "low_sample_flag": "[LOW SAMPLE: n < 30]",
+        }
+    record = mod.walk_forward(pool, r, starting_bank=starting_bank, stake_frac=stake_frac)
+    # Aggregate per-card like harness expects
+    cards_summary: Dict[str, Any] = {}
+    total_profit = 0.0
+    total_settled = 0
+    total_pending = 0
+    total_wins = 0
+    total_losses = 0
+    for spec in mod.CARDS:
+        every = [t for d in record for t in d["cards"][spec.key]["tickets"]]
+        settled = [t for t in every if t["profit"] is not None]
+        wins = sum(1 for t in settled if t["profit"] > 0)
+        losses = len(settled) - wins
+        pending = len(every) - len(settled)
+        profit = sum(t["profit"] for t in settled) if settled else 0.0
+        bank = record[-1]["banks"][spec.key] if record and "banks" in record[-1] else starting_bank + profit
+        cards_summary[spec.key] = {
+            "title": spec.title,
+            "tickets": len(every),
+            "settled": len(settled),
+            "pending": pending,
+            "wins": wins,
+            "losses": losses,
+            "profit_units": round(profit, 6),
+            "final_bank": round(bank, 6),
+        }
+        total_profit += profit
+        total_settled += len(settled)
+        total_pending += pending
+        total_wins += wins
+        total_losses += losses
+    settled_days = sum(1 for d in record if any(t["profit"] is not None for spec in mod.CARDS for t in d["cards"][spec.key]["tickets"]))
+    pending_days = sum(1 for d in record if any(t["profit"] is None for spec in mod.CARDS for t in d["cards"][spec.key]["tickets"]))
+    # overall bank is per-card? For report use MODEL as primary, but also sum
+    final_bank = cards_summary.get("model", {}).get("final_bank", starting_bank)
+    return {
+        "mode": "autobet",
+        "stake_mode": "daily_pct",
+        "stake_frac": stake_frac,
+        "starting_bank": starting_bank,
+        "days_considered": len(record),
+        "settled_days": settled_days,
+        "pending_days": pending_days,
+        "no_ticket_days": sum(1 for d in record if all(len(d["cards"][s.key]["tickets"])==0 for s in mod.CARDS)),
+        "profit_units": round(total_profit, 6),
+        "final_bank": round(final_bank, 6),
+        "cards": cards_summary,
+        "record": record,
+        "implausible_filtered": implausible,
+        "low_sample": total_settled < 30,
+        "low_sample_flag": "[LOW SAMPLE: n < 30]" if total_settled < 30 else "sample >= 30 settled bet-days",
+        "note": "paper replay only; not a forecast of future returns",
+        "wins": total_wins,
+        "losses": total_losses,
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,

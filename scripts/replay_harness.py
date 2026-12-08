@@ -42,6 +42,7 @@ from bullion.replay import (  # noqa: E402
     load_evidence,
     merge_days,
     replay,
+    replay_autobet,
 )
 
 VALID_KEYS = {
@@ -243,6 +244,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--bootstraps", type=int, default=2000, help="bootstrap resamples for --ab")
     parser.add_argument("--markets", default=None, help="comma or pipe separated markets filter")
     parser.add_argument("--leagues", default=None, help="comma or pipe separated leagues filter")
+    parser.add_argument("--autobet", action="store_true", help="replay Bullion Autobet (cross-league 4-freeze 25%% daily_pct) instead of per-lane")
+    parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     args = parser.parse_args(argv)
 
     localdata = Path(args.localdata)
@@ -278,6 +281,50 @@ def main(argv: Optional[List[str]] = None) -> int:
     # In non-JSON mode, print inventory header (thorough)
     if not args.json:
         _print_inventory(days, since=args.since, lanes=lanes)
+
+    # --- Autobet 25% path (uses existing walk_forward + daily_pct banks) ---
+    if args.autobet:
+        # reuse stake_frac from CLI (daily_pct alias) and starting bank
+        autobet_res = replay_autobet(localdata, starting_bank=100.0, stake_frac=stake_frac_cli)
+        report: Dict[str, Any] = {
+            "schema_version": "bullion.replay_report",
+            "mode": "autobet",
+            "lanes": "autobet",
+            "days_with_pool": autobet_res["days_considered"],
+            "no_bet_days": autobet_res["no_ticket_days"],
+        }
+        report["autobet"] = autobet_res
+        if args.parity:
+            # parity is per-lane only; autobet has no frozen receipt to parity-check
+            report["parity"] = {"checked": 0, "matched": 0, "mismatched": 0, "parity": True, "vacuous": True, "note": "autobet parity not applicable (cross-league recomposed view)"}
+        if not args.json:
+            print(f"\n[AUTOBET] {stake_frac_cli*100:.0f}% daily_pct · {autobet_res['days_considered']} day(s) · settled={autobet_res['settled_days']} pending={autobet_res['pending_days']} profit={autobet_res['profit_units']:+.2f}u {autobet_res['low_sample_flag']}")
+            for key in (["edge", "model", "banker"] if args.autobet_card=="all" else [args.autobet_card]):
+                c = autobet_res["cards"].get(key)
+                if not c:
+                    continue
+                print(f"  {c['title']:6s} {c['tickets']:2d} tickets · {c['wins']}W-{c['losses']}L-{c['pending']}P profit={c['profit_units']:+.2f}u bank={c['final_bank']:.1f}")
+            # also print current autobet card (like bullion_autobet --write preview)
+            if autobet_res["record"]:
+                try:
+                    import importlib.util
+                    spec_path = ROOT / "scripts" / "bullion_autobet.py"
+                    spec = importlib.util.spec_from_file_location("bullion_autobet_harness", spec_path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    if args.autobet_card == "all":
+                        card_text = mod.render(autobet_res["record"], mod.Rule())
+                    else:
+                        # filtered render handled by full render for now
+                        card_text = mod.render(autobet_res["record"], mod.Rule())
+                    print("\n" + card_text)
+                except Exception as exc:
+                    print(f"[autobet render failed: {exc}]")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        if args.parity and report.get("parity", {}).get("mismatched"):
+            return 1
+        return 0
 
     report: Dict[str, Any] = {
         "schema_version": "bullion.replay_report",
