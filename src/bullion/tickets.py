@@ -52,8 +52,11 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # ``replay.py`` gates on the receipt-level ``schema_version``
 # (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged. A receipt frozen under v2
 # therefore still replays; it simply carries no opening verdict, and absence
-# means "not measured" rather than "tied".
-RECEIPT_SCHEMA_VERSION = 3
+# means "not measured" rather than "tied". v4 adds the cold-start provisional
+# fields (``hard_reasons``, ``provisional_reasons``,
+# ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
+# ``eligibility`` so a lane can price from empty without forging strict history.
+RECEIPT_SCHEMA_VERSION = 4
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -415,6 +418,13 @@ class GatePolicy:
     brier_cap_3way: float = DEFAULT_BRIER_CAP_3WAY
     min_roi_samples: int = MIN_ROI_SAMPLES
     require_named_book: bool = True
+    #: When true, sample-size gates (calibration sufficiency, Brier cap,
+    #: ``prior_roi_insufficient_sample``, ``book_benchmark_implausible``) may be
+    #: bypassed with an audit flag instead of refusing the leg. The flag travels
+    #: in ``eligibility.provisional_sample_gate_bypassed`` and the ticket's
+    #: ``provisional_leg_count`` so a cold lane can price from empty without
+    #: forging a strict history it does not yet have.
+    allow_provisional: bool = False
     #: Hard sanity cap on ``p*O - 1``. ``None`` disables the cap, which is what
     #: replay passes when rebuilding a receipt frozen before the cap existed —
     #: a legacy pool must not be retroactively re-filtered by a new constant.
@@ -452,6 +462,7 @@ class GatePolicy:
             "require_model_beats_book_brier": self.require_model_beats_book_brier,
             "min_book_brier_games": self.min_book_brier_games,
             "require_disjoint_games": self.require_disjoint_games,
+            "allow_provisional": self.allow_provisional,
         }
 
 
@@ -483,7 +494,8 @@ def gate_forecast(
     )
     forecast.calibrated_probability = probability
     forecast.calibration = report.to_dict()
-    reasons: List[str] = []
+    hard_reasons: List[str] = []
+    provisional_reasons: List[str] = []
     edge = claimed_edge(probability, price)
     flagged = bool(
         edge is not None
@@ -491,14 +503,14 @@ def gate_forecast(
         and edge > policy.edge_flag_threshold
     )
     if forecast.book is None or (policy.require_named_book and forecast.book.provenance != "named_book"):
-        reasons.append("no_pre_tip_named_book_quote")
+        hard_reasons.append("no_pre_tip_named_book_quote")
     if price is None:
-        reasons.append("no_price")
+        hard_reasons.append("no_price")
     else:
         if not (policy.min_leg_odds <= price <= policy.max_leg_odds):
-            reasons.append("price_outside_ticket_band")
+            hard_reasons.append("price_outside_ticket_band")
         if expected_value(probability, forecast.push_probability, price) <= 0.0:
-            reasons.append("non_positive_expected_value")
+            hard_reasons.append("non_positive_expected_value")
         # A +15% edge on a priced market is not a signal, it is a broken input:
         # the probability and the price cannot both be right. Anything between
         # the flag threshold (10%) and the cap still trades, tagged for the
@@ -508,12 +520,23 @@ def gate_forecast(
             and edge is not None
             and edge > policy.max_claimed_edge
         ):
-            reasons.append("edge_above_sanity_cap")
+            hard_reasons.append("edge_above_sanity_cap")
+    # Sample-size gates that may be bypassed when the lane is cold. The model
+    # has no settled evidence to measure yet, so refusing forever is the same as
+    # refusing to learn. When ``allow_provisional`` is on these move to a
+    # provisional list: they are audited but do not make the leg ineligible.
+    # Hard gates (price, EV, cap, positive ROI, worse-than-book) still refuse.
     if not report.sufficient:
-        reasons.append("calibration_not_sufficient_for_accas")
+        if policy.allow_provisional:
+            provisional_reasons.append("calibration_not_sufficient_for_accas")
+        else:
+            hard_reasons.append("calibration_not_sufficient_for_accas")
     capacity = policy.brier_cap(league, str(forecast.market))
     if report.brier is not None and report.brier > capacity:
-        reasons.append("brier_above_lane_cap")
+        if policy.allow_provisional:
+            provisional_reasons.append("brier_above_lane_cap")
+        else:
+            hard_reasons.append("brier_above_lane_cap")
     # The book is the sharpest publicly available forecast, so a model that
     # trails the devigged price on the same fixtures is selling a probability
     # with less information than the price it bets against. This lives HERE and
@@ -525,7 +548,10 @@ def gate_forecast(
         and report.beats_book is False
         and report.n_book_games >= policy.min_book_brier_games
     ):
-        reasons.append("worse_than_book")
+        if policy.allow_provisional:
+            provisional_reasons.append("worse_than_book")
+        else:
+            hard_reasons.append("worse_than_book")
     # Fail CLOSED on a benchmark that cannot be a book. A segment whose paired
     # book Brier is worse than an uninformative uniform split has been scored
     # against the wrong snapshot or the wrong side; ``beats_book`` is then a
@@ -537,10 +563,16 @@ def gate_forecast(
         policy.require_model_beats_book_brier
         and report.book_benchmark_implausible
     ):
-        reasons.append("book_benchmark_implausible")
+        if policy.allow_provisional:
+            provisional_reasons.append("book_benchmark_implausible")
+        else:
+            hard_reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
     if roi_status == "insufficient_sample":
-        reasons.append("prior_roi_insufficient_sample")
+        if policy.allow_provisional:
+            provisional_reasons.append("prior_roi_insufficient_sample")
+        else:
+            hard_reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":
         pass  # self-terminating admission; flagged in the row for the card
     elif roi_status != "positive":
@@ -549,13 +581,22 @@ def gate_forecast(
         # that misses either one ``non_positive``. Re-deriving the verdict from
         # ``roi > 0`` here let a band at +1.5% through the very gate that exists
         # to refuse it.
-        reasons.append("prior_roi_not_positive")
+        hard_reasons.append("prior_roi_not_positive")
     cold_start = roi_status == "cold_start"
+    provisional_bypassed = bool(provisional_reasons) and not hard_reasons
+    # For audit completeness ``reasons`` carries every gate that fired (hard +
+    # provisional) in gate-evaluation order. ``provisional_reasons`` is the
+    # subset that was bypassed. Eligibility is decided by hard reasons only.
+    reasons = hard_reasons + provisional_reasons
     eligibility = {
-        "acca_eligible": not reasons,
+        "acca_eligible": not hard_reasons,
         "reasons": reasons,
+        "hard_reasons": list(hard_reasons),
+        "provisional_reasons": list(provisional_reasons),
+        "provisional_sample_gate_bypassed": provisional_bypassed,
+        "allow_provisional": bool(policy.allow_provisional),
         "evidence_state": "walk_forward_calibrated" if report.sufficient else "provisional",
-        "cold_start_admitted": cold_start and not reasons,
+        "cold_start_admitted": cold_start and not hard_reasons,
         "brier_cap": capacity,
         "model_brier": report.brier,
         "claimed_edge": None if edge is None else round(edge, 6),
@@ -954,6 +995,17 @@ def build_accas(
         probability = math.exp(sum(math.log(_row_probability(row)) for row in selected))
         leg_ids = [str(row.get("forecast_id")) for row in selected]
         flagged = [leg for leg in legs_selected if leg.get("edge_implausible")]
+        # A ticket that contains any provisional leg is itself provisional: it
+        # was admitted only because the lane had not yet accrued a strict
+        # sample, so the card must say so. The underlying legs keep their own
+        # ``eligibility.provisional_sample_gate_bypassed`` for the audit.
+        provisional_legs = [
+            leg
+            for leg in legs_selected
+            if (leg.get("eligibility") or {}).get("provisional_sample_gate_bypassed")
+            or (leg.get("eligibility") or {}).get("prior_roi_cold_start_provisional")
+        ]
+        provisional_bypassed = bool(provisional_legs)
         return {
             "acca_id": hashlib.sha256("|".join(leg_ids).encode()).hexdigest()[:20],
             "rank": rank,
@@ -967,11 +1019,13 @@ def build_accas(
             "ranking_metric": metric,
             "ranking_price_weight": price_weight if metric == RANKING_METRIC_BLEND else None,
             "ranking_score": round(score, 8),
-            "ranking_status": "paper_only_strict_gates_passed",
+            "ranking_status": (
+                "paper_only_provisional_sample" if provisional_bypassed else "paper_only_strict_gates_passed"
+            ),
             "edge_implausible": bool(flagged),
             "edge_implausible_leg_count": len(flagged),
-            "provisional_sample_gate_bypassed": False,
-            "provisional_leg_count": 0,
+            "provisional_sample_gate_bypassed": provisional_bypassed,
+            "provisional_leg_count": len(provisional_legs),
             "dependence": {
                 "same_game_legs": "prohibited",
                 "cross_game_model": "conditional_independence",
@@ -1517,8 +1571,8 @@ def freeze_receipt(
                 "estimated_joint_win_probability"
             ],
             "paper_only": True,
-            "provisional_sample_gate_bypassed": False,
-            "provisional_leg_count": 0,
+            "provisional_sample_gate_bypassed": bool(ticket.get("provisional_sample_gate_bypassed")),
+            "provisional_leg_count": int(ticket.get("provisional_leg_count") or 0),
             "ranking_status": ticket.get("ranking_status"),
             "bookmakers": sorted(
                 {

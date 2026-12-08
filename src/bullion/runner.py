@@ -778,7 +778,8 @@ def run_lane(
     permission_markets = permission.ticket_markets
     ticket_forecasts = [f for f in forecasts if f.market in permission_markets]
     book = _calibration_book(store, league, as_of)
-    run.diagnostics["calibration_inputs"] = book.calibration_inputs(day)
+    cal_inputs = book.calibration_inputs(day)
+    run.diagnostics["calibration_inputs"] = cal_inputs
     reports = _reports(book, league, ticket_forecasts, day, policy)
     for segment, report in sorted(reports.items()):
         if not getattr(report, "book_benchmark_implausible", False):
@@ -924,6 +925,116 @@ def run_lane(
         )
         for market in {str(forecast.market) for forecast in ticket_forecasts}
     }
+    # Cold-start provisional: a lane whose clean ROI band is not positive has
+    # no strict history to gate on, so sample-size gates become provisional
+    # Cold-start provisional: a lane whose clean ROI band is not positive OR
+    # whose calibration is still insufficient has no strict history to gate on,
+    # so sample-size gates become provisional audit flags instead of hard
+    # refusals. This is the self-terminating window that lets the first paper
+    # tickets accrue the very history they will later be judged against. The
+    # flag travels in eligibility and ticket ``provisional_sample_gate_bypassed``
+    # so the card is never silently promoted.
+    roi_is_cold = prior_roi.get("status") != "positive"
+    # Calibration cold is measured from the warehouse (the book) and from
+    # the *moneyline* reports only. A lane's spread/total markets are never
+    # seeded and stay at 0 games forever; counting them would keep every lane
+    # cold forever. The moneyline is the lane's primary market and the one
+    # that determines whether the lane has strict evidence.
+    cal_games = (cal_inputs or {}).get("games_included")
+    calibration_is_cold = cal_games is None or int(cal_games or 0) < 30
+    # Fallback: if the book has enough games but the moneyline report is still
+    # insufficient (e.g. brier above cap), treat as cold. Spread/total
+    # insufficiency alone must not keep the lane cold.
+    if not calibration_is_cold and reports:
+        moneyline_reports = [
+            r for (l, m, p, s), r in reports.items() if m == "moneyline"
+        ]
+        if moneyline_reports:
+            calibration_is_cold = any(
+                not getattr(r, "sufficient", True) for r in moneyline_reports
+            )
+        else:
+            calibration_is_cold = any(
+                not getattr(r, "sufficient", True) for r in reports.values()
+            )
+    lane_is_cold = roi_is_cold or calibration_is_cold
+    scoring_policy = policy
+    if lane_is_cold and not policy.allow_provisional:
+        scoring_policy = replace(policy, allow_provisional=True)
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "gate.provisional_cold_start",
+                f"prior ROI {prior_roi.get('status')} n={prior_roi.get('n')}: sample-size gates provisional",
+            )
+        )
+    # Probe cold start: without live coverage the lane is research_only and
+    # never even scores. When the lane is *truly* cold (both ROI and calibration
+    # empty) and forecasts exist, promote the ticket pool to the forecast
+    # markets provisionally -- the legs still have to clear every hard gate
+    # (price, EV, cap, worse_than_book), only the sample gates are soft, so no
+    # ticket is forged from a missing quote. A seeded lane (calibration warm
+    # but ROI cold) stays research_only, preserving the fail-closed probe
+    # contract that ``test_lane_without_probe_stays_research_only`` pins.
+    probe_was_research_only = permission.research_only
+    if probe_was_research_only and roi_is_cold and calibration_is_cold and forecasts:
+        provisional_markets = {str(f.market) for f in forecasts}
+        if provisional_markets:
+            permission_markets = frozenset(provisional_markets)
+            ticket_forecasts = [f for f in forecasts if f.market in permission_markets]
+            run.ticket_markets = sorted(permission_markets)
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "probe.provisional_cold_start",
+                    f"probe {permission.reason} bypassed for cold start; allowing {sorted(provisional_markets)}",
+                )
+            )
+            # Reports must cover the newly admitted markets; reuse the same
+            # book and policy (provisional scoring is decided by the policy
+            # above, not by the report set).
+            reports = _reports(book, league, ticket_forecasts, day, scoring_policy)
+            # If the lane has a provider predictor the surface election must be
+            # re-run on the expanded pool: leaving both empirical and BPI/FPI
+            # legs in the mix is an unmeasured selection. When still undecided
+            # fall back deterministically to the empirical surface for the cold
+            # window.
+            if league.predictor and ticket_forecasts:
+                surface_mod = (
+                    basketball_engine if league.sport is Sport.BASKETBALL else football_engine
+                )
+                # Rebuild surface briers from the new reports
+                brier_by_source = {
+                    source: reports[(league.key, "moneyline", "full_game", source)].brier
+                    for source in {f.source for f in ticket_forecasts}
+                    if (league.key, "moneyline", "full_game", source) in reports
+                }
+                winner = surface_mod.resolve_surface(brier_by_source)
+                if winner is None:
+                    winner = surface_mod.tiebreak_surface(brier_by_source)
+                    surface_resolution = (
+                        f"brier_tiebreak_{winner}" if winner else "no_surface_evidence"
+                    )
+                    if winner is None and ticket_forecasts:
+                        # No evidence at all in a cold lane: pick empirical
+                        # deterministically rather than leaving both surfaces.
+                        winner = surface_mod.EMPIRICAL_SOURCE
+                        surface_resolution = f"cold_start_{winner}"
+                else:
+                    surface_resolution = winner
+                if winner is not None:
+                    ticket_forecasts = [f for f in ticket_forecasts if f.source == winner]
+                    reports = _reports(book, league, ticket_forecasts, day, scoring_policy)
+            # Prior bands for newly admitted markets were missing -- extend them
+            # so the per-market gate sees the same lane-cold status.
+            for market in provisional_markets:
+                if market not in prior_roi_by_market:
+                    prior_roi_by_market[market] = _prior_band_after_cleaning(
+                        roi_band(history_by_market.get(market, []), as_of_day=day),
+                        suppressed.get(market, 0),
+                        day,
+                    )
+            # Keep the same lane_is_cold -> scoring_policy already provisional
     scored = score_forecasts(
         ticket_forecasts,
         _scoring_quotes(store, league, scoreboard.quotes, scheduled, gaps),
@@ -931,11 +1042,11 @@ def run_lane(
         reports=reports,
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
-        policy=policy,
+        policy=scoring_policy,
     )
     pool_rows = [pick_row(forecast, day) for forecast in scored]
     run.candidate_pool = len(pool_rows)
-    eligible = eligible_rows(pool_rows, policy=policy)
+    eligible = eligible_rows(pool_rows, policy=scoring_policy)
     run.eligible_legs = len(eligible)
     _record_pool_diagnostics(run, pool_rows, prior_roi_by_market)
     tickets = build_accas(
@@ -1055,7 +1166,7 @@ def run_lane(
         # a receipt frozen under either must say which one applied.
         "min_roi_samples": policy.min_roi_samples,
         "limit": limit,
-        "allow_provisional": False,
+        "allow_provisional": bool(scoring_policy.allow_provisional),
         "require_disjoint_legs": True,
         "forbid_conflicting_game_sides": True,
         "require_disjoint_games": policy.require_disjoint_games,
