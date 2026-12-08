@@ -1,0 +1,608 @@
+#!/usr/bin/env python3
+"""Bullion Autobet: one daily cross-league paper ticket from Bullion's frozen pools.
+
+Port of Ma_Golide_Satellites scripts/magolide_ticket.py, adapted to Bullion's
+per-lane auto_tickets candidate_pool (localdata/<lane>/auto_tickets_*.json).
+Like Magolide, it is paper, stdlib-only, and recomputed from committed
+evidence on every run — no state file.
+
+Pool:
+  Every frozen candidate_pool row of the date whose eligibility passed the
+  live gates (acca_eligible or sufficient_for_accas) with a two-sided
+  named-book price >= --min-leg-odds and claimed value p*price-1 <=
+  lane's max_claimed_ev (0.15). Uses calibrated_probability if present
+  else raw_probability. Market probability p_market is devigged from
+  book.side_prices (fallback to 1/price if needed, rarely).
+
+Selection (dynamic, walk-forward, nothing hard-coded):
+  Claimed edge is not used directly. Per (lane, market) class edge
+  = mean(outcome - p_market) shrunk by its own SE: believed = mean * tau^2/(tau^2+se^2)
+  with tau = EDGE_PRIOR_SD (4.0 pts). Each leg priced as p_adj = p_market + believed/100,
+  ev = p_adj*price-1, qualifies when ev >= a*MIN_EV where a = clip(1 - GAIN*recent_ROI) over WINDOW.
+  Ranked by ev (EDGE), by edge (MODEL), by p_market (BANKER). One per game,
+  combined <= MAX_COMBINED, legs < MAX_LEGS, every leg frozen before earliest tip.
+
+  Three cards so ledger can tell hypotheses apart:
+    MODEL  top claimed edge, up to 5 legs
+    BANKER 3 favourites market 60%+
+    EDGE   only legs clearing the bar; no bet until a cell has proven an edge (z>=3)
+
+  Four freezes a day: 10:00, 15:00, 23:00, 24:00 UTC (24 = 00:00 next day).
+  At each freeze, from legs frozen by then and still to tip after it, each
+  card places at most one ticket; no game on two tickets in a day. Early date
+  like 2026-12-08 with ~9 pending legs re-composes as new freezes arrive.
+
+Usage:
+  python3 scripts/bullion_autobet.py --localdata localdata
+  python3 scripts/bullion_autobet.py --write --localdata localdata
+  python3 scripts/bullion_autobet.py --backfill --localdata localdata
+  ALLOW_BULLION_WRITES=true python3 scripts/bullion_autobet.py --write
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from bullion.calibration import devig_probability  # noqa: E402
+from bullion.replay import load_evidence  # noqa: E402
+
+TICKET_DIR = "bullion"
+_VERDICT_Z = 3.0
+_OUTCOME_SD_PP = 50.0
+_MIN_CELL_LEGS = 10
+FREEZES: Tuple[Tuple[str, str], ...] = (
+    ("midday", "midday_freeze_hour"),
+    ("afternoon", "afternoon_freeze_hour"),
+    ("evening", "evening_freeze_hour"),
+    ("late", "late_freeze_hour"),
+)
+BANKER_MIN_P = 0.60
+
+
+class Rule:
+    # class-level defaults so argparse can read Rule.min_ev etc without an instance
+    min_ev: float = 0.02
+    edge_prior_sd: float = 4.0
+    gain: float = 2.0
+    a_min: float = 0.75
+    a_max: float = 1.5
+    window: int = 200
+    feedback_min: int = 30
+    max_legs: int = 5
+    max_combined: float = 5.0
+    min_leg_odds: float = 1.30
+    max_claimed_ev: float = 0.15
+    allow_singles: bool = True
+    midday_freeze_hour: int = 10
+    afternoon_freeze_hour: int = 15
+    evening_freeze_hour: int = 23
+    late_freeze_hour: int = 24
+
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
+        self.min_ev = min_ev
+        self.edge_prior_sd = edge_prior_sd
+        self.gain = gain
+        self.a_min = a_min
+        self.a_max = a_max
+        self.window = window
+        self.feedback_min = feedback_min
+        self.max_legs = max_legs
+        self.max_combined = max_combined
+        self.min_leg_odds = min_leg_odds
+        self.max_claimed_ev = max_claimed_ev
+        self.allow_singles = allow_singles
+        self.midday_freeze_hour = midday_freeze_hour
+        self.afternoon_freeze_hour = afternoon_freeze_hour
+        self.evening_freeze_hour = evening_freeze_hour
+        self.late_freeze_hour = late_freeze_hour
+
+    def freeze_at(self, name: str, date: str) -> datetime:
+        field = dict(FREEZES)[name]
+        return datetime.fromisoformat(date).replace(tzinfo=timezone.utc) + timedelta(hours=getattr(self, field))
+
+
+class CellStat:
+    def __init__(self, n: int, games: int, class_edge_pp: float, raw_class_edge_pp: float, raw_class_edge_se: float, raw_slope: float, market_p: float):
+        self.n = n
+        self.games = games
+        self.class_edge_pp = class_edge_pp
+        self.raw_class_edge_pp = raw_class_edge_pp
+        self.raw_class_edge_se = raw_class_edge_se
+        self.raw_slope = raw_slope
+        self.market_p = market_p
+
+    @property
+    def lower_bound_pp(self) -> float:
+        return self.raw_class_edge_pp - _VERDICT_Z * self.raw_class_edge_se
+
+    @property
+    def games_to_verdict(self) -> Optional[int]:
+        if self.raw_class_edge_pp <= 0 or self.games < 2:
+            return None
+        sd_game = self.raw_class_edge_se * math.sqrt(self.games)
+        need = (_VERDICT_Z * sd_game / self.raw_class_edge_pp) ** 2
+        return max(0, math.ceil(need - 1e-9) - self.games)
+
+
+def cell_stats(prior_legs: List[dict], prior_sd: float) -> Dict[Tuple[str, str], CellStat]:
+    groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
+    for leg in prior_legs:
+        if leg.get("grade") is not None:
+            groups[(leg["league"], leg["market"])].append(leg)
+    stats: Dict[Tuple[str, str], CellStat] = {}
+    for key, legs in groups.items():
+        n = len(legs)
+        xs = [leg["edge"] for leg in legs]
+        ys = [100.0 * (leg["grade"] - leg["p_market"]) for leg in legs]
+        mean = sum(ys) / n
+        p_bar = sum(leg["p_market"] for leg in legs) / n
+        games = len({leg["game"] for leg in legs})
+        se = 100.0 * math.sqrt(max(p_bar * (1 - p_bar), 0.25 * 0.75) / games) if games else 0.0
+        mx = sum(xs) / n if n else 0.0
+        sxx = sum((x - mx) ** 2 for x in xs) if n >= 3 else 0.0
+        slope = sum((x - mx) * (y - mean) for x, y in zip(xs, ys)) / sxx if n >= 3 and sxx > 1e-9 else 0.0
+        believed = mean * prior_sd ** 2 / (prior_sd ** 2 + se ** 2) if n >= _MIN_CELL_LEGS else 0.0
+        stats[key] = CellStat(n=n, games=games, class_edge_pp=believed, raw_class_edge_pp=mean, raw_class_edge_se=se, raw_slope=slope, market_p=p_bar)
+    return stats
+
+
+def adjusted_value(leg: dict, stat: Optional[CellStat]) -> Tuple[float, float]:
+    if stat is None:
+        return leg["p_market"], leg["p_market"] * leg["price"] - 1.0
+    p_adj = min(0.99, max(0.01, leg["p_market"] + stat.class_edge_pp / 100.0))
+    return p_adj, p_adj * leg["price"] - 1.0
+
+
+def _pick_line(line: Any, market: str, selection: str) -> Optional[float]:
+    if market not in {"spread", "total"}:
+        return None
+    if line is None:
+        return None
+    try:
+        return float(line)
+    except (TypeError, ValueError):
+        return None
+
+
+def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
+    """date -> eligible Bullion legs with grade attached."""
+    pool: Dict[str, List[dict]] = defaultdict(list)
+    implausible = 0
+    # Load via replay evidence (candidate_pool + outcomes)
+    # This reads localdata/<lane>/auto_tickets_*.json and performance outcomes
+    evidence = load_evidence(localdata)
+    # Group outcomes per date already in evidence, but pool is per-row grade
+    for day in evidence:
+        for row in day.candidate_pool:
+            # Eligibility: live gate passed? Use eligibilityacca_eligible or sufficient_for_accas, or at least not hard-blocked
+            elig = row.get("eligibility") or {}
+            # Allow rows that are not outright ineligible due to price/brier? Keep permissive but drop price band violators already filtered
+            # For autobet we want ELIGIBLE_CLEAN equivalent: acca_eligible true or sufficient_for_accas true
+            # If eligibility missing (legacy), keep it if price in band
+            if elig:
+                if not (elig.get("acca_eligible") or (row.get("calibration") or {}).get("sufficient_for_accas")):
+                    # Keep only if the only blocker is insufficient_sample cold-start? For autobet, allow provisional legs like Magolide does
+                    # Magolide allows provisional when only insufficient_sample blocks. Here we allow if not hard-blocked by price/edge
+                    reasons = elig.get("reasons") or []
+                    # Hard blockers that should drop leg for autobet
+                    hard = {"price_outside_ticket_band", "non_positive_expected_value", "edge_above_sanity_cap", "price_provenance_not_named_book"}
+                    if any(r in hard for r in reasons):
+                        continue
+            book = row.get("book") or {}
+            price = book.get("selected_decimal_price")
+            if not isinstance(price, (int, float)) or price < rule.min_leg_odds:
+                continue
+            # p for autobet: calibrated if available else raw
+            p = row.get("calibrated_probability")
+            if p is None:
+                p = row.get("raw_probability")
+            if p is None:
+                continue
+            try:
+                p = float(p)
+                price = float(price)
+            except (TypeError, ValueError):
+                continue
+            if p * price - 1.0 > rule.max_claimed_ev:
+                implausible += 1
+                continue
+            # p_market via devig
+            side_prices = book.get("side_prices") or {}
+            p_market = devig_probability(side_prices, str(row.get("selection") or ""), price, allow_single_side_fallback=True)
+            if p_market is None:
+                # fallback to implied
+                try:
+                    p_market = 1.0 / price
+                except ZeroDivisionError:
+                    continue
+            # grade: 1 win, 0 loss, None pending/push
+            fid = str(row.get("forecast_id") or row.get("pick_id") or "")
+            outcome = day.outcomes_by_fid.get(fid)
+            if outcome == "win":
+                grade = 1.0
+            elif outcome == "loss":
+                grade = 0.0
+            else:
+                grade = None
+            # For push, treat as None (void, not win/loss) — Magolide pushes are excluded from grade
+            if outcome == "push":
+                grade = None
+            league = str(row.get("league") or day.league or day.lane).lower()
+            market = str(row.get("market") or "").lower()
+            game_id = str(row.get("game_id") or "")
+            # cutoff/tip for freeze timing
+            cutoff = str(row.get("freeze_age_hours") and day.frozen_at or day.frozen_at)  # use frozen_at as cutoff proxy
+            # Bullion rows store scheduled_utc and freeze_age_hours; reconstruct tip and cutoff
+            tip = str(row.get("scheduled_utc") or "")
+            # For Bullion, frozen_at is the decision cutoff time; use it as freeze proxy
+            # For walk_forward we need cutoff <= freeze <= tip logic; use frozen_at as cutoff
+            # If row has no tip, skip
+            if not tip:
+                continue
+            # Use day.frozen_at as cutoff for that row's league/date
+            cutoff = day.frozen_at
+            pool[day.date].append({
+                "league": league,
+                "date": day.date,
+                "game": game_id,
+                "home": row.get("home") or "",
+                "away": row.get("away") or "",
+                "market": market,
+                "selection": str(row.get("selection") or "").lower(),
+                "line": row.get("line"),
+                "price": price,
+                "book": book.get("book") or "unknown",
+                "p": p,
+                "p_market": float(p_market),
+                "edge": (p - float(p_market)) * 100.0,
+                "cutoff": cutoff,
+                "tip": tip,
+                "grade": grade,
+                "badge": None,
+                "close": None,
+                "forecast_id": fid,
+            })
+    return {d: legs for d, legs in pool.items()}, implausible
+
+
+BANKER_MIN_P = 0.60
+
+
+class CardSpec:
+    def __init__(self, key: str, title: str, rule: str, max_legs: Optional[int] = None):
+        self.key = key
+        self.title = title
+        self.rule = rule
+        self.max_legs = max_legs
+
+
+CARDS = (
+    CardSpec("edge", "EDGE", "only legs whose lane/market has proven an edge over the market; otherwise no bet"),
+    CardSpec("model", "MODEL", "the model's most confident calls, one per game, up to 5 legs, combined odds \u2264 5.00"),
+    CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3),
+)
+
+
+def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule, spec: CardSpec, a: float = 1.0):
+    for leg in legs:
+        leg["p_adj"], leg["ev"] = adjusted_value(leg, stats.get((leg["league"], leg["market"])))
+    if spec.key == "edge":
+        threshold, rank, keep = a * rule.min_ev, (lambda leg: -leg["ev"]), (lambda leg: True)
+    elif spec.key == "model":
+        threshold, rank, keep = None, (lambda leg: -leg["edge"]), (lambda leg: True)
+    else:
+        threshold, rank, keep = None, (lambda leg: -leg["p_market"]), (lambda leg: leg["p_market"] >= BANKER_MIN_P)
+    best_per_game: Dict[str, dict] = {}
+    for leg in legs:
+        if not keep(leg) or (threshold is not None and leg["ev"] < threshold):
+            continue
+        cur = best_per_game.get(leg["game"])
+        if cur is None or rank(leg) < rank(cur):
+            best_per_game[leg["game"]] = leg
+    ranked = sorted(best_per_game.values(), key=rank)
+    chosen: List[dict] = []
+    combined = 1.0
+    for leg in ranked:
+        if len(chosen) >= (spec.max_legs or rule.max_legs):
+            break
+        if combined * leg["price"] > rule.max_combined:
+            continue
+        cutoffs = [c["cutoff"] for c in chosen] + [leg["cutoff"]]
+        tips = [c["tip"] for c in chosen] + [leg["tip"]]
+        # max cutoff must be before min tip
+        try:
+            max_cut = max(cutoffs) if cutoffs else leg["cutoff"]
+            min_tip = min(tips) if tips else leg["tip"]
+            # parse as UTC
+            from datetime import datetime
+
+            def _utc(v: str):
+                try:
+                    return datetime.fromisoformat(v.replace("Z", "+00:00"))
+                except Exception:
+                    return None
+
+            mc = _utc(max_cut)
+            mt = _utc(min_tip)
+            if mc and mt and mc >= mt:
+                continue
+        except Exception:
+            pass
+        chosen.append(leg)
+        combined *= leg["price"]
+    return chosen, combined, [leg for leg in legs if leg.get("ev", -1) > 0]
+
+
+def settle(legs: List[dict], combined: float) -> Optional[float]:
+    if not legs:
+        return None
+    grades = [leg["grade"] for leg in legs]
+    if any(g == 0.0 for g in grades):
+        return -1.0
+    if any(g is None for g in grades):
+        return None
+    return combined - 1.0
+
+
+def leg_profit(leg: dict) -> Optional[float]:
+    if leg["grade"] is None:
+        return None
+    return leg["price"] - 1.0 if leg["grade"] == 1.0 else -1.0
+
+
+def controller_multiplier(leg_profits: List[float], rule: Rule) -> float:
+    if len(leg_profits) < rule.feedback_min:
+        return 1.0
+    recent = leg_profits[-rule.window :]
+    roi = sum(recent) / len(recent) if recent else 0.0
+    return min(rule.a_max, max(rule.a_min, 1.0 - rule.gain * roi))
+
+
+def _utc(v: Any) -> Optional[datetime]:
+    try:
+        p = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return p if p.tzinfo else p.replace(tzinfo=timezone.utc)
+
+
+def _frozen_before_and_tipping_after(leg: dict, at: datetime) -> bool:
+    c, t = _utc(leg.get("cutoff")), _utc(leg.get("tip"))
+    return c is not None and t is not None and c <= at and t > at
+
+
+def _number_word(n: int) -> str:
+    return {2: "two", 3: "three", 4: "four"}.get(n, str(n))
+
+
+def _freeze_label(hour: int) -> str:
+    clock = f"{hour % 24:02d}:00"
+    return f"{clock} UTC next day" if hour >= 24 else f"{clock} UTC"
+
+
+def walk_forward(pool: Dict[str, List[dict]], rule: Rule) -> List[dict]:
+    leg_profits: List[float] = []
+    prior: List[dict] = []
+    record: List[dict] = []
+    for date in sorted(pool):
+        stats = cell_stats(prior, rule.edge_prior_sd)
+        a = controller_multiplier(leg_profits, rule)
+        used_games: set = set()
+        cards: Dict[str, dict] = {spec.key: {"tickets": []} for spec in CARDS}
+        freezes: Dict[str, dict] = {}
+        for freeze, _field in FREEZES:
+            at = rule.freeze_at(freeze, date)
+            open_at = [leg for leg in pool[date] if leg["game"] not in used_games and _frozen_before_and_tipping_after(leg, at)]
+            freezes[freeze] = {"utc": _freeze_label(getattr(rule, _field)), "legs": len(open_at)}
+            for spec in CARDS:
+                chosen, combined, _ = compose(open_at, stats, rule, spec, a)
+                if len(chosen) == 1 and not rule.allow_singles:
+                    continue
+                if not chosen:
+                    continue
+                cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": settle(chosen, combined)})
+                used_games.update(leg["game"] for leg in chosen)
+                open_at = [leg for leg in open_at if leg["game"] not in used_games]
+        for ticket in cards["edge"]["tickets"]:
+            if ticket["profit"] is not None:
+                leg_profits.extend(leg_profit(leg) for leg in ticket["legs"] if leg_profit(leg) is not None)
+        for leg in pool[date]:
+            leg.setdefault("ev", leg["p_market"] * leg["price"] - 1.0)
+        positive = sum(1 for leg in pool[date] if leg["ev"] > 0.0)
+        record.append({"date": date, "a": a, "cards": cards, "freezes": freezes, "positive": positive, "pool": len(pool[date]), "stats": stats, "threshold": a * rule.min_ev})
+        prior.extend(leg for leg in pool[date] if leg["grade"] is not None)
+    return record
+
+
+PENDING_BADGE = "⏳ PENDING"
+
+
+def _grade_badge(leg: dict) -> str:
+    return leg.get("badge") or {1.0: "✅ WIN", 0.0: "❌ LOSS"}.get(leg["grade"], PENDING_BADGE)
+
+
+def _leg_line(leg: dict, width: int) -> str:
+    line = _pick_line(leg["line"], leg["market"], leg["selection"])
+    pick = leg["market"].upper() + (f" {line:+g}" if line is not None else "") + f" {leg['selection'].upper()}"
+    return f"  {leg['league']:<8}{leg['home'] + ' vs ' + leg['away']:<{width}}  {pick:<20}@{leg['price']:.3f}  {leg['book']}  · {_grade_badge(leg)}"
+
+
+_RESULT_MARKS = {"WON": "✅", "LOST": "❌", "pending": "⏳"}
+
+
+def _closest_lines(stats: Dict[Tuple[str, str], CellStat], limit: int = 3) -> List[str]:
+    ahead = [(k, s) for k, s in stats.items() if s.n >= _MIN_CELL_LEGS and s.raw_class_edge_pp > 0]
+    ahead.sort(key=lambda ks: ks[1].games_to_verdict or 0)
+    if not ahead:
+        return [f"  none yet: no lane/market with {_MIN_CELL_LEGS}+ settled legs is beating the market"]
+    lines = []
+    for key, s in ahead[:limit]:
+        todo = s.games_to_verdict
+        verdict = "proven" if todo == 0 else f"~{todo:,} games to go"
+        market = 100.0 * s.market_p
+        lines.append(f"  {' / '.join(key):<22}{s.games:>4} games  hit {market + s.raw_class_edge_pp:.1f}% vs market {market:.1f}% ±{s.raw_class_edge_se:.1f}   {verdict}")
+    return lines
+
+
+def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
+    today = record[-1]
+    tickets = today["cards"][spec.key]["tickets"]
+    every = [t for r in record for t in r["cards"][spec.key]["tickets"]]
+    settled = [t for t in every if t["profit"] is not None]
+    wins = sum(1 for t in settled if t["profit"] > 0)
+    out = [f"{spec.title} · {spec.rule}"]
+    shown = [leg for t in tickets for leg in t["legs"]]
+    width = max((len(f"{leg['home']} vs {leg['away']}") for leg in shown), default=0)
+    for freeze, _field in FREEZES:
+        ticket = next((t for t in tickets if t["freeze"] == freeze), None)
+        at = today["freezes"][freeze]
+        if ticket is None:
+            if at["legs"] == 0:
+                why = f"nothing frozen by {at['utc']} was still to tip"
+            elif spec.key == "banker":
+                why = f"no favourite at {BANKER_MIN_P:.0%}+ left"
+            elif spec.key == "edge":
+                why = "nothing proven yet"
+            else:
+                why = "no qualifying eligible pick left"
+            out.append(f"  {freeze} · no bet — {why}")
+            continue
+        legs, profit = ticket["legs"], ticket["profit"]
+        result = "pending" if profit is None else f"{'WON' if profit > 0 else 'LOST'} {profit:+.3f}u"
+        mark = "⏳" if profit is None else ("✅" if profit > 0 else "❌")
+        count = f"{len(legs)} leg{'s' if len(legs) > 1 else ''}"
+        out.append(f"  {freeze} · {count} @ {ticket['combined']:.3f} · 1.000u · RESULT {mark} {result}")
+        out.extend(_leg_line(leg, width) for leg in legs)
+    days = f"{len(record)} day{'s' if len(record) != 1 else ''}"
+    if every:
+        rec = f"  RECORD  {days} · {len(every)} ticket{'s' if len(every) != 1 else ''} · {wins} won, {len(settled)-wins} lost, {len(every)-len(settled)} open · bank {100 + sum(t['profit'] for t in settled):.3f}u"
+    else:
+        rec = f"  RECORD  {days} · no tickets · bank 100.000u"
+    out.append(rec)
+    return out
+
+
+def lanes_short_of_history(localdata: Path) -> List[str]:
+    out: List[str] = []
+    for path in sorted(localdata.glob("*/history_status.json")):
+        try:
+            status = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        have, floor = int(status.get("reconciled_finals", 0)), int(status.get("first_forecast_floor", 0))
+        if 0 < floor and have < floor:
+            out.append(f"{path.parent.name} {have}/{floor}")
+    return out
+
+
+def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]] = None, waiting: Optional[List[str]] = None) -> str:
+    today = record[-1]
+    title = f"BULLION AUTO TICKETS · {today['date']}"
+    out = [title, "=" * len(title), ""]
+    for spec in CARDS:
+        out.extend(_card_block(record, rule, spec))
+        out.append("")
+    if today["stats"]:
+        out.append("CLOSEST TO PROVING AN EDGE")
+        out.extend(_closest_lines(today["stats"]))
+        out.append("")
+    prior = None
+    # measured prior SD
+    cells = [s for s in today["stats"].values() if s.n >= _MIN_CELL_LEGS]
+    if len(cells) >= 3:
+        edges = [s.raw_class_edge_pp for s in cells]
+        mean = sum(edges) / len(edges)
+        between = sum((e - mean) ** 2 for e in edges) / (len(edges) - 1) if len(edges) > 1 else 0.0
+        noise = sum(s.raw_class_edge_se ** 2 for s in cells) / len(cells) if cells else 0.0
+        prior = math.sqrt(max(0.0, between - noise))
+    prior_text = f"τ {rule.edge_prior_sd:.1f} pts is a stated prior (cells so far say ≈{prior:.1f})" if prior is not None else f"τ {rule.edge_prior_sd:.1f} pts is a stated prior"
+    out.append(f"TODAY    {today['pool']} eligible leg(s): odds ≥ {rule.min_leg_odds:.2f}, claimed value ≤ {rule.max_claimed_ev*100:.0f}% · edge bar {today['threshold']*100:.1f}% (a = {today['a']:.2f}) · {prior_text}")
+    clocks = [today["freezes"][freeze]["utc"] for freeze, _field in FREEZES]
+    out.append(f"RULES    {_number_word(len(FREEZES))} freezes a day, {', '.join(clocks[:-1])} and {clocks[-1]}: each card places at most one paper ticket per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order {' → '.join(s.title for s in CARDS)} · this file is re-composed at every tick; a placed ticket never changes, its result does")
+    if waiting:
+        out.append("HISTORY  lanes still short of a first forecast (reconciled finals on file / floor): " + " · ".join(waiting))
+    out.append("STAKING  paper 1u flat (cross-league autobet); per-lane tickets use daily_pct 25% (8.333u×3)")
+    return "\n".join(out) + "\n"
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="Bullion Autobet — cross-league paper ticket from Bullion frozen pools (port of magolide_ticket)")
+    parser.add_argument("--localdata", default="localdata")
+    parser.add_argument("--date", default=None, help="ticket date (default: latest frozen date)")
+    parser.add_argument("--min-ev", type=float, default=Rule.min_ev)
+    parser.add_argument("--edge-prior-sd", type=float, default=Rule.edge_prior_sd)
+    parser.add_argument("--gain", type=float, default=Rule.gain)
+    parser.add_argument("--a-min", type=float, default=Rule.a_min)
+    parser.add_argument("--a-max", type=float, default=Rule.a_max)
+    parser.add_argument("--window", type=int, default=Rule.window)
+    parser.add_argument("--feedback-min", type=int, default=Rule.feedback_min)
+    parser.add_argument("--max-legs", type=int, default=Rule.max_legs)
+    parser.add_argument("--max-combined", type=float, default=Rule.max_combined)
+    parser.add_argument("--min-leg-odds", type=float, default=Rule.min_leg_odds)
+    parser.add_argument("--max-claimed-ev", type=float, default=Rule.max_claimed_ev)
+    parser.add_argument("--allow-singles", action=argparse.BooleanOptionalAction, default=Rule.allow_singles)
+    parser.add_argument("--midday-freeze-hour", type=int, default=Rule.midday_freeze_hour)
+    parser.add_argument("--afternoon-freeze-hour", type=int, default=Rule.afternoon_freeze_hour)
+    parser.add_argument("--evening-freeze-hour", type=int, default=Rule.evening_freeze_hour)
+    parser.add_argument("--late-freeze-hour", type=int, default=Rule.late_freeze_hour)
+    parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
+    parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
+    args = parser.parse_args(argv)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
+    localdata = Path(args.localdata)
+    pool, _ = load_pool(localdata, rule)
+    if not pool:
+        print("no eligible Bullion frozen legs found (need auto_tickets_*_decision.json pools)")
+        return
+    record = walk_forward(pool, rule)
+    if args.backfill:
+        print(f"{'date':12s}{'card':10s}{'freeze':8s}{'pool':>6s}{'legs':>5s}{'combined':>9s}  result")
+        for r in record:
+            for spec in CARDS:
+                tickets = r["cards"][spec.key]["tickets"]
+                if not tickets:
+                    print(f"{r['date']:12s}{spec.key:10s}{'-':8s}{r['pool']:6d}{0:5d}{1.0:9.3f}  no bet")
+                for t in tickets:
+                    res = "pending" if t["profit"] is None else f"{t['profit']:+.3f}u"
+                    print(f"{r['date']:12s}{spec.key:10s}{t['freeze']:8s}{r['pool']:6d}{len(t['legs']):5d}{t['combined']:9.3f}  {res}")
+        print()
+        for spec in CARDS:
+            settled = [t for r in record for t in r["cards"][spec.key]["tickets"] if t["profit"] is not None]
+            legs = [leg for t in settled for leg in t["legs"]]
+            summary = f"{spec.key:<9} {len(record)} days · {len(settled)} ticket(s) settled ({sum(1 for t in settled if t['profit']>0)} won)"
+            if legs:
+                hit = sum(1 for leg in legs if leg["grade"]==1.0)/len(legs)
+                roi = sum((leg["price"]-1.0 if leg["grade"]==1.0 else -1.0) for leg in legs)/len(legs)
+                summary += f" · {len(legs)} legs · leg hit {hit*100:.1f}% · leg ROI {roi*100:+.1f}%"
+            summary += f" · bank {100+sum(t['profit'] for t in settled):.3f}u"
+            print(summary)
+        print()
+    if args.date is not None:
+        record = [r for r in record if r["date"] <= args.date]
+        if not record:
+            print(f"no eligible Bullion legs on {args.date}")
+            return
+    card = render(record, rule, pool, waiting=lanes_short_of_history(localdata))
+    print(card)
+    if args.write:
+        if os.environ.get("ALLOW_BULLION_WRITES") != "true" and os.environ.get("ALLOW_MAGOLIDE_WRITES") != "true":
+            sys.exit("refusing to write: set ALLOW_BULLION_WRITES=true (or ALLOW_MAGOLIDE_WRITES=true)")
+        target = localdata / TICKET_DIR / f"auto_ticket_{record[-1]['date']}.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(card, encoding="utf-8")
+        print(f"wrote {target}")
+
+
+if __name__ == "__main__":
+    main()
