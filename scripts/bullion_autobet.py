@@ -56,6 +56,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.calibration import devig_probability  # noqa: E402
 from bullion.replay import load_evidence  # noqa: E402
+from bullion.tickets import PAPER_BANK_UNITS  # noqa: E402  (existing machinery, no new module)
 
 TICKET_DIR = "bullion"
 _VERDICT_Z = 3.0
@@ -68,6 +69,10 @@ FREEZES: Tuple[Tuple[str, str], ...] = (
     ("late", "late_freeze_hour"),
 )
 BANKER_MIN_P = 0.60
+# Autobet paper bank — mirrors per-lane daily_pct 25% (src/bullion/tickets.py LIVE_STAKE_* )
+AUTOBET_STAKE_MODE = "daily_pct"
+AUTOBET_STAKE_FRAC = 0.25
+AUTOBET_STARTING_BANK = PAPER_BANK_UNITS
 
 
 class Rule:
@@ -399,10 +404,26 @@ def _freeze_label(hour: int) -> str:
     return f"{clock} UTC next day" if hour >= 24 else f"{clock} UTC"
 
 
-def walk_forward(pool: Dict[str, List[dict]], rule: Rule) -> List[dict]:
+def _allocate_daily_pct(bank: float, n: int, stake_frac: float = AUTOBET_STAKE_FRAC) -> List[float]:
+    """Mirror src/bullion/tickets._allocate_live_stakes daily_pct — single point of truth is tickets.py."""
+    if n == 0 or bank <= 0:
+        return [0.0] * n
+    budget = bank * float(stake_frac)
+    return [budget / n] * n
+
+
+def walk_forward(
+    pool: Dict[str, List[dict]],
+    rule: Rule,
+    *,
+    starting_bank: float = AUTOBET_STARTING_BANK,
+    stake_frac: float = AUTOBET_STAKE_FRAC,
+) -> List[dict]:
     leg_profits: List[float] = []
     prior: List[dict] = []
     record: List[dict] = []
+    # per-card paper banks — mirrors per-lane PAPER_BANK_UNITS, 25% daily deployment
+    banks: Dict[str, float] = {spec.key: float(starting_bank) for spec in CARDS}
     for date in sorted(pool):
         stats = cell_stats(prior, rule.edge_prior_sd)
         a = controller_multiplier(leg_profits, rule)
@@ -419,9 +440,37 @@ def walk_forward(pool: Dict[str, List[dict]], rule: Rule) -> List[dict]:
                     continue
                 if not chosen:
                     continue
-                cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": settle(chosen, combined)})
+                # flat profit kept for controller parity; stake applied below per-card
+                flat_profit = settle(chosen, combined)
+                cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": flat_profit, "stake": None, "bank_before": None, "bank_after": None})
                 used_games.update(leg["game"] for leg in chosen)
                 open_at = [leg for leg in open_at if leg["game"] not in used_games]
+        # --- 25% staking: allocate per-card bank * stake_frac split equally among that card's tickets today ---
+        for spec in CARDS:
+            tickets = cards[spec.key]["tickets"]
+            n = len(tickets)
+            if n == 0:
+                continue
+            bank_before = banks[spec.key]
+            stakes = _allocate_daily_pct(bank_before, n, stake_frac=stake_frac)
+            for idx, ticket in enumerate(tickets):
+                stake = float(stakes[idx])
+                ticket["stake"] = round(stake, 6)
+                ticket["bank_before"] = round(bank_before, 6)
+                if ticket["profit"] is not None:
+                    # scale flat profit (-1 or combined-1) by stake
+                    if ticket["profit"] < 0:
+                        ticket["profit"] = round(-stake, 6)
+                    else:
+                        ticket["profit"] = round(stake * (ticket["combined"] - 1.0), 6)
+                # pending stays None (stake reserved, profit open)
+            # settle bank with realised profit only
+            realised = sum(t["profit"] for t in tickets if t["profit"] is not None)
+            banks[spec.key] = max(1e-9, bank_before + realised)
+            for ticket in tickets:
+                ticket["bank_after"] = round(banks[spec.key], 6)
+        # keep per-date snapshot of banks for render/harness
+        banks_snapshot = {k: round(v, 6) for k, v in banks.items()}
         edge_settled = [t for t in cards["edge"]["tickets"] if t["profit"] is not None]
         if edge_settled:
             for ticket in edge_settled:
@@ -436,7 +485,7 @@ def walk_forward(pool: Dict[str, List[dict]], rule: Rule) -> List[dict]:
         for leg in pool[date]:
             leg.setdefault("ev", leg["p_market"] * leg["price"] - 1.0)
         positive = sum(1 for leg in pool[date] if leg["ev"] > 0.0)
-        record.append({"date": date, "a": a, "cards": cards, "freezes": freezes, "positive": positive, "pool": len(pool[date]), "stats": stats, "threshold": a * rule.min_ev})
+        record.append({"date": date, "a": a, "cards": cards, "freezes": freezes, "positive": positive, "pool": len(pool[date]), "stats": stats, "threshold": a * rule.min_ev, "banks": banks_snapshot, "bank_before": dict(banks_snapshot)})
         prior.extend(leg for leg in pool[date] if leg["grade"] is not None)
     return record
 
@@ -477,6 +526,11 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
     every = [t for r in record for t in r["cards"][spec.key]["tickets"]]
     settled = [t for t in every if t["profit"] is not None]
     wins = sum(1 for t in settled if t["profit"] > 0)
+    # bank from 25% walk_forward if present, else flat fallback
+    if "banks" in today:
+        bank_val = today["banks"].get(spec.key, AUTOBET_STARTING_BANK)
+    else:
+        bank_val = 100.0 + sum(t["profit"] for t in settled) if settled else 100.0
     out = [f"{spec.title} · {spec.rule}"]
     shown = [leg for t in tickets for leg in t["legs"]]
     width = max((len(f"{leg['home']} vs {leg['away']}") for leg in shown), default=0)
@@ -495,16 +549,19 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
             out.append(f"  {freeze} · no bet — {why}")
             continue
         legs, profit = ticket["legs"], ticket["profit"]
+        stake = ticket.get("stake")
+        # live 25% stake if present else flat 1u fallback for legacy records
+        stake_str = f"{stake:.3f}u" if isinstance(stake, (int, float)) else "1.000u"
         result = "pending" if profit is None else f"{'WON' if profit > 0 else 'LOST'} {profit:+.3f}u"
         mark = "⏳" if profit is None else ("✅" if profit > 0 else "❌")
         count = f"{len(legs)} leg{'s' if len(legs) > 1 else ''}"
-        out.append(f"  {freeze} · {count} @ {ticket['combined']:.3f} · 1.000u · RESULT {mark} {result}")
+        out.append(f"  {freeze} · {count} @ {ticket['combined']:.3f} · {stake_str} · RESULT {mark} {result}")
         out.extend(_leg_line(leg, width) for leg in legs)
     days = f"{len(record)} day{'s' if len(record) != 1 else ''}"
     if every:
-        rec = f"  RECORD  {days} · {len(every)} ticket{'s' if len(every) != 1 else ''} · {wins} won, {len(settled)-wins} lost, {len(every)-len(settled)} open · bank {100 + sum(t['profit'] for t in settled):.3f}u"
+        rec = f"  RECORD  {days} · {len(every)} ticket{'s' if len(every) != 1 else ''} · {wins} won, {len(settled)-wins} lost, {len(every)-len(settled)} open · bank {bank_val:.3f}u"
     else:
-        rec = f"  RECORD  {days} · no tickets · bank 100.000u"
+        rec = f"  RECORD  {days} · no tickets · bank {bank_val:.3f}u"
     out.append(rec)
     return out
 
@@ -548,7 +605,8 @@ def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]]
     out.append(f"RULES    {_number_word(len(FREEZES))} freezes a day, {', '.join(clocks[:-1])} and {clocks[-1]}: each card places at most one paper ticket per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order {' → '.join(s.title for s in CARDS)} · this file is re-composed at every tick; a placed ticket never changes, its result does")
     if waiting:
         out.append("HISTORY  lanes still short of a first forecast (reconciled finals on file / floor): " + " · ".join(waiting))
-    out.append("STAKING  paper 1u flat (cross-league autobet); per-lane tickets use daily_pct 25% (8.333u×3)")
+    # autobet now mirrors per-lane daily_pct 25% (was 1u flat pre-2026-12-08)
+    out.append(f"STAKING  {AUTOBET_STAKE_MODE} {AUTOBET_STAKE_FRAC:.0%} of bank per day split equally among tickets (bank {AUTOBET_STARTING_BANK:.0f}u base, same as per-lane); live tickets deploy the same fraction")
     return "\n".join(out) + "\n"
 
 
