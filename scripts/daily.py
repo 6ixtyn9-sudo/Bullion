@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -28,6 +29,7 @@ from bullion.espn import EspnClient  # noqa: E402
 from bullion.models import sast_day, now_utc  # noqa: E402
 from bullion.runner import LaneRun, run_lane, select_leagues  # noqa: E402
 from bullion.store import Store  # noqa: E402
+from bullion.tick_clock import derive_slot, queue_delay_seconds  # noqa: E402
 from bullion.tickets import (  # noqa: E402
     DEFAULT_ACCA_LIMIT,
     DEFAULT_MAX_COMBINED_ODDS,
@@ -192,6 +194,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=2400.0,
         help="wall-clock budget for the whole run (0 disables)",
     )
+    parser.add_argument(
+        "--scheduled-for",
+        default=None,
+        help=(
+            "UTC instant the scheduler meant to fire (ISO 8601); defaults to the "
+            "SCHEDULED_FOR env the workflow passes from client_payload. Tick "
+            "identity derives from this, never from the arrival time."
+        ),
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -210,6 +221,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     db_path = Path(args.db)
     if not db_path.is_absolute():
         db_path = ROOT / db_path
+
+    # Tick identity comes from the event, not from now: a tick that lands late
+    # is recorded against the slot it was scheduled for. ``scheduled_for``
+    # absent -> null fields plus a note, never a guessed slot (2026-12-07:
+    # esp.1's 19:15Z tick produced no run commit and nothing could say so).
+    scheduled_for = args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
+    tick_slot = derive_slot(scheduled_for)
+    job_started_utc = now_utc()
+    queue_delay = queue_delay_seconds(scheduled_for, job_started_utc)
+    telemetry_notes: List[str] = []
+    if not scheduled_for:
+        telemetry_notes.append(
+            "dispatched_utc absent: the event carried no scheduled_for, so "
+            "tick_slot_utc and queue_delay_seconds are null"
+        )
+    lane_timing: Dict[str, Dict[str, Any]] = {}
 
     probe = load_probe(args.probe_report)
     policy = GatePolicy(
@@ -237,6 +264,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception as exc:  # noqa: BLE001 - isolation is the point
             seeded = {"error": f"{type(exc).__name__}: {exc}"}
         for league in select_leagues(args.league):
+            lane_started_mono = time.monotonic()
+            lane_started_utc = now_utc()
             # An explicit --date is authoritative for every lane (replay and the
             # backfill both rely on that). Otherwise each lane resolves its own
             # slate day from the same instant.
@@ -284,6 +313,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                     status="lane_error",
                     reason=f"{type(exc).__name__}: {exc}",
                 )
+            lane_timing[league.key] = {
+                "started_utc": lane_started_utc,
+                "finished_utc": now_utc(),
+                "duration_seconds": round(time.monotonic() - lane_started_mono, 3),
+                "lane_wait_seconds": round(lane_started_mono - started, 3),
+            }
             runs.append(run)
             print(
                 f"[daily] {run.lane} {run.day}: {run.status} "
@@ -313,7 +348,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         "sast_day": day,
         "probe_report_used": probe is not None,
         "max_seconds": args.max_seconds,
-        "runs": [run.to_dict() for run in runs],
+        # Tick telemetry (item 1): identity from the event, queue lag from the
+        # stamps. Per-lane timing rides the runs[] entries so the sequential
+        # --max-seconds budget is measurable per lane.
+        "tick_slot_utc": tick_slot,
+        "dispatched_utc": scheduled_for,
+        "job_started_utc": job_started_utc,
+        "queue_delay_seconds": queue_delay,
+        "telemetry_notes": telemetry_notes,
+        "runs": [
+            {**run.to_dict(), **lane_timing.get(run.lane, {})} for run in runs
+        ],
         "rehydrated": rehydrated,
         "seeded_ml": seeded,
         "warehouse": warehouse,
