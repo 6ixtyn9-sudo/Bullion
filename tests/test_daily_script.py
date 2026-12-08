@@ -233,3 +233,60 @@ def test_the_run_summary_records_what_the_warehouse_holds(daily, tmp_path, monke
         "eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"
     }, "one entry per requested lane, not per registered lane"
     assert all(count == 0 for count in warehouse["lane_finals"].values())
+
+
+def test_run_file_carries_tick_telemetry(daily, tmp_path, monkeypatch):
+    """Item 1: tick identity derives from scheduled_for, never from now, and
+    each lane's timing lands in its runs[] entry."""
+    monkeypatch.setattr(
+        daily,
+        "run_lane",
+        lambda *, league, day, **kwargs: LaneRun(lane=league.key, day=day, status="pre_cutoff_scan"),
+    )
+    localdata = tmp_path / "localdata"
+    code = daily.main(
+        [
+            "--league", "soccer", "--date", "2026-11-28",
+            "--localdata", str(localdata), "--db", str(tmp_path / "db.sqlite"),
+            "--scheduled-for", "2026-11-28T10:15:04Z",
+        ]
+    )
+    assert code == 0
+    summary = json.loads((localdata / "_runs" / "daily_2026-11-28.json").read_text())
+    assert summary["tick_slot_utc"] == "10:15"
+    assert summary["dispatched_utc"] == "2026-11-28T10:15:04Z"
+    assert summary["job_started_utc"] >= "2026-11-28T10:15:04Z"
+    assert summary["queue_delay_seconds"] is not None
+    assert summary["queue_delay_seconds"] >= 0.0
+    assert summary["telemetry_notes"] == []
+    for run in summary["runs"]:
+        assert {"started_utc", "finished_utc", "duration_seconds", "lane_wait_seconds"} <= set(run)
+        assert run["duration_seconds"] >= 0.0
+        assert run["lane_wait_seconds"] >= 0.0
+
+
+def test_absent_scheduled_for_records_nulls_and_a_note(daily, tmp_path, monkeypatch):
+    """A dispatch without scheduled_for is an absent measurement: null slot,
+    null queue delay, and a note saying why — never a guessed slot."""
+    monkeypatch.setattr(
+        daily,
+        "run_lane",
+        lambda *, league, day, **kwargs: LaneRun(lane=league.key, day=day, status="pre_cutoff_scan"),
+    )
+    monkeypatch.delenv("SCHEDULED_FOR", raising=False)
+    localdata = tmp_path / "localdata"
+    code = daily.main(
+        [
+            "--league", "nhl", "--date", "2026-11-28",
+            "--localdata", str(localdata), "--db", str(tmp_path / "db.sqlite"),
+        ]
+    )
+    assert code == 0
+    summary = json.loads((localdata / "_runs" / "daily_2026-11-28.json").read_text())
+    assert summary["tick_slot_utc"] is None
+    assert summary["dispatched_utc"] is None
+    assert summary["queue_delay_seconds"] is None
+    assert summary["telemetry_notes"] == [
+        "dispatched_utc absent: the event carried no scheduled_for, so "
+        "tick_slot_utc and queue_delay_seconds are null"
+    ]

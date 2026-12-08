@@ -68,6 +68,7 @@ def forecast(
     reference_day: str,
     surface: str = EMPIRICAL_SOURCE,
     predictor: Optional[PredictorEvidence] = None,
+    box_features: Optional[Dict[str, Optional[float]]] = None,
 ) -> List[Forecast]:
     """Model probabilities for every quoted football line on one surface."""
     ratings: dict = {}
@@ -131,6 +132,39 @@ def forecast(
         )
         expected_margin = home_rate - away_rate
         expected_total = home_rate + away_rate
+        if (
+            game.league == "cfb"
+            and box_features is not None
+            and all(
+                box_features.get(key) is not None
+                for key in (
+                    "home_points_per_drive",
+                    "away_points_per_drive",
+                    "home_drives",
+                    "away_drives",
+                )
+            )
+        ):
+            # PRE-REGISTERED 2026-12-08, before any run and with no fitted
+            # constant: a per-drive scoring edge times the expected drive count
+            # is an expected-points gap, so the tilt is dimensionally honest by
+            # construction. The paired-bootstrap discrimination gate
+            # (scripts/discrimination_audit.py) decides whether the feature
+            # survives; a null or negative result retires it as-is — the weight
+            # is not re-fit after seeing outcomes. Inert for any other league
+            # (guarded above), on the FPI surface (different branch), and for
+            # any fixture whose priors are cold (None fields are filtered by
+            # the all() above).
+            expected_margin += (
+                (
+                    box_features["home_points_per_drive"]
+                    - box_features["away_points_per_drive"]
+                )
+                * (
+                    (box_features["home_drives"] + box_features["away_drives"])
+                    / 2.0
+                )
+            )
         sigma_margin, sigma_total = _sigmas(game.league, results, ratings, reference_day)
         prob_home = 1.0 - normal_cdf(
             (0.0 - expected_margin) / max(sigma_margin, 0.5)

@@ -532,6 +532,15 @@ raising discrimination has taught the model nothing.
   grade into `auto_tickets_performance.json` / `.txt` and refresh
   `auto_tickets_<day>.txt` beside its receipt; they never rotate a frozen
   selection or price.
+* Deleting or rewriting a receipt is a visible, deliberate act, not a side
+  effect: the `receipt-integrity` CI job (`.github/workflows/receipt_integrity.yml`,
+  backed by `scripts/receipt_integrity.py`) fails any commit that deletes a
+  `auto_tickets_<date>_*.json` receipt, rewrites one so its `captured_at` moves
+  later, or deletes `_coverage/`/`_runs/` files — unless the commit message
+  carries `[receipt-purge: <reason>]` with a non-empty reason from the
+  allow-list (`baseline-reset`, `archive`, `lane-root-publish`,
+  `schema-migration`; extend with `--allow-reason`). The marker is visibility,
+  not permission: every excused purge is printed in the job log for review.
 * A no-bet lock carries the `candidate_pool` and `selection_policy` it declined,
   and settlement grades that pool (`positions: []`, so ticket P&L is untouched).
   Replay treats such a day as a legitimate 0-ticket day and `--parity` still has
