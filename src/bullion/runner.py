@@ -1078,6 +1078,39 @@ def run_lane(
         require_disjoint_games=policy.require_disjoint_games,
     )
     run.tickets = len(tickets)
+    # Day-one singles fallback: when the 2-3 leg acca builder finds no
+    # disjoint pair on a thin card (e.g. nba 2026-12-08: 4 eligible all on
+    # ATL@BOS), mint up to 3 single-leg paper positions instead of a
+    # `no_qualifying` no_bet. Only when the lane is cold (provisional) and
+    # the eligible pool is non-empty — warm lanes keep the strict 2-leg floor.
+    singles = []
+    if not tickets and eligible and lane_is_cold:
+        # Rank eligible by edge (calibrated - implied) to pick best singles
+        def _single_rank(row):
+            try:
+                imp = 1.0 / float(row.get("book", {}).get("selected_decimal_price") or 999)
+            except Exception:
+                imp = 999
+            return float(row.get("calibrated_probability") or 0) - imp
+        ranked = sorted(eligible, key=_single_rank, reverse=True)
+        for idx, row in enumerate(ranked[: min(3, len(ranked))]):
+            price = float(row.get("book", {}).get("selected_decimal_price") or 0)
+            prob = float(row.get("calibrated_probability") or 0)
+            prov = bool((row.get("eligibility") or {}).get("provisional_sample_gate_bypassed"))
+            singles.append(
+                {
+                    "acca_id": f"single-{row.get('forecast_id') or row.get('pick_id') or idx}",
+                    "leg_count": 1,
+                    "legs": [row],
+                    "combined_decimal_odds": price,
+                    "estimated_joint_win_probability": prob,
+                    "provisional_sample_gate_bypassed": prov,
+                    "provisional_leg_count": 1 if prov else 0,
+                    "ranking_status": "single_fallback_cold_start",
+                }
+            )
+        run.tickets = len(singles)
+        tickets = []  # keep accas empty, singles carry the decision
 
     # A frozen day is write-once evidence, and a later tick must not spend its
     # budget re-deriving a card it can never publish — nor report a stale day as
@@ -1242,6 +1275,7 @@ def run_lane(
         captured_utc=as_of,
         candidate_pool=pool_rows,
         accas=tickets,
+        singles=singles,
         selection_policy=selection_policy,
         decision_state=decision_state,
         reason=no_bet_reason,
