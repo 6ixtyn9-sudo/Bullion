@@ -977,7 +977,18 @@ def run_lane(
     # but ROI cold) stays research_only, preserving the fail-closed probe
     # contract that ``test_lane_without_probe_stays_research_only`` pins.
     probe_was_research_only = permission.research_only
-    if probe_was_research_only and roi_is_cold and calibration_is_cold and forecasts:
+    # Day-one fix 2026-12-08: after the purge every lane is `cold_start n=0`
+    # on prior ROI but the warehouse is still warm (e.g. nba 1700 games). The
+    # old both-cold guard kept nba at `named_book_coverage_below_50pct` (0.25)
+    # as `frozen_no_bet` even though the ROI window is empty. Way early this
+    # is too strict — the first card should be provisional and accrue the
+    # history it will be judged against. Allow a one-time bypass for the
+    # coverage-below-50 case when ROI is cold, even if calibration is warm.
+    # A truly missing probe (`espn_probe_evidence_missing`) stays research_only
+    # to preserve `test_lane_without_probe_stays_research_only`.
+    _probe_coverage_below = permission.reason == "named_book_coverage_below_50pct"
+    _probe_truly_missing = permission.reason == "espn_probe_evidence_missing"
+    if probe_was_research_only and roi_is_cold and forecasts and (calibration_is_cold or (_probe_coverage_below and not _probe_truly_missing)):
         provisional_markets = {str(f.market) for f in forecasts}
         if provisional_markets:
             permission_markets = frozenset(provisional_markets)
