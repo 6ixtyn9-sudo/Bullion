@@ -29,7 +29,11 @@ from bullion.espn import EspnClient  # noqa: E402
 from bullion.models import sast_day, now_utc  # noqa: E402
 from bullion.runner import LaneRun, run_lane, select_leagues  # noqa: E402
 from bullion.store import Store  # noqa: E402
-from bullion.tick_clock import derive_slot, queue_delay_seconds  # noqa: E402
+from bullion.tick_clock import (  # noqa: E402
+    derive_slot,
+    implausible_scheduled_for,
+    queue_delay_seconds,
+)
 from bullion.tickets import (  # noqa: E402
     DEFAULT_ACCA_LIMIT,
     DEFAULT_MAX_COMBINED_ODDS,
@@ -239,10 +243,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     # absent -> null fields plus a note, never a guessed slot (2026-12-07:
     # esp.1's 19:15Z tick produced no run commit and nothing could say so).
     scheduled_for = args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
-    tick_slot = derive_slot(scheduled_for)
     job_started_utc = now_utc()
-    queue_delay = queue_delay_seconds(scheduled_for, job_started_utc)
+    rejected = implausible_scheduled_for(scheduled_for, job_started_utc)
+    tick_slot = None if rejected else derive_slot(scheduled_for)
+    queue_delay = None if rejected else queue_delay_seconds(scheduled_for, job_started_utc)
     telemetry_notes: List[str] = []
+    if rejected:
+        # Keep the raw stamp on the record so the bad payload stays visible; drop
+        # only the slot and the lag it would have poisoned.
+        telemetry_notes.append(
+            f"scheduled_for rejected ({rejected}): tick_slot_utc and "
+            "queue_delay_seconds are null, dispatched_utc keeps the raw payload"
+        )
     if not scheduled_for:
         telemetry_notes.append(
             "dispatched_utc absent: the event carried no scheduled_for, so "
@@ -369,6 +381,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "dispatched_utc": scheduled_for,
         "job_started_utc": job_started_utc,
         "queue_delay_seconds": queue_delay,
+        "scheduled_for_rejected": rejected,
         "telemetry_notes": telemetry_notes,
         "runs": [
             {**run.to_dict(), **lane_timing.get(run.lane, {})} for run in runs

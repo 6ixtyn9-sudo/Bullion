@@ -75,6 +75,32 @@ MIN_ROI_SAMPLES = 10
 #: sign; +0.02 is the smallest edge worth acting on.
 MIN_SHRUNK_ROI = 0.02
 
+#: Lanes where a prior-ROI band of 1..MIN_ROI_SAMPLES-1 settled picks is admitted
+#: as a cold start instead of locking the lane.
+#:
+#: The deadlock this resolves: ``roi_band`` returns ``cold_start`` (admitted,
+#: flagged provisional) at exactly ZERO settled picks and ``insufficient_sample``
+#: (blocked, no exceptions) at 1..9. A lane in that middle band therefore cannot
+#: bet, cannot settle, and so cannot ever reach the ten observations that would
+#: let it bet. The five European lanes sat in it on 2026-12-08, refused on
+#: ``prior_roi_insufficient_sample`` while their moneylines were the only segments
+#: in the system whose paired Brier BEAT the devigged book (eng.1 -0.0126 over 27
+#: rows, its spreads -0.0231 over 26).
+#:
+#: Authorised explicitly by the owner on 2026-12-08 ("cold start") after being
+#: shown the band arithmetic. It is a scope decision, not a threshold change: no
+#: constant above moves, the ten-sample bar still stands for every other lane,
+#: and a lane only graduates off this list by clearing it on merit. Admission is
+#: never silent - every row admitted this way carries
+#: ``cold_start_admitted: true``, ``prior_roi_cold_start_provisional: true``,
+#: ``cold_start_reason: "policy_insufficient_sample"`` and the untouched raw band
+#: status in ``prior_roi_status_raw``, so a receipt always says the lane was let
+#: in on incomplete evidence. The other gates (paired Brier vs book, capacity,
+#: EV sign, price band, edge sanity cap) still apply unchanged.
+COLD_START_ADMITTED_LANES: "frozenset[str]" = frozenset(
+    {"eng.1", "esp.1", "fra.1", "ger.1", "ita.1"}
+)
+
 #: Ranking objectives. ``probability_price_blend`` is the original
 #: ``p**(1-w) * O**w`` score and is kept byte-for-byte for replaying receipts
 #: frozen under it; ``kelly_log_growth`` is the exact full-Kelly log-growth of
@@ -428,6 +454,10 @@ class GatePolicy:
     #: Two tickets on one card must not share a fixture: correlated tickets are
     #: one bet wearing two stakes, and the bankroll treats them as independent.
     require_disjoint_games: bool = True
+    #: Lanes admitted at 1..min_roi_samples-1 settled picks (see
+    #: ``COLD_START_ADMITTED_LANES``). Empty set reproduces the pre-2026-12-08
+    #: behaviour exactly, which is what replay of older receipts passes.
+    cold_start_admitted_lanes: "frozenset[str]" = COLD_START_ADMITTED_LANES
 
     def brier_cap(self, league: League, market: str = "moneyline") -> float:
         """Brier capacity for one market: 3-way only where a draw is priced.
@@ -452,6 +482,7 @@ class GatePolicy:
             "require_model_beats_book_brier": self.require_model_beats_book_brier,
             "min_book_brier_games": self.min_book_brier_games,
             "require_disjoint_games": self.require_disjoint_games,
+            "cold_start_admitted_lanes": sorted(self.cold_start_admitted_lanes),
         }
 
 
@@ -539,6 +570,15 @@ def gate_forecast(
     ):
         reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
+    if (
+        roi_status == "insufficient_sample"
+        and league.key in policy.cold_start_admitted_lanes
+    ):
+        # Deliberate, lane-scoped, receipt-visible: see COLD_START_ADMITTED_LANES.
+        # The row still records ``prior_roi_cold_start_provisional: true``, so it
+        # says out loud that no settled evidence admitted it; the policy itself is
+        # written to ``selection_policy.cold_start_admitted_lanes`` on the receipt.
+        roi_status = "cold_start"
     if roi_status == "insufficient_sample":
         reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":

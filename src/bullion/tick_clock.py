@@ -67,6 +67,44 @@ def queue_delay_seconds(
     return delta.total_seconds()
 
 
+#: How far a payload's ``scheduled_for`` may sit AFTER the job started before it
+#: cannot be the instant the scheduler meant to fire. Ten minutes: real dispatches
+#: arrive seconds late, and a queue delay of hours is a *positive* number (the job
+#: started long after its slot). A stamp in the job's own future is the one thing
+#: arithmetic can rule out on sight.
+FUTURE_TOLERANCE_SECONDS = 600
+
+
+def implausible_scheduled_for(
+    scheduled_for: Optional[str],
+    job_started_utc: Optional[str],
+    tolerance_seconds: float = FUTURE_TOLERANCE_SECONDS,
+) -> Optional[str]:
+    """Why this payload stamp cannot be the intended fire time, or ``None``.
+
+    2026-12-08: the external scheduler was POSTing the literal string from the
+    workflow's own documentation, so every tick recorded ``19:15`` no matter when
+    it landed and the run file carried ``queue_delay_seconds: -32383``. Nothing in
+    the repo said so: a negative delay was documented as a legitimate observation
+    (clock skew, early dispatch), which is true for seconds and false for nine
+    hours. The guard is deliberately narrow - it only rejects a stamp that lies in
+    the future of the job that is reading it - so a genuinely late dispatch still
+    records its true, large, positive lag.
+    """
+    if not scheduled_for or not job_started_utc:
+        return None
+    try:
+        ahead = (parse_utc(scheduled_for) - parse_utc(job_started_utc)).total_seconds()
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if ahead > tolerance_seconds:
+        return (
+            f"scheduled_for is {int(ahead)}s after the job started; "
+            "no dispatch can be stamped in its own future"
+        )
+    return None
+
+
 def write_heartbeat(
     localdata: Path,
     slot: Optional[str],

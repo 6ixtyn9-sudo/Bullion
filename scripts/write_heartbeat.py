@@ -19,7 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.models import now_utc  # noqa: E402
-from bullion.tick_clock import derive_slot, write_heartbeat  # noqa: E402
+from bullion.tick_clock import (  # noqa: E402
+    derive_slot,
+    implausible_scheduled_for,
+    write_heartbeat,
+)
 
 
 def main(argv=None) -> int:
@@ -32,8 +36,9 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
     scheduled_for = args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
-    slot = derive_slot(scheduled_for)
     job_started = now_utc()
+    rejected = implausible_scheduled_for(scheduled_for, job_started)
+    slot = None if rejected else derive_slot(scheduled_for)
     localdata = Path(args.localdata)
     if not localdata.is_absolute():
         localdata = ROOT / localdata
@@ -44,6 +49,7 @@ def main(argv=None) -> int:
                 "heartbeat": str(path),
                 "tick_slot_utc": slot,
                 "dispatched_utc": scheduled_for,
+                "scheduled_for_rejected": rejected,
             },
             sort_keys=True,
         )
