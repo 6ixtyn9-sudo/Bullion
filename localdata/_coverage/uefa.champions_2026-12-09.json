@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T22:15:24Z",
+  "generated_utc": "2026-12-08T23:15:31Z",
   "run": {
     "candidate_pool": 63,
     "cutoff_utc": "2026-12-09T17:15:00Z",
@@ -27,22 +27,23 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 18,
         "calibration_not_sufficient_for_accas": 36,
-        "edge_above_sanity_cap": 11,
+        "edge_above_sanity_cap": 10,
         "non_positive_expected_value": 41,
-        "price_outside_ticket_band": 13
+        "price_outside_ticket_band": 13,
+        "prior_roi_insufficient_sample": 36
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 0,
         "games_excluded_unresolved": 0,
-        "games_included": 483,
-        "games_offered": 483,
+        "games_included": 490,
+        "games_offered": 490,
         "games_with_unresolved_rows": 0,
         "rows_missing_game_id": 0,
         "rows_no_regulation": 0,
-        "rows_offered": 1459,
+        "rows_offered": 1512,
         "rows_push": 0,
-        "rows_seen": 1459,
+        "rows_seen": 1512,
         "rows_unresolved": 0
       },
       "earliest_quote_observed_utc": "2026-12-08T23:16:00Z",
@@ -68,13 +69,13 @@
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
+          "n": 1,
+          "status": "insufficient_sample"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
+          "n": 6,
+          "status": "insufficient_sample"
         }
       }
     },
@@ -149,7 +150,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "uefa.champions",
-        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+        "reason": "prior ROI insufficient_sample n=7: sample-size gates provisional"
       }
     ],
     "lane": "uefa.champions",
