@@ -75,17 +75,22 @@ def _settled_outcomes(lane_dir: Path) -> Dict[str, str]:
     return outcomes
 
 
-def _rows(lane_dir: Path) -> List[Tuple[str, float, int]]:
-    """``(market, probability, outcome)``, one entry per settled fixture-side.
+def keyed_rows(lane_dir: Path) -> List[Tuple[Tuple[Any, ...], Tuple[str, float, int], Dict[str, Any]]]:
+    """``(key, (market, probability, outcome), row)`` per settled fixture-side.
 
-    Keyed by ``(game_id, market, line)`` so a fixture re-frozen on two
-    consecutive days contributes once. Keying by ``forecast_id`` alone would let
-    a postponed fixture enter twice.
+    The single extraction path this script and ``scripts/discrimination_delta.py``
+    share: same candidate_pool rows, same anchor selections, same outcome join,
+    same ``(game_id, market, line)`` dedup so a fixture re-frozen on two
+    consecutive days contributes once (keying by ``forecast_id`` alone would
+    let a postponed fixture enter twice). The full row rides along so the
+    comparator can read provenance (book snapshot, source, platt) without
+    re-deriving any of it.
     """
     outcomes = _settled_outcomes(lane_dir)
     if not outcomes:
         return []
     rows: Dict[Tuple[Any, ...], Tuple[str, float, int]] = {}
+    payloads: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
     for path in sorted(lane_dir.glob("auto_tickets_*.json")):
         if "performance" in path.name:
             continue
@@ -105,9 +110,21 @@ def _rows(lane_dir: Path) -> List[Tuple[str, float, int]]:
             if not isinstance(probability, (int, float)) or isinstance(probability, bool):
                 continue
             key = (row.get("game_id"), row.get("market"), row.get("line"))
-            rows.setdefault(key, (str(row.get("market")), float(probability),
-                                  1 if result == "win" else 0))
-    return list(rows.values())
+            if key not in rows:
+                rows[key] = (str(row.get("market")), float(probability),
+                             1 if result == "win" else 0)
+                payloads[key] = row
+    return [(key, rows[key], payloads[key]) for key in rows]
+
+
+def _rows(lane_dir: Path) -> List[Tuple[str, float, int]]:
+    """``(market, probability, outcome)``, one entry per settled fixture-side.
+
+    Built on :func:`keyed_rows` — the same extraction, minus the identity —
+    so this audit and the paired comparator can never disagree about which
+    rows are in the population.
+    """
+    return [stats for _key, stats, _row in keyed_rows(lane_dir)]
 
 
 def audit_lane(lane_dir: Path, *, min_games: int = 15) -> Dict[str, Dict[str, Any]]:

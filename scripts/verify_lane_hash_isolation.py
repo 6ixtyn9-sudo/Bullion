@@ -11,9 +11,12 @@ the sandbox cannot run it):
    run step; the harness does not own the flag's name.
 3. sha256 every receipt file per lane in each run's localdata and diff.
 
-PASS = every non-cfb lane's hashes are identical across the two runs, and the
-non-cfb lanes' receipt files are byte-identical. cfb's hashes may differ (the
-feature is allowed to move cfb). Print the per-lane hash table either way.
+PASS = every lane outside ``--expected-moving`` has identical hashes across
+the two runs (byte-identical receipt files). A lane named in
+``--expected-moving`` (default ``cfb``, the lane whose feature the harness
+was built for) is ALLOWED to move — and a pilot lane that does NOT move
+under its flag is reported as a finding, because a flag wired to nothing
+passes every byte-identity check. Print the per-lane hash table either way.
 """
 
 from __future__ import annotations
@@ -38,12 +41,14 @@ def _hash_tree(path: Path) -> Dict[str, str]:
     return out
 
 
-def _run(db_copy: Path, localdata: Path, day: str, flag: str) -> None:
+def _run(db_copy: Path, localdata: Path, day: str, flag: str, as_of: str) -> None:
     args = [
         sys.executable, str(ROOT / "scripts" / "daily.py"),
         "--league", "all", "--date", day,
         "--db", str(db_copy), "--localdata", str(localdata),
     ]
+    if as_of:
+        args.extend(["--as-of", as_of])
     if flag:
         args.append(flag)
     subprocess.run(args, check=True, cwd=str(ROOT),
@@ -56,9 +61,29 @@ def main(argv=None) -> int:
     parser.add_argument("--day", required=True, help="settled slate day (YYYY-MM-DD)")
     parser.add_argument("--scratch", default="/tmp/bullion-hash-isolation")
     parser.add_argument(
+        "--as-of",
+        default=None,
+        help=(
+            "decision-time UTC override passed to daily.py. Without it a run "
+            "before a lane's cutoff freezes NO receipts (pre_cutoff_scan), the "
+            "hashed set is empty, and the PASS is vacuous — measured "
+            "2026-12-08. Pick an instant at/after the lanes' cutoffs with "
+            "pre-tip games still scheduled."
+        ),
+    )
+    parser.add_argument(
         "--feature-flag",
         default="",
         help="the daily.py flag that enables cfb box features; empty = baseline only",
+    )
+    parser.add_argument(
+        "--expected-moving",
+        default="cfb",
+        help=(
+            "comma list of lanes the flag is ALLOWED to move (their receipts "
+            "may differ). A listed lane that does NOT move is reported as a "
+            "finding. Default: cfb."
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -75,7 +100,11 @@ def main(argv=None) -> int:
         run_dir.mkdir(parents=True)
         db_copy = run_dir / "bullion.db"
         shutil.copy(db_source, db_copy)
-        _run(db_copy, run_dir / "localdata", args.day, args.feature_flag)
+        # Each leg runs its OWN flag: passing args.feature_flag here gave the
+        # baseline the feature too, and the harness compared two identical
+        # runs (measured 2026-12-08: both scratch runs reported
+        # box_features_enabled true and every lane byte-identical).
+        _run(db_copy, run_dir / "localdata", args.day, flag, args.as_of)
         hashes = _hash_tree(run_dir / "localdata")
         for receipt, digest in hashes.items():
             verdicts.append((label, receipt, digest))
@@ -85,19 +114,32 @@ def main(argv=None) -> int:
         by_receipt.setdefault(receipt, {})[label] = digest
 
     failures = 0
+    expected_moving = {lane.strip() for lane in args.expected_moving.split(",") if lane.strip()}
+    moved_lanes = set()
     print(f"{'receipt':70s}  baseline == features")
     for receipt in sorted(by_receipt):
         row = by_receipt[receipt]
         lane = receipt.split("/", 1)[0]
         same = row.get("baseline") == row.get("features")
         mark = "==" if same else "!="
-        if lane != "cfb" and not same:
+        if not same:
+            moved_lanes.add(lane)
+        if lane not in expected_moving and not same:
             failures += 1
         print(f"{receipt:70s}  {mark}")
+    # A pilot lane listed as allowed-to-move that did NOT move is a finding:
+    # the flag is wired to nothing.
+    lanes_seen = {receipt.split("/", 1)[0] for receipt in by_receipt}
+    did_not_move = sorted(expected_moving & lanes_seen - moved_lanes)
     if failures:
-        print(f"FAIL: {failures} non-cfb receipt(s) moved", file=sys.stderr)
+        print(f"FAIL: {failures} receipt(s) moved outside --expected-moving {sorted(expected_moving)}",
+              file=sys.stderr)
         return 1
-    print("PASS: every non-cfb receipt is byte-identical across the two runs",
+    if did_not_move and args.feature_flag:
+        print(f"FINDING: expected-moving lanes {did_not_move} did not move under the flag "
+              f"{args.feature_flag!r} — the flag may be wired to nothing", file=sys.stderr)
+    print(f"PASS: every lane outside --expected-moving is byte-identical across the two runs; "
+          f"moved lanes: {sorted(moved_lanes) or 'none'}",
           file=sys.stderr)
     return 0
 
