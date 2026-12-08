@@ -1,0 +1,42 @@
+# Receipt-integrity CI for Bullion: deleting or rewriting a receipt must be
+# an explicit, visible act (see scripts/receipt_integrity.py — the 7006d8d
+# baseline reset destroyed captured cards and the tree went to bed recording
+# a delivery failure that never happened).
+
+name: receipt-integrity
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  receipts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Determine audit base
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin main
+            echo "BASE=origin/main" >> "$GITHUB_ENV"
+          else
+            echo "BASE=HEAD~1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Receipt integrity
+        run: |
+          python3 scripts/receipt_integrity.py --base "$BASE" --head HEAD
