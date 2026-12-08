@@ -29,7 +29,11 @@ from bullion.espn import EspnClient  # noqa: E402
 from bullion.models import sast_day, now_utc  # noqa: E402
 from bullion.runner import LaneRun, run_lane, select_leagues  # noqa: E402
 from bullion.store import Store  # noqa: E402
-from bullion.tick_clock import derive_slot, queue_delay_seconds  # noqa: E402
+from bullion.tick_clock import (  # noqa: E402
+    derive_slot,
+    normalise_stamp,
+    queue_delay_seconds,
+)
 from bullion.tickets import (  # noqa: E402
     DEFAULT_ACCA_LIMIT,
     DEFAULT_MAX_COMBINED_ODDS,
@@ -238,7 +242,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     # is recorded against the slot it was scheduled for. ``scheduled_for``
     # absent -> null fields plus a note, never a guessed slot (2026-12-07:
     # esp.1's 19:15Z tick produced no run commit and nothing could say so).
-    scheduled_for = args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
+    scheduled_for = normalise_stamp(
+        args.scheduled_for or os.environ.get("SCHEDULED_FOR") or None
+    )
     tick_slot = derive_slot(scheduled_for)
     job_started_utc = now_utc()
     queue_delay = queue_delay_seconds(scheduled_for, job_started_utc)
