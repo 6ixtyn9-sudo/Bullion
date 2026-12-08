@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T17:05:42Z",
+  "generated_utc": "2026-12-08T17:12:21Z",
   "run": {
     "candidate_pool": 63,
     "cutoff_utc": "2026-12-08T17:15:00Z",
@@ -44,7 +44,7 @@
         "rows_seen": 1443,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T17:05:41Z",
+      "earliest_quote_observed_utc": "2026-12-08T17:12:19Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 7,
         "edge_above_sanity_cap": 12,
@@ -57,7 +57,7 @@
         "n": 69,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T17:05:41Z",
+      "latest_quote_observed_utc": "2026-12-08T17:12:19Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -139,6 +139,12 @@
         "game_id": "401915287",
         "league": "uefa.champions",
         "reason": "quote observed at/after tip for a still-scheduled game; not used"
+      },
+      {
+        "field": "slate.next_scan_after_tip",
+        "game_id": "",
+        "league": "uefa.champions",
+        "reason": "scan at 2026-12-08T17:12:19Z precedes its cutoff 2026-12-08T17:15:00Z; the next scheduled scan 2026-12-08T19:15:00Z is at or after the earliest tip 2026-12-08T17:45:00Z, so the card cannot freeze pre-tip"
       }
     ],
     "lane": "uefa.champions",
