@@ -1119,6 +1119,12 @@ class GameBox:
     #: Which required statistics were missing, so a coverage report can count
     #: shape gaps separately from "ESPN had no box".
     missing: Tuple[str, ...] = ()
+    #: Canonical statistics recovered from ``displayValue`` because the raw
+    #: ``value`` field was a dash placeholder. Football-scoped (ESPN's cfb feed
+    #: ships ``totalYards: value="-", displayValue="327"``), so an audit can
+    #: always tell which numbers came from the measured field and which came
+    #: from the provider's rendering of the same measured quantity.
+    display_parsed: Tuple[str, ...] = ()
 
 
 #: Canonical box statistic name -> every raw token ESPN has used for it.
@@ -1151,6 +1157,12 @@ BOX_STAT_ALIASES: Dict[str, Tuple[str, ...]] = {
     "blocks": ("blocks", "blk"),
     "assists": ("assists", "ast"),
     "total_yards": ("totalyards", "yds", "toyal"),
+    "first_downs": ("firstdowns",),
+    "net_passing_yards": ("netpassingyards",),
+    "rushing_attempts": ("rushingattempts", "rushatt"),
+    "third_down_efficiency": ("thirddowneff", "thirddownefficiency"),
+    "fourth_down_efficiency": ("fourthdowneff", "fourthdownefficiency"),
+    "possession_seconds": ("possessiontime",),
     "shots_on_goal": ("shotsongoal", "sog", "shots"),
     "possession_pct": ("possessionpct", "possession", "poss%"),
     "faceoffs_won": ("faceoffswon", "fow"),
@@ -1230,6 +1242,165 @@ def unknown_box_statistics(team_block: Dict[str, Any]) -> Tuple[str, ...]:
     return tuple(unknown)
 
 
+#: Football display strings that carry TWO numbers in one statistic. ESPN's
+#: cfb feed renders completionAttempts as "24/33" while its raw ``value`` is
+#: a dash, so the pair is recovered from the rendering — into two canonical
+#: statistics, never one ambiguous float.
+FOOTBALL_DISPLAY_PAIRS: Dict[str, Tuple[str, str]] = {
+    # Team-stat spelling ("completionAttempts") and player-category spelling
+    # ("completions/passingAttempts") both normalize to real tokens.
+    "completionattempts": ("pass_completions", "pass_attempts"),
+    "completionsattempts": ("pass_completions", "pass_attempts"),
+}
+
+_PLAIN_NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+_PAIR_RE = re.compile(r"^(\d+)/(\d+)$")
+
+
+def _box_stats_display(
+    team_block: Dict[str, Any],
+) -> Tuple[Dict[str, float], Tuple[str, ...]]:
+    """Recover football statistics that exist only in ``displayValue``.
+
+    Fires ONLY on a statistic whose raw ``value`` is absent, non-numeric, or
+    the dash placeholder ESPN uses (measured on fixture 401869535: totalYards,
+    completionAttempts and turnovers all ship ``value: "-"``). The display
+    string must be an exact number (``"327"``, ``"1"``) or an exact
+    ``"made/attempts"`` pair (``"24/33"``); renderings like ``"47.2%"`` and
+    ``"6-40"`` are refused — a percentage or a two-word summary is not the
+    measurement itself. Returns (extra_values, canonical names recovered).
+    """
+    values: Dict[str, float] = {}
+    parsed: List[str] = []
+    for item in team_block.get("statistics") or []:
+        if not isinstance(item, dict):
+            continue
+        raw = item.get("value")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            continue  # the strict pass already carried this statistic
+        display = str(item.get("displayValue") or "").strip()
+        tokens = [
+            re.sub(r"[^a-z0-9%]", "", str(item.get(key_field) or "").lower())
+            for key_field in ("name", "abbreviation", "label")
+        ]
+        pair = next(
+            (FOOTBALL_DISPLAY_PAIRS[t] for t in tokens if t in FOOTBALL_DISPLAY_PAIRS),
+            None,
+        )
+        pair_match = _PAIR_RE.match(display)
+        if pair and pair_match:
+            for name, number in zip(pair, pair_match.groups()):
+                values.setdefault(name, float(number))
+                parsed.append(name)
+            continue
+        canonical = next((_BOX_ALIAS_INDEX[t] for t in tokens if t in _BOX_ALIAS_INDEX), None)
+        plain = _PLAIN_NUMBER_RE.match(display)
+        if canonical and plain and canonical not in values:
+            values[canonical] = float(display)
+            parsed.append(canonical)
+    return values, tuple(parsed)
+
+
+@dataclass(frozen=True)
+class DriveSideStats:
+    """One team's drive aggregates from a summary's ``drives`` section."""
+
+    drives: int
+    scoring_drives: int
+    plays: int
+    yards: float
+
+
+@dataclass(frozen=True)
+class DriveStats:
+    """Both sides' drive aggregates for one fixture, fail-closed."""
+
+    game_id: str
+    home: DriveSideStats
+    away: DriveSideStats
+
+
+def parse_drives(
+    payload: Dict[str, Any], game: Game, league: League
+) -> Tuple[Optional[DriveStats], List[CoverageGap]]:
+    """Per-team drive aggregates from a summary payload, failing closed.
+
+    ESPN's cfb ``drives.previous`` is the only route to drive count and
+    scoring drives — neither exists in the box statistics. A payload with no
+    drives container, a drive belonging to neither competitor, or a drive
+    missing a numeric field yields ``None`` plus a gap: half-parsed drive
+    data would bias points-per-drive in a known direction, and a biased rate
+    is worse than no rate.
+    """
+    gaps: List[CoverageGap] = []
+    container = payload.get("drives")
+    if not isinstance(container, dict):
+        return None, [
+            CoverageGap(league.key, "drives.absent", "no drives container", game.game_id)
+        ]
+    rows = container.get("previous")
+    if not isinstance(rows, list) or not rows:
+        return None, [
+            CoverageGap(league.key, "drives.absent", "no drive rows", game.game_id)
+        ]
+    accum = {
+        "home": {"drives": 0, "scoring_drives": 0, "plays": 0, "yards": 0.0},
+        "away": {"drives": 0, "scoring_drives": 0, "plays": 0, "yards": 0.0},
+    }
+    for row in rows:
+        if not isinstance(row, dict):
+            gaps.append(
+                CoverageGap(league.key, "drives.shape", "non-object drive row", game.game_id)
+            )
+            return None, gaps
+        team_id = str((row.get("team") or {}).get("id") or "")
+        if team_id == str(game.home_team_id):
+            side = "home"
+        elif team_id == str(game.away_team_id):
+            side = "away"
+        else:
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "drives.identity",
+                    f"drive team {team_id!r} matches neither competitor",
+                    game.game_id,
+                )
+            )
+            return None, gaps
+        plays = row.get("offensivePlays")
+        yards = row.get("yards")
+        scored = row.get("isScore")
+        if (
+            not isinstance(plays, int)
+            or isinstance(plays, bool)
+            or not isinstance(yards, (int, float))
+            or isinstance(yards, bool)
+            or not isinstance(scored, bool)
+        ):
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "drives.shape",
+                    "drive row missing numeric offensivePlays/yards or boolean isScore",
+                    game.game_id,
+                )
+            )
+            return None, gaps
+        accum[side]["drives"] += 1
+        accum[side]["scoring_drives"] += 1 if scored else 0
+        accum[side]["plays"] += plays
+        accum[side]["yards"] += float(yards)
+    return (
+        DriveStats(
+            game_id=game.game_id,
+            home=DriveSideStats(**accum["home"]),
+            away=DriveSideStats(**accum["away"]),
+        ),
+        gaps,
+    )
+
+
 def possessions_from_box(
     league_key: str, home: TeamBox, away: TeamBox
 ) -> Optional[float]:
@@ -1279,26 +1450,60 @@ def parse_box_score(
             CoverageGap(league.key, "boxscore.absent", "no boxscore container", game.game_id)
         ]
     players = boxscore.get("players") or []
-    by_side: Dict[str, Dict[str, Any]] = {}
-    for team_block in players:
-        if not isinstance(team_block, dict):
-            continue
-        team = team_block.get("team") or {}
-        side = str(team_block.get("homeAway") or "").strip().lower()
-        if side not in {"home", "away"}:
-            # Older payloads carry no ``homeAway``; resolve by team id against
-            # the game rather than by array position, the same rule the
-            # scoreboard parser follows.
-            resolved = team_ref_id(team)
-            if resolved == game.home_team_id:
-                side = "home"
-            elif resolved == game.away_team_id:
-                side = "away"
-            else:
+    football = league.sport is Sport.FOOTBALL
+
+    def _collect(blocks: Any) -> Dict[str, Dict[str, Any]]:
+        by_side: Dict[str, Dict[str, Any]] = {}
+        for team_block in blocks or []:
+            if not isinstance(team_block, dict):
                 continue
-        stats = _box_stats(team_block)
-        if stats:
-            by_side[side] = {"team_id": team_ref_id(team) or "", "stats": stats}
+            team = team_block.get("team") or {}
+            side = str(team_block.get("homeAway") or "").strip().lower()
+            if side not in {"home", "away"}:
+                # Older payloads carry no ``homeAway``; resolve by team id against
+                # the game rather than by array position, the same rule the
+                # scoreboard parser follows.
+                resolved = team_ref_id(team)
+                if resolved == game.home_team_id:
+                    side = "home"
+                elif resolved == game.away_team_id:
+                    side = "away"
+                else:
+                    continue
+            stats = _box_stats(team_block)
+            display_parsed: List[str] = []
+            if football:
+                # ESPN's football feed ships dash placeholders in the raw ``value``
+                # field for statistics it displays perfectly (measured 2026-12-08
+                # on fixture 401869535: ``totalYards value="-" displayValue="327"``,
+                # same for turnovers and completionAttempts). The strict pass
+                # above therefore drops the two stats football REQUIRES. The
+                # fallback below recovers a statistic ONLY when the raw value is
+                # absent-or-dash and the display string is an exact number — never
+                # a rendering like "47.2%" — and records the provenance so an
+                # audit can count display-parsed fields separately. Strict values
+                # always win on collision (setdefault).
+                extra, side_parsed = _box_stats_display(team_block)
+                for name, value in extra.items():
+                    stats.setdefault(name, value)
+                display_parsed = side_parsed
+            if stats:
+                by_side[side] = {
+                    "team_id": team_ref_id(team) or "",
+                    "stats": stats,
+                    "display_parsed": display_parsed,
+                }
+        return by_side
+
+    by_side = _collect(players)
+    if set(by_side) != {"home", "away"} and isinstance(boxscore.get("teams"), list):
+        # Real football summaries carry TEAM statistics under
+        # ``boxscore.teams[]`` while ``players[]`` holds player-category groups
+        # the flat parser cannot read (measured on fixture 401869535 — the
+        # players pass resolves zero sides). Strictly additive: a lane whose
+        # players[] pass resolves both sides is untouched, so basketball,
+        # hockey and soccer parsing is unchanged.
+        by_side = _collect(boxscore["teams"])
     if set(by_side) != {"home", "away"}:
         gaps.append(
             CoverageGap(
@@ -1342,6 +1547,12 @@ def parse_box_score(
             home_offensive_rating=home_rating,
             away_offensive_rating=away_rating,
             missing=missing,
+            display_parsed=tuple(
+                sorted(
+                    set(by_side["home"].get("display_parsed", ()))
+                    | set(by_side["away"].get("display_parsed", ()))
+                )
+            ),
         ),
         gaps,
     )
