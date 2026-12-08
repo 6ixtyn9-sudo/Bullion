@@ -426,6 +426,29 @@ class Store:
         ).fetchall()
         return [_game_from_row(row) for row in rows]
 
+    def team_finals(
+        self, league: str, team_id: str, *, before_utc: str, available_utc: str
+    ) -> List[Game]:
+        """One team's settled finals, under both walk-forward cut-offs.
+
+        ``scheduled_utc < before_utc`` is the strict walk-forward rule (a
+        fixture's prior never includes a game at the same instant) and
+        ``scheduled_utc <= available_utc`` is the same result-availability
+        delay :meth:`settled_results` applies, so a box-feature prior can never
+        know a result the ratings fit could not have known at the same instant.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT * FROM games
+            WHERE league=? AND status='final' AND home_score IS NOT NULL
+              AND scheduled_utc <= ? AND scheduled_utc < ?
+              AND (home_team_id=? OR away_team_id=?)
+            ORDER BY scheduled_utc
+            """,
+            (league, available_utc, before_utc, team_id, team_id),
+        ).fetchall()
+        return [_game_from_row(row) for row in rows]
+
     # -- quotes ------------------------------------------------------------
     def record_quotes(self, quotes: Iterable[BookQuote], league: str) -> int:
         written = 0

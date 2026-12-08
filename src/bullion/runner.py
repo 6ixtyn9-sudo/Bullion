@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import engines
+from . import basketball_features
 from .calibration import CalibrationBook, devig_probability
 from .engines import basketball as basketball_engine
 from .engines import football as football_engine
@@ -52,8 +53,9 @@ from .models import (
     now_utc,
     parse_utc,
     to_utc_z,
+    utc_minus_hours,
 )
-from .store import Store
+from .store import RESULT_AVAILABLE_AFTER_HOURS, Store
 from .tickets import (
     DEFAULT_ACCA_LIMIT,
     DEFAULT_MAX_COMBINED_ODDS,
@@ -479,6 +481,62 @@ def _refresh_recent_finals(
     return refreshed
 
 
+def _basketball_box_tilt(
+    store: Store, league: League, game: Game, as_of_utc: str
+) -> Optional[Dict[str, Optional[float]]]:
+    """The pre-registered box-feature priors for one basketball fixture, or ``None``.
+
+    Prior rows come from the warehouse's stored boxes (``games.box_json``) for
+    each side's earlier finals, under the same two cut-offs the ratings fit
+    honours: strictly earlier tip instants, and the result-availability delay.
+    The fixture itself enters the reducer as a feature-less anchor row, so the
+    priors are computed for its own (game_id, team_id) keys from earlier games
+    only. Any side short of ``MIN_PRIOR_GAMES`` usable prior games returns
+    ``None`` and the fixture stays inert.
+    """
+    rows: List[basketball_features.TeamGameFeatures] = []
+    available_utc = utc_minus_hours(as_of_utc, RESULT_AVAILABLE_AFTER_HOURS)
+    for team_id in (game.home_team_id, game.away_team_id):
+        for prior in store.team_finals(
+            league.key,
+            team_id,
+            before_utc=game.scheduled_utc,
+            available_utc=available_utc,
+        ):
+            home_row, away_row = basketball_features.game_features_from_payload(
+                prior.game_id,
+                to_utc_z(prior.scheduled_utc),
+                store.box_for_game(prior.game_id),
+                home_team_id=prior.home_team_id,
+                away_team_id=prior.away_team_id,
+            )
+            for row in (home_row, away_row):
+                if row is not None:
+                    rows.append(row)
+    # The fixture itself, feature-less: an anchor so the walk-forward reducer
+    # computes priors under the fixture's own (game_id, team_id) keys. Its
+    # ``None`` features are never consumed — only its prior bundle is read.
+    for side, team_id, opponent_id in (
+        ("home", game.home_team_id, game.away_team_id),
+        ("away", game.away_team_id, game.home_team_id),
+    ):
+        rows.append(
+            basketball_features.TeamGameFeatures(
+                game_id=game.game_id,
+                team_id=team_id,
+                opponent_team_id=opponent_id,
+                scheduled_utc=to_utc_z(game.scheduled_utc),
+                side=side,
+                possessions=None,
+                points_per_100_possessions=None,
+            )
+        )
+    priors = basketball_features.walk_forward_priors(rows)
+    return basketball_features.margin_tilt_inputs(
+        priors, game.game_id, game.home_team_id, game.away_team_id
+    )
+
+
 def _forecasts_for_game(
     store: Store,
     client: EspnClient,
@@ -487,6 +545,7 @@ def _forecasts_for_game(
     results: Sequence[engines.Result],
     observed_utc: str,
     gaps: List[CoverageGap],
+    box_features_enabled: bool = False,
 ) -> List[Forecast]:
     # Latest board per book only: the warehouse keeps every snapshot it has ever
     # seen, and pricing off the best of several ticks would quote a line the book
@@ -516,6 +575,21 @@ def _forecasts_for_game(
     # Aligned with ``Result.day`` (same timezone per sport), so walk-forward
     # filters and the fatigue question agree with the ratings fit.
     reference_day = league.schedule_day(game.scheduled_utc)
+    # PRE-REGISTERED 2026-12-08: the box-feature tilt rides the flag and the
+    # engine's own league/surface guard. Priors come from stored boxes of
+    # PRIOR games only; a cold prior returns None and the fixture stays inert.
+    # A feature failure must never cost the lane its forecasts — the tilt
+    # degrades to inert, the gap is recorded, pricing continues (the same
+    # isolation the seeder gets).
+    tilt = None
+    if box_features_enabled and league.sport is Sport.BASKETBALL:
+        try:
+            tilt = _basketball_box_tilt(store, league, game, observed_utc)
+        except Exception as exc:  # noqa: BLE001 - a feature must never sink a lane
+            gaps.append(
+                CoverageGap(league.key, "box_features", f"{type(exc).__name__}: {exc}", game.game_id)
+            )
+            tilt = None
     if league.sport is Sport.HOCKEY:
         return nhl_engine.forecast(game, quotes, results=results, reference_day=reference_day)
     if league.sport is Sport.SOCCER:
@@ -546,6 +620,7 @@ def _forecasts_for_game(
         results=results,
         reference_day=reference_day,
         surface=engine.EMPIRICAL_SOURCE,
+        box_features=tilt,
     )
     if predictor is not None:
         forecasts.extend(
@@ -556,6 +631,7 @@ def _forecasts_for_game(
                 reference_day=reference_day,
                 surface=engine.BPI_SOURCE if engine is basketball_engine else engine.FPI_SOURCE,
                 predictor=predictor,
+                box_features=tilt,
             )
         )
     return forecasts
@@ -579,6 +655,7 @@ def run_lane(
     max_combined_odds: Optional[float] = DEFAULT_MAX_COMBINED_ODDS,
     ranking_metric: str = RANKING_METRIC_KELLY,
     forbid_alt_line_reuse: bool = True,
+    box_features: bool = False,
     deadline: Optional[float] = None,
 ) -> LaneRun:
     """Run one lane for one SAST day. Freezes only at/after the lane cutoff."""
@@ -677,6 +754,7 @@ def run_lane(
                 results,
                 observed_utc=as_of,
                 gaps=gaps,
+                box_features_enabled=box_features,
             )
         )
     run.forecasts = len(forecasts)
