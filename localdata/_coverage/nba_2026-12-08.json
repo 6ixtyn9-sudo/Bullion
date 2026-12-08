@@ -17,7 +17,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-08T06:15:28Z",
+  "generated_utc": "2026-12-08T10:15:26Z",
   "run": {
     "candidate_pool": 12,
     "cutoff_utc": "2026-12-08T23:15:00Z",
@@ -30,6 +30,7 @@
         "non_positive_expected_value": 6,
         "price_outside_ticket_band": 1,
         "prior_roi_insufficient_sample": 8,
+        "prior_roi_not_positive": 4,
         "worse_than_book": 12
       },
       "calibration_inputs": {
@@ -46,7 +47,7 @@
         "rows_seen": 4694,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-08T06:15:24Z",
+      "earliest_quote_observed_utc": "2026-12-08T10:15:23Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 2,
         "edge_above_sanity_cap": 2,
@@ -60,12 +61,12 @@
         "n": 24,
         "observed_day": "2026-12-08"
       },
-      "latest_quote_observed_utc": "2026-12-08T06:15:24Z",
+      "latest_quote_observed_utc": "2026-12-08T10:15:23Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 12,
-          "status": "positive"
+          "n": 13,
+          "status": "non_positive"
         },
         "spread": {
           "minimum_samples": 10,
