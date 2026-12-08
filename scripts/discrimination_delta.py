@@ -159,8 +159,46 @@ def paired_bootstrap(
 ) -> Dict[str, Any]:
     """The pre-registered paired bootstrap over fixture keys."""
     n = len(rows)
+    if n == 0:
+        return {
+            "n": 0,
+            "n_moved": 0,
+            "disc_base": None,
+            "disc_after": None,
+            "delta": 0.0,
+            "ci_low": 0.0,
+            "ci_high": 0.0,
+            "se_bootstrap": 0.0,
+            "mde80": 0.0,
+            "d_brier": 0.0,
+            "d_brier_ci_low": 0.0,
+            "d_brier_ci_high": 0.0,
+            "verdict": "NULL",
+            "draws": draws,
+            "seed": seed,
+        }
     base_disc = _disc([(p_base, y) for _g, p_base, _p, y in rows])
     after_disc = _disc([(p_after, y) for _g, _p, p_after, y in rows])
+    if base_disc is None or after_disc is None:
+        return {
+            "n": n,
+            "n_moved": sum(1 for _g, p_base, p_after, _y in rows if abs(p_after - p_base) > 1e-12),
+            "disc_base": base_disc,
+            "disc_after": after_disc,
+            "delta": 0.0,
+            "ci_low": 0.0,
+            "ci_high": 0.0,
+            "se_bootstrap": 0.0,
+            "mde80": 0.0,
+            "d_brier": statistics.fmean(
+                (p_after - y) ** 2 - (p_base - y) ** 2 for _g, p_base, p_after, y in rows
+            ) if n else 0.0,
+            "d_brier_ci_low": 0.0,
+            "d_brier_ci_high": 0.0,
+            "verdict": "NULL",
+            "draws": draws,
+            "seed": seed,
+        }
     d_brier = statistics.fmean(
         (p_after - y) ** 2 - (p_base - y) ** 2 for _g, p_base, p_after, y in rows
     )
@@ -181,12 +219,30 @@ def paired_bootstrap(
                 for _g, p_base, p_after, y in sample
             )
         )
+    if not deltas:
+        return {
+            "n": n,
+            "n_moved": moved,
+            "disc_base": base_disc,
+            "disc_after": after_disc,
+            "delta": delta,
+            "ci_low": 0.0,
+            "ci_high": 0.0,
+            "se_bootstrap": 0.0,
+            "mde80": 0.0,
+            "d_brier": d_brier,
+            "d_brier_ci_low": 0.0,
+            "d_brier_ci_high": 0.0,
+            "verdict": "NULL",
+            "draws": draws,
+            "seed": seed,
+        }
     deltas.sort()
     low = deltas[int(0.025 * len(deltas))]
     high = deltas[min(len(deltas) - 1, int(0.975 * len(deltas)))]
     brier_deltas.sort()
-    b_low = brier_deltas[int(0.025 * len(brier_deltas))]
-    b_high = brier_deltas[min(len(brier_deltas) - 1, int(0.975 * len(brier_deltas)))]
+    b_low = brier_deltas[int(0.025 * len(brier_deltas))] if brier_deltas else 0.0
+    b_high = brier_deltas[min(len(brier_deltas) - 1, int(0.975 * len(brier_deltas)))] if brier_deltas else 0.0
     delta = after_disc - base_disc
     se = statistics.pstdev(deltas)
     moved = sum(1 for _g, p_base, p_after, _y in rows if abs(p_after - p_base) > 1e-12)
