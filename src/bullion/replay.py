@@ -131,6 +131,12 @@ class ReplaySpec:
             raise ValueError("kelly_frac must be in (0, 1]")
         if not 0 <= self.skim < 0.95:
             raise ValueError("skim must be in [0, 0.95)")
+        if self.price_weight is not None:
+            try:
+                pw = max(0.0, min(1.0, float(self.price_weight)))
+                object.__setattr__(self, "price_weight", pw)
+            except (TypeError, ValueError):
+                object.__setattr__(self, "price_weight", 0.15)
         if self.legs is not None and not 2 <= self.legs <= 6:
             raise ValueError("legs must be between 2 and 6")
         if self.min_legs is not None and not 2 <= self.min_legs <= 6:
