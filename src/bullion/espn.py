@@ -1301,6 +1301,77 @@ def _box_stats_display(
     return values, tuple(parsed)
 
 
+#: Basketball team statistics ship as dash-joined PAIRS with no raw value at
+#: all (measured 2026-12-08 on ncaa_m fixture 401909745: ``boxscore.teams[]``
+#: carries ``{"name": "fieldGoalsMade-fieldGoalsAttempted",
+#: "displayValue": "23-65", "value": null}`` for every one of the 25 team
+#: statistics, so the strict pass resolves NOTHING and the possession
+#: estimator had no input). The tokens below are the normalised PAIR names —
+#: the dash between the two halves is stripped by the same normalisation every
+#: alias goes through, so ``fieldGoalsMade-fieldGoalsAttempted`` arrives here
+#: as ``fieldgoalsmadefieldgoalsattempted``.
+BASKETBALL_DISPLAY_PAIRS: Dict[str, Tuple[str, str]] = {
+    "fieldgoalsmadefieldgoalsattempted": ("field_goals_made", "field_goals_attempted"),
+    "threepointfieldgoalsmadethreepointfieldgoalsattempted": (
+        "three_point_made",
+        "three_point_attempted",
+    ),
+    "freethrowsmadefreethrowsattempted": ("free_throws_made", "free_throws_attempted"),
+}
+
+#: Basketball's pair rendering is dash-joined (football's is slash-joined), so
+#: it gets its own exact pattern rather than relaxing the football one.
+_BASKETBALL_PAIR_RE = re.compile(r"^(\d+)-(\d+)$")
+
+
+def _box_stats_basketball_display(
+    team_block: Dict[str, Any],
+) -> Tuple[Dict[str, float], Tuple[str, ...]]:
+    """Recover basketball team statistics that exist only in ``displayValue``.
+
+    Same contract as :func:`_box_stats_display`, basketball-shaped: the pair
+    form is dash-joined (``"23-65"``) and the plain form is an exact integer
+    (``turnovers: "12"``). Percentage renderings are refused outright — ESPN
+    ships ``fieldGoalPct`` as the integer ``35``, and storing 35.0 under a
+    field-goal-percentage name would publish a probability of 3500%. Strict
+    raw values always win (setdefault), and every recovered name is recorded
+    so an audit can tell provider numbers from display recoveries.
+    """
+    values: Dict[str, float] = {}
+    parsed: List[str] = []
+    for item in team_block.get("statistics") or []:
+        if not isinstance(item, dict):
+            continue
+        raw = item.get("value")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            continue  # the strict pass already carried this statistic
+        display = str(item.get("displayValue") or "").strip()
+        tokens = [
+            re.sub(r"[^a-z0-9%]", "", str(item.get(key_field) or "").lower())
+            for key_field in ("name", "abbreviation", "label")
+        ]
+        pair = next(
+            (BASKETBALL_DISPLAY_PAIRS[t] for t in tokens if t in BASKETBALL_DISPLAY_PAIRS),
+            None,
+        )
+        pair_match = _BASKETBALL_PAIR_RE.match(display)
+        if pair and pair_match:
+            for name, number in zip(pair, pair_match.groups()):
+                values.setdefault(name, float(number))
+                parsed.append(name)
+            continue
+        canonical = next((_BOX_ALIAS_INDEX[t] for t in tokens if t in _BOX_ALIAS_INDEX), None)
+        if canonical is None or canonical.endswith("_pct"):
+            # A percentage rendered as the integer 35 is a rendering, not the
+            # measurement; nothing downstream consumes it either.
+            continue
+        plain = _PLAIN_NUMBER_RE.match(display)
+        if plain and canonical not in values:
+            values[canonical] = float(display)
+            parsed.append(canonical)
+    return values, tuple(parsed)
+
+
 @dataclass(frozen=True)
 class DriveSideStats:
     """One team's drive aggregates from a summary's ``drives`` section."""
@@ -1484,6 +1555,19 @@ def parse_box_score(
                 # audit can count display-parsed fields separately. Strict values
                 # always win on collision (setdefault).
                 extra, side_parsed = _box_stats_display(team_block)
+                for name, value in extra.items():
+                    stats.setdefault(name, value)
+                display_parsed = side_parsed
+            elif league.sport is Sport.BASKETBALL:
+                # ESPN's basketball feed is a different rendering of the same
+                # problem (measured 2026-12-08 on ncaa_m fixture 401909745):
+                # every team statistic under ``boxscore.teams[]`` ships
+                # ``value: null`` with the number only in ``displayValue``,
+                # and the attempt counts are dash-joined PAIRS
+                # ("fieldGoalsMade-fieldGoalsAttempted": "23-65"). Without
+                # this pass the strict parser resolves zero statistics and
+                # every basketball box fails closed.
+                extra, side_parsed = _box_stats_basketball_display(team_block)
                 for name, value in extra.items():
                     stats.setdefault(name, value)
                 display_parsed = side_parsed

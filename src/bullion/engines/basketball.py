@@ -29,6 +29,15 @@ is enforced on every quote handed to :func:`forecast`, and ``quoted_lines``
 filters on ``pre_match`` anyway). Calibration evaluates the shrunk forecast
 out-of-sample against settled finals, so ``POSTED_LINE_MODEL_WEIGHTS`` is not a
 claim — it is tested by walk-forward Brier like every other surface choice.
+
+**Box-score margin tilt (ncaa_m only, flag-gated).** The empirical surface
+accepts an optional ``box_features`` bundle built by
+:mod:`bullion.basketball_features` from PRIOR games only, and applies one
+pre-registered tilt to ``expected_margin`` — inert unless the league is
+``ncaa_m``, the surface is the empirical one, and every consumed prior is
+present. Nothing here is fitted: the tilt's shape and unit conversion were
+stated before any run, and ``scripts/discrimination_delta.py`` decides whether
+it survives.
 """
 
 from __future__ import annotations
@@ -374,6 +383,7 @@ def forecast(
     reference_day: str,
     surface: str = EMPIRICAL_SOURCE,
     predictor: Optional[PredictorEvidence] = None,
+    box_features: Optional[Dict[str, Optional[float]]] = None,
 ) -> List[Forecast]:
     """Model probabilities for every quoted basketball line on one surface.
 
@@ -438,6 +448,50 @@ def forecast(
             game_scheduled_utc=game.scheduled_utc,
         )
         source = EMPIRICAL_SOURCE
+        if (
+            game.league == "ncaa_m"
+            and box_features is not None
+            and all(
+                box_features.get(key) is not None
+                for key in (
+                    "home_points_per_100_possessions",
+                    "away_points_per_100_possessions",
+                    "home_possessions",
+                    "away_possessions",
+                )
+            )
+        ):
+            # PRE-REGISTERED 2026-12-08, before any run and with no fitted
+            # constant: a per-possession scoring edge times the expected
+            # possession count is an expected-points gap, so the tilt is
+            # dimensionally honest by construction. The /100 converts the
+            # offensive rating's points-per-100-possessions into points per
+            # possession — a unit conversion, not a weight. ``prob_home`` is
+            # recomputed from the same margin the spread ladder prices, so the
+            # moneyline and the spread cannot disagree about who is favoured.
+            # The paired-bootstrap discrimination gate
+            # (scripts/discrimination_delta.py) decides whether the feature
+            # survives; a null or negative result retires it as-is — the weight
+            # is not re-fit after seeing outcomes. Inert for every other league
+            # (guarded above), on the BPI surface (different branch), and for
+            # any fixture whose priors are cold (None fields are filtered by
+            # the all() above). One consequence is stated here because it bounds
+            # what the pilot can move: the ncaa_m spread/total means are
+            # anchored 80% to the market downstream, so a tilt T moves the
+            # spread mean by 0.20 x T while the moneyline moves by T.
+            expected_margin += (
+                (
+                    box_features["home_points_per_100_possessions"]
+                    - box_features["away_points_per_100_possessions"]
+                )
+                / 100.0
+            ) * (
+                (box_features["home_possessions"] + box_features["away_possessions"])
+                / 2.0
+            )
+            prob_home = 1.0 - normal_cdf(
+                (0.0 - expected_margin) / max(sigma_margin, 0.5)
+            )
 
     # Model-fit disclosure (D3): same key set as every engine, joinable across
     # lanes. A BPI payload that priced from the predictor alone (no settled

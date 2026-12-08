@@ -195,6 +195,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="wall-clock budget for the whole run (0 disables)",
     )
     parser.add_argument(
+        "--box-features",
+        action="store_true",
+        help=(
+            "Enable the pre-registered ncaa_m box-score margin tilt "
+            "(bullion.basketball_features). Every other lane is byte-identical "
+            "with the flag on: the engine's league guard and the empirical "
+            "surface guard keep the tilt off everywhere else. The name is the "
+            "flag scripts/verify_lane_hash_isolation.py passes through "
+            "verbatim via --feature-flag."
+        ),
+    )
+    parser.add_argument(
         "--scheduled-for",
         default=None,
         help=(
@@ -304,6 +316,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     max_combined_odds=None if args.no_combined_band else args.max_odds,
                     ranking_metric=args.ranking_metric,
                     forbid_alt_line_reuse=args.forbid_alt_line_reuse,
+                    box_features=args.box_features,
                     deadline=deadline,
                 )
             except Exception as exc:  # noqa: BLE001 - isolation is the point
@@ -348,6 +361,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "sast_day": day,
         "probe_report_used": probe is not None,
         "max_seconds": args.max_seconds,
+        "box_features_enabled": bool(args.box_features),
         # Tick telemetry (item 1): identity from the event, queue lag from the
         # stamps. Per-lane timing rides the runs[] entries so the sequential
         # --max-seconds budget is measurable per lane.
