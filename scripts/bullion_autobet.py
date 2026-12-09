@@ -295,17 +295,18 @@ BANKER_MIN_P = 0.60
 
 
 class CardSpec:
-    def __init__(self, key: str, title: str, rule: str, max_legs: Optional[int] = None):
+    def __init__(self, key: str, title: str, rule: str, max_legs: Optional[int] = None, min_legs: Optional[int] = None):
         self.key = key
         self.title = title
         self.rule = rule
         self.max_legs = max_legs
+        self.min_legs = min_legs
 
 
 CARDS = (
     CardSpec("edge", "EDGE", "only legs whose lane/market has proven an edge over the market; otherwise no bet"),
     CardSpec("model", "MODEL", "the model's most confident calls, one per game, up to 5 legs, combined odds \u2264 5.00"),
-    CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3),
+    CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3, min_legs=3),
 )
 
 
@@ -451,9 +452,13 @@ def walk_forward(
                 cap = getattr(rule, "tickets_per_freeze", 1) or 1
                 for _ in range(cap):
                     chosen, combined, _ = compose(remaining, stats, rule, spec, a)
-                    if len(chosen) == 1 and not rule.allow_singles:
-                        break
                     if not chosen:
+                        break
+                    if spec.min_legs is not None and len(chosen) < spec.min_legs:
+                        # BANKER 3-leg only: don't emit short tickets, try next combination by consuming best leg?
+                        # Skip this short acca and stop for this spec/freeze if cannot fill min — avoids 1-2 leg BANKER
+                        break
+                    if len(chosen) == 1 and not rule.allow_singles:
                         break
                     flat_profit = settle(chosen, combined)
                     cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": flat_profit, "stake": None, "bank_before": None, "bank_after": None})
