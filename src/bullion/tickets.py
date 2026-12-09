@@ -673,7 +673,9 @@ def gate_forecast(
             # lane that just paid +27u. Downgrade to provisional audit so the
             # ticket can still form but is flagged. Once calibration is
             # sufficient (n>=30, brier<=cap) the EV block stays hard even if
-            # green — we trust the negative EV then.
+            # green — we trust the negative EV then. This keeps the fair-board
+            # invariant (test_nba_lane_runs_end_to_end_and_invents_no_edge...)
+            # while fixing the 2026-12-08 inversion where EV≤0 was +78% in nba.
             if lane_profit is not None and lane_profit > 0 and not report.sufficient:
                 provisional_reasons.append("non_positive_expected_value_but_lane_profit_positive")
             else:
