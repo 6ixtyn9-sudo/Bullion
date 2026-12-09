@@ -63,7 +63,7 @@ def test_four_basketball_lanes_are_registered_as_live_predictor_lanes():
     for key in BASKETBALL_LEAGUES:
         league = LEAGUES[key]
         assert league.predictor is True, key
-        assert league.cutoff_hour_sast == 20, key
+        assert league.cutoff_hour_sast == 16, key  # universal SAST 16:00
         assert league.espn_league_id is not None, key
     assert [LEAGUES[k].espn_league_id for k in BASKETBALL_LEAGUES] == ["46", "41", "54", "59"]
     # Men's and women's D1 are served only under groups=50.

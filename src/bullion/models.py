@@ -198,27 +198,23 @@ LEAGUES: Dict[str, League] = {
             cutoff_hour_sast=16,
             predictor=True,
         ),
-        League("eng.1", "Premier League", Sport.SOCCER, "soccer/eng.1", cutoff_hour_sast=12),
-        League("esp.1", "LaLiga", Sport.SOCCER, "soccer/esp.1", cutoff_hour_sast=12),
-        League("ger.1", "Bundesliga", Sport.SOCCER, "soccer/ger.1", cutoff_hour_sast=12),
-        League("ita.1", "Serie A", Sport.SOCCER, "soccer/ita.1", cutoff_hour_sast=12),
-        League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=12),
+        League("eng.1", "Premier League", Sport.SOCCER, "soccer/eng.1", cutoff_hour_sast=16),
+        League("esp.1", "LaLiga", Sport.SOCCER, "soccer/esp.1", cutoff_hour_sast=16),
+        League("ger.1", "Bundesliga", Sport.SOCCER, "soccer/ger.1", cutoff_hour_sast=16),
+        League("ita.1", "Serie A", Sport.SOCCER, "soccer/ita.1", cutoff_hour_sast=16),
+        League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=16),
         League("uefa.champions", "UEFA Champions League", Sport.SOCCER, "soccer/uefa.champions",
-               cutoff_hour_sast=12),
-        # US basketball, bucketed by ET game day (``League.schedule_day``). A
-        # weekday 19:00 EST tip is 02:00 SAST on the *next* SAST date but still
-        # ET day D, so the card for ET day D freezes at 20:00 SAST on day D
-        # (13:00-14:00 ET, fired by the 21:15 SAST tick) with no prior-night
-        # straddle. A weekend 12:00 EST matinee is 19:00 SAST on day D, and the
-        # tip-minus-two-hours rule pulls that day's cutoff to 17:00 SAST (fired
-        # by the 17:15 SAST tick), never later than the 20:00 SAST publication
-        # hour.
+               cutoff_hour_sast=16),
+        # Universal SAST freeze: all lanes freeze at 16:00 SAST (14:00Z) so a
+        # SAST user can bet before dinner. ET bucketing still applies for US
+        # sports (League.schedule_day), but the card for ET day D now freezes at
+        # 16:00 SAST on day D, not 20:00. One freeze, not a per-league stagger.
         League(
             "nba",
             "NBA",
             Sport.BASKETBALL,
             "basketball/nba",
-            cutoff_hour_sast=20,
+            cutoff_hour_sast=16,
             predictor=True,
             espn_league_id="46",
         ),
@@ -227,7 +223,7 @@ LEAGUES: Dict[str, League] = {
             "NCAA Men D1",
             Sport.BASKETBALL,
             "basketball/mens-college-basketball",
-            cutoff_hour_sast=20,
+            cutoff_hour_sast=16,
             predictor=True,
             espn_league_id="41",
             scoreboard_groups=50,
@@ -238,7 +234,7 @@ LEAGUES: Dict[str, League] = {
             "NCAA Women D1",
             Sport.BASKETBALL,
             "basketball/womens-college-basketball",
-            cutoff_hour_sast=20,
+            cutoff_hour_sast=16,
             predictor=True,
             #: Women's D1 is id 54. 42 is the men's NIT-era id some older
             #: references still carry; using it here would silently probe the
@@ -251,7 +247,7 @@ LEAGUES: Dict[str, League] = {
             "WNBA",
             Sport.BASKETBALL,
             "basketball/wnba",
-            cutoff_hour_sast=20,
+            cutoff_hour_sast=16,
             predictor=True,
             espn_league_id="59",
             calendar_year_season=True,
