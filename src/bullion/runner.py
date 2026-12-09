@@ -925,6 +925,36 @@ def run_lane(
         )
         for market in {str(forecast.market) for forecast in ticket_forecasts}
     }
+    # Lane-ticket P&L override: a market must not hard-block its whole lane
+    # when the lane's *settled tickets* are net green. Picks count every
+    # graded eligible leg (selection bias), tickets count only what was
+    # actually staked — the latter is what the bank feels. When profit>0 we
+    # downgrade a market's non_positive band to a provisional audit so the
+    # gate records it but does not refuse the leg.
+    try:
+        from bullion.tickets import _current_paper_bank, PAPER_BANK_UNITS
+        # _current_paper_bank returns settled bank = base + realised P&L
+        _lane_bank = _current_paper_bank(localdata, league.lane)
+        _lane_profit = _lane_bank - PAPER_BANK_UNITS
+        if _lane_profit > 0:
+            for _m, _band in list(prior_roi_by_market.items()):
+                if _band.get("status") == "non_positive":
+                    # keep the band for diagnostics but mark provisional so
+                    # gate_forecast treats it as audit, not hard refuse
+                    _band = dict(_band)
+                    _band["status"] = "provisional_lane_profit_override"
+                    _band["provisional_due_to_lane_profit"] = round(_lane_profit, 6)
+                    _band["lane_profit_units"] = round(_lane_profit, 6)
+                    prior_roi_by_market[_m] = _band
+                    gaps.append(
+                        CoverageGap(
+                            league.key,
+                            "gate.lane_profit_override",
+                            f"market {_m} non_positive ({_band.get('roi')}) but lane ticket P&L +{_lane_profit:.2f}u → provisional",
+                        )
+                    )
+    except Exception:
+        pass
     # Cold-start provisional: a lane whose clean ROI band is not positive has
     # no strict history to gate on, so sample-size gates become provisional
     # Cold-start provisional: a lane whose clean ROI band is not positive OR
