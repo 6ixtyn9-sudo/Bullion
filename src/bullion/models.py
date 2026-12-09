@@ -186,16 +186,16 @@ class League:
 LEAGUES: Dict[str, League] = {
     league.key: league
     for league in (
-        League("nhl", "NHL", Sport.HOCKEY, "hockey/nhl", cutoff_hour_sast=16),
+        League("nhl", "NHL", Sport.HOCKEY, "hockey/nhl", cutoff_hour_sast=20),
         League(
-            "nfl", "NFL", Sport.FOOTBALL, "football/nfl", cutoff_hour_sast=16, predictor=True
+            "nfl", "NFL", Sport.FOOTBALL, "football/nfl", cutoff_hour_sast=20, predictor=True
         ),
         League(
             "cfb",
             "CFB",
             Sport.FOOTBALL,
             "football/college-football",
-            cutoff_hour_sast=16,
+            cutoff_hour_sast=20,
             predictor=True,
         ),
         League("eng.1", "Premier League", Sport.SOCCER, "soccer/eng.1", cutoff_hour_sast=16),
@@ -205,10 +205,10 @@ LEAGUES: Dict[str, League] = {
         League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=16),
         League("uefa.champions", "UEFA Champions League", Sport.SOCCER, "soccer/uefa.champions",
                cutoff_hour_sast=16),
-        # Universal SAST freeze: all lanes freeze at 16:00 SAST (14:00Z) so a
-        # SAST user can bet before dinner. ET bucketing still applies for US
-        # sports (League.schedule_day), but the card for ET day D now freezes at
-        # 16:00 SAST on day D, not 20:00. One freeze, not a per-league stagger.
+        # SAST split freeze: day lanes (soccer + basketball) at 16:00 SAST
+        # (14:00Z) so you can bet before dinner; night lanes (NHL/NFL/CFB) at
+        # 20:00 SAST (18:00Z) when their prices post. One day freeze + one night
+        # freeze, not a per-league stagger and no 01:15 wake-up.
         League(
             "nba",
             "NBA",
