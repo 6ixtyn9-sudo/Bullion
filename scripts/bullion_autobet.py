@@ -29,7 +29,8 @@ Selection (dynamic, walk-forward, nothing hard-coded):
 
   Four freezes a day: 10:00, 15:00, 23:00, 24:00 UTC (24 = 00:00 next day).
   At each freeze, from legs frozen by then and still to tip after it, each
-  card places at most one ticket; no game on two tickets in a day. Early date
+  card places up to --tickets-per-freeze tickets (default 3, matches per-lane limit);
+  no game on two tickets in a day. Early date
   like 2026-12-08 with ~9 pending legs re-composes as new freezes arrive.
 
 Usage:
@@ -89,13 +90,14 @@ class Rule:
     min_leg_odds: float = 1.30
     max_claimed_ev: float = 0.15
     max_per_league: int = 1
+    tickets_per_freeze: int = 3
     allow_singles: bool = True
     midday_freeze_hour: int = 10
     afternoon_freeze_hour: int = 15
     evening_freeze_hour: int = 23
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
         self.min_ev = min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
@@ -108,6 +110,7 @@ class Rule:
         self.min_leg_odds = min_leg_odds
         self.max_claimed_ev = max_claimed_ev
         self.max_per_league = max_per_league
+        self.tickets_per_freeze = tickets_per_freeze
         self.allow_singles = allow_singles
         self.midday_freeze_hour = midday_freeze_hour
         self.afternoon_freeze_hour = afternoon_freeze_hour
@@ -441,16 +444,25 @@ def walk_forward(
             open_at = [leg for leg in pool[date] if leg["game"] not in used_games and _frozen_before_and_tipping_after(leg, at)]
             freezes[freeze] = {"utc": _freeze_label(getattr(rule, _field)), "legs": len(open_at)}
             for spec in CARDS:
-                chosen, combined, _ = compose(open_at, stats, rule, spec, a)
-                if len(chosen) == 1 and not rule.allow_singles:
-                    continue
-                if not chosen:
-                    continue
-                # flat profit kept for controller parity; stake applied below per-card
-                flat_profit = settle(chosen, combined)
-                cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": flat_profit, "stake": None, "bank_before": None, "bank_after": None})
-                used_games.update(leg["game"] for leg in chosen)
-                open_at = [leg for leg in open_at if leg["game"] not in used_games]
+                # generate up to tickets_per_freeze tickets per spec per freeze (bullion diversified)
+                remaining = list(open_at)
+                tickets_this_freeze = 0
+                # respect Rule.tickets_per_freeze (default 3 to match per-lane limit)
+                cap = getattr(rule, "tickets_per_freeze", 1) or 1
+                for _ in range(cap):
+                    chosen, combined, _ = compose(remaining, stats, rule, spec, a)
+                    if len(chosen) == 1 and not rule.allow_singles:
+                        break
+                    if not chosen:
+                        break
+                    flat_profit = settle(chosen, combined)
+                    cards[spec.key]["tickets"].append({"freeze": freeze, "legs": chosen, "combined": combined, "profit": flat_profit, "stake": None, "bank_before": None, "bank_after": None})
+                    used_games.update(leg["game"] for leg in chosen)
+                    remaining = [leg for leg in remaining if leg["game"] not in used_games]
+                    open_at = [leg for leg in open_at if leg["game"] not in used_games]
+                    tickets_this_freeze += 1
+                    if not remaining:
+                        break
         # --- 25% staking: allocate per-card bank * stake_frac split equally among that card's tickets today ---
         for spec in CARDS:
             tickets = cards[spec.key]["tickets"]
@@ -532,7 +544,6 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
     every = [t for r in record for t in r["cards"][spec.key]["tickets"]]
     settled = [t for t in every if t["profit"] is not None]
     wins = sum(1 for t in settled if t["profit"] > 0)
-    # bank from 25% walk_forward if present, else flat fallback
     if "banks" in today:
         bank_val = today["banks"].get(spec.key, AUTOBET_STARTING_BANK)
     else:
@@ -541,9 +552,9 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
     shown = [leg for t in tickets for leg in t["legs"]]
     width = max((len(f"{leg['home']} vs {leg['away']}") for leg in shown), default=0)
     for freeze, _field in FREEZES:
-        ticket = next((t for t in tickets if t["freeze"] == freeze), None)
+        batch = [t for t in tickets if t["freeze"] == freeze]
         at = today["freezes"][freeze]
-        if ticket is None:
+        if not batch:
             if at["legs"] == 0:
                 why = f"nothing frozen by {at['utc']} was still to tip"
             elif spec.key == "banker":
@@ -554,15 +565,16 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
                 why = "no qualifying eligible pick left"
             out.append(f"  {freeze} · no bet — {why}")
             continue
-        legs, profit = ticket["legs"], ticket["profit"]
-        stake = ticket.get("stake")
-        # live 25% stake if present else flat 1u fallback for legacy records
-        stake_str = f"{stake:.3f}u" if isinstance(stake, (int, float)) else "1.000u"
-        result = "pending" if profit is None else f"{'WON' if profit > 0 else 'LOST'} {profit:+.3f}u"
-        mark = "⏳" if profit is None else ("✅" if profit > 0 else "❌")
-        count = f"{len(legs)} leg{'s' if len(legs) > 1 else ''}"
-        out.append(f"  {freeze} · {count} @ {ticket['combined']:.3f} · {stake_str} · RESULT {mark} {result}")
-        out.extend(_leg_line(leg, width) for leg in legs)
+        for idx, ticket in enumerate(batch, start=1):
+            legs, profit = ticket["legs"], ticket["profit"]
+            stake = ticket.get("stake")
+            stake_str = f"{stake:.3f}u" if isinstance(stake, (int, float)) else "1.000u"
+            result = "pending" if profit is None else f"{'WON' if profit > 0 else 'LOST'} {profit:+.3f}u"
+            mark = "⏳" if profit is None else ("✅" if profit > 0 else "❌")
+            count = f"{len(legs)} leg{'s' if len(legs) > 1 else ''}"
+            prefix = f"  {freeze} #{idx}" if len(batch) > 1 else f"  {freeze}"
+            out.append(f"{prefix} · {count} @ {ticket['combined']:.3f} · {stake_str} · RESULT {mark} {result}")
+            out.extend(_leg_line(leg, width) for leg in legs)
     days = f"{len(record)} day{'s' if len(record) != 1 else ''}"
     if every:
         rec = f"  RECORD  {days} · {len(every)} ticket{'s' if len(every) != 1 else ''} · {wins} won, {len(settled)-wins} lost, {len(every)-len(settled)} open · bank {bank_val:.3f}u"
@@ -608,7 +620,7 @@ def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]]
     prior_text = f"τ {rule.edge_prior_sd:.1f} pts is a stated prior (cells so far say ≈{prior:.1f})" if prior is not None else f"τ {rule.edge_prior_sd:.1f} pts is a stated prior"
     out.append(f"TODAY    {today['pool']} eligible leg(s): odds ≥ {rule.min_leg_odds:.2f}, claimed value ≤ {rule.max_claimed_ev*100:.0f}% · edge bar {today['threshold']*100:.1f}% (a = {today['a']:.2f}) · {prior_text}")
     clocks = [today["freezes"][freeze]["utc"] for freeze, _field in FREEZES]
-    out.append(f"RULES    {_number_word(len(FREEZES))} freezes a day, {', '.join(clocks[:-1])} and {clocks[-1]}: each card places at most one paper ticket per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order {' → '.join(s.title for s in CARDS)} · this file is re-composed at every tick; a placed ticket never changes, its result does")
+    out.append(f"RULES    {_number_word(len(FREEZES))} freezes a day, {', '.join(clocks[:-1])} and {clocks[-1]}: each card places up to {rule.tickets_per_freeze} paper tickets per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order {' → '.join(s.title for s in CARDS)} · this file is re-composed at every tick; a placed ticket never changes, its result does")
     if waiting:
         out.append("HISTORY  lanes still short of a first forecast (reconciled finals on file / floor): " + " · ".join(waiting))
     # autobet now mirrors per-lane daily_pct 25% (was 1u flat pre-2026-12-08)
@@ -632,6 +644,7 @@ def main(argv=None) -> None:
     parser.add_argument("--min-leg-odds", type=float, default=Rule.min_leg_odds)
     parser.add_argument("--max-claimed-ev", type=float, default=Rule.max_claimed_ev)
     parser.add_argument("--max-per-league", type=int, default=Rule.max_per_league, help="max legs from same league per ticket (1 = no saturation)")
+    parser.add_argument("--tickets-per-freeze", type=int, default=Rule.tickets_per_freeze, help="tickets per card per freeze (default 3)")
     parser.add_argument("--allow-singles", action=argparse.BooleanOptionalAction, default=Rule.allow_singles)
     parser.add_argument("--midday-freeze-hour", type=int, default=Rule.midday_freeze_hour)
     parser.add_argument("--afternoon-freeze-hour", type=int, default=Rule.afternoon_freeze_hour)
@@ -640,7 +653,7 @@ def main(argv=None) -> None:
     parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
-    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
     localdata = Path(args.localdata)
     pool, _ = load_pool(localdata, rule)
     if not pool:
