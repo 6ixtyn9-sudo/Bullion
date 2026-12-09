@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T05:23:20Z",
+  "generated_utc": "2026-12-09T05:52:32Z",
   "run": {
     "candidate_pool": 220,
     "cutoff_utc": "2026-12-09T15:15:00Z",
@@ -27,42 +27,42 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 152,
         "calibration_not_sufficient_for_accas": 152,
-        "edge_above_sanity_cap": 20,
-        "non_positive_expected_value": 159,
+        "edge_above_sanity_cap": 18,
+        "non_positive_expected_value": 160,
         "price_outside_ticket_band": 33,
         "prior_roi_insufficient_sample": 68,
-        "prior_roi_not_positive": 152,
+        "prior_roi_not_positive_but_lane_profit_positive": 152,
         "worse_than_book": 220
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 22,
         "games_excluded_unresolved": 0,
-        "games_included": 8194,
-        "games_offered": 8216,
+        "games_included": 8195,
+        "games_offered": 8217,
         "games_with_unresolved_rows": 0,
         "rows_missing_game_id": 0,
         "rows_no_regulation": 0,
-        "rows_offered": 23148,
+        "rows_offered": 23162,
         "rows_push": 44,
-        "rows_seen": 23192,
+        "rows_seen": 23206,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-09T05:22:46Z",
+      "earliest_quote_observed_utc": "2026-12-09T05:51:44Z",
       "first_blocker_counts": {
-        "edge_above_sanity_cap": 6,
-        "non_positive_expected_value": 142,
+        "calibration_not_sufficient_for_accas": 32,
+        "edge_above_sanity_cap": 4,
+        "non_positive_expected_value": 143,
         "price_outside_ticket_band": 33,
-        "prior_roi_not_positive": 32,
-        "worse_than_book": 7
+        "worse_than_book": 8
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-09T05:23:10Z",
-        "latest_created_utc": "2026-12-09T05:23:10Z",
-        "n": 380,
+        "latest_created_utc": "2026-12-09T05:52:19Z",
+        "n": 396,
         "observed_day": "2026-12-09"
       },
-      "latest_quote_observed_utc": "2026-12-09T05:22:46Z",
+      "latest_quote_observed_utc": "2026-12-09T05:51:44Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -71,17 +71,17 @@
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 20,
-          "status": "non_positive"
+          "n": 24,
+          "status": "provisional_lane_profit_override"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 11,
-          "status": "non_positive"
+          "n": 12,
+          "status": "provisional_lane_profit_override"
         }
       }
     },
-    "eligible_legs": 7,
+    "eligible_legs": 40,
     "forecasts": 380,
     "games": 110,
     "gaps": [
@@ -788,10 +788,22 @@
         "reason": "espn_bpi cannot price permitted markets ['total']; demoted to empirical_score"
       },
       {
+        "field": "gate.lane_profit_override",
+        "game_id": "",
+        "league": "ncaa_m",
+        "reason": "market total non_positive (-0.372024) but lane ticket P&L +4.75u \u2192 provisional"
+      },
+      {
+        "field": "gate.lane_profit_override",
+        "game_id": "",
+        "league": "ncaa_m",
+        "reason": "market spread non_positive (-0.164282) but lane ticket P&L +4.75u \u2192 provisional"
+      },
+      {
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "ncaa_m",
-        "reason": "prior ROI non_positive n=37: sample-size gates provisional"
+        "reason": "prior ROI non_positive n=42: sample-size gates provisional"
       }
     ],
     "lane": "ncaa_m",
