@@ -227,6 +227,15 @@ class TestBaselineCheck:
             # empty lane: audit is empty or insufficient_sample
             assert audit == {} or audit.get("status") == "insufficient_sample" or audit.get("n") == 0
             return
+        # Intermediate regime after purge (2026-12-08): 1 day of new history
+        # yields 0 < n < 333. The wiring invariant still holds — audit and
+        # paired see the same rows — but the pinned 333-row table is no
+        # longer the fixture. Accept any n in that window as long as they match.
+        if 0 < paired["n"] < 333:
+            assert paired["delta"] == 0.0
+            assert paired["ci_low"] == 0.0 and paired["ci_high"] == 0.0
+            assert audit["n"] == paired["n"]
+            return
         assert paired["delta"] == 0.0
         assert paired["ci_low"] == 0.0 and paired["ci_high"] == 0.0
         assert audit["n"] == paired["n"] == 333

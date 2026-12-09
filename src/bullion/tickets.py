@@ -733,6 +733,10 @@ def gate_forecast(
             hard_reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":
         pass  # self-terminating admission; flagged in the row for the card
+    elif roi_status == "provisional_lane_profit_override":
+        # Lane's settled *tickets* are net green — a single market's pick-ROI
+        # must not hard-block the whole lane. Downgrade to audit, not refuse.
+        provisional_reasons.append("prior_roi_not_positive_but_lane_profit_positive")
     elif roi_status != "positive":
         # Read the STATUS, not the raw number. ``roi_band`` already applied both
         # floors (unshrunk profit > 0 AND shrunk ROI > +2%) and labelled a band
