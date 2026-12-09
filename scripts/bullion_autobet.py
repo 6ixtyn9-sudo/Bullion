@@ -306,7 +306,7 @@ class CardSpec:
 CARDS = (
     CardSpec("edge", "EDGE", "only legs whose lane/market has proven an edge over the market; otherwise no bet"),
     CardSpec("model", "MODEL", "the model's most confident calls, one per game, up to 5 legs, combined odds \u2264 5.00"),
-    CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3, min_legs=3),
+    CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3, min_legs=2),
 )
 
 
@@ -468,26 +468,40 @@ def walk_forward(
                     tickets_this_freeze += 1
                     if not remaining:
                         break
-        # --- 25% staking: allocate per-card bank * stake_frac split equally among that card's tickets today ---
+        # --- staking: locked per-freeze so a placed bet never changes ---
+        # Old: daily_pct 25% split among *all* tickets that day -> adding late tickets retro-shrinks evening stakes.
+        # New: 25% split per freeze (budget_per_freeze = 25% / 4 freezes). Evening's 3 tickets keep their
+        # stake even when late adds 3 more. Total day may be <25% if some freezes have no legs, which is
+        # expected and matches write-once per-lane semantics. This fixes "what if I had placed a bet".
         for spec in CARDS:
             tickets = cards[spec.key]["tickets"]
-            n = len(tickets)
-            if n == 0:
+            if not tickets:
                 continue
             bank_before = banks[spec.key]
-            stakes = _allocate_daily_pct(bank_before, n, stake_frac=stake_frac)
-            for idx, ticket in enumerate(tickets):
-                stake = float(stakes[idx])
-                ticket["stake"] = round(stake, 6)
-                ticket["bank_before"] = round(bank_before, 6)
-                if ticket["profit"] is not None:
-                    # scale flat profit (-1 or combined-1) by stake
-                    if ticket["profit"] < 0:
-                        ticket["profit"] = round(-stake, 6)
-                    else:
-                        ticket["profit"] = round(stake * (ticket["combined"] - 1.0), 6)
-                # pending stays None (stake reserved, profit open)
-            # settle bank with realised profit only
+            # group by freeze, lock stake per freeze
+            from collections import defaultdict
+            by_freeze: dict = defaultdict(list)
+            for tt in tickets:
+                by_freeze[tt["freeze"]].append(tt)
+            # fixed budget per freeze = 25% / 4 freezes (stable, never retro-changed)
+            budget_per_freeze = bank_before * stake_frac / len(FREEZES)
+            for batch in by_freeze.values():
+                k = len(batch)
+                if k == 0:
+                    continue
+                stakes = _allocate_daily_pct(budget_per_freeze, k, stake_frac=1.0)  # already a per-freeze budget
+                # _allocate_daily_pct expects bank*frac, we pass budget_per_freeze as bank with frac 1.0
+                # simplify: each ticket gets budget_per_freeze / k
+                per_ticket = budget_per_freeze / k if k else 0.0
+                for ticket in batch:
+                    stake = float(per_ticket)
+                    ticket["stake"] = round(stake, 6)
+                    ticket["bank_before"] = round(bank_before, 6)
+                    if ticket["profit"] is not None:
+                        if ticket["profit"] < 0:
+                            ticket["profit"] = round(-stake, 6)
+                        else:
+                            ticket["profit"] = round(stake * (ticket["combined"] - 1.0), 6)
             realised = sum(t["profit"] for t in tickets if t["profit"] is not None)
             banks[spec.key] = max(1e-9, bank_before + realised)
             for ticket in tickets:
@@ -629,7 +643,7 @@ def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]]
     if waiting:
         out.append("HISTORY  lanes still short of a first forecast (reconciled finals on file / floor): " + " · ".join(waiting))
     # autobet now mirrors per-lane daily_pct 25% (was 1u flat pre-2026-12-08)
-    out.append(f"STAKING  {AUTOBET_STAKE_MODE} {AUTOBET_STAKE_FRAC:.0%} of bank per day split equally among tickets (bank {AUTOBET_STARTING_BANK:.0f}u base, same as per-lane); live tickets deploy the same fraction")
+    out.append(f"STAKING  {AUTOBET_STAKE_MODE} {AUTOBET_STAKE_FRAC:.0%} of bank per day, locked per freeze (budget {AUTOBET_STAKE_FRAC/len(FREEZES):.2%} per freeze split among its tickets); a placed bet never changes when later freezes add tickets")
     return "\n".join(out) + "\n"
 
 
