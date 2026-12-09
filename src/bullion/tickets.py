@@ -669,15 +669,15 @@ def gate_forecast(
         if not (policy.min_leg_odds <= price <= policy.max_leg_odds):
             hard_reasons.append("price_outside_ticket_band")
         if expected_value(probability, forecast.push_probability, price) <= 0.0:
-            # Hot lane with weak calibration: EV is noisy, don't hard-block the
-            # lane that just paid +27u. Downgrade to provisional audit so the
-            # ticket can still form but is flagged. Once calibration is
-            # sufficient (n>=30, brier<=cap) the EV block stays hard even if
-            # green — we trust the negative EV then. This keeps the fair-board
-            # invariant (test_nba_lane_runs_end_to_end_and_invents_no_edge...)
-            # while fixing the 2026-12-08 inversion where EV≤0 was +78% in nba.
-            if lane_profit is not None and lane_profit > 0 and not report.sufficient:
-                provisional_reasons.append("non_positive_expected_value_but_lane_profit_positive")
+            # 2026-12-08 was backwards: EV>0 0W-7L -100% (nba), EV≤0 7W-0L +78% —
+            # the EV uses a calibrated p that is noise when the model is not
+            # sufficient or trails the book. Only hard-block when we trust the p
+            # (sufficient && beats_book). Otherwise downgrade to provisional
+            # audit — kelly ranking already de-prioritises EV≤0 (-inf), so fair
+            # boards still produce no winning tickets, but real winners like
+            # nba's 7W-0L are no longer hard-refused while cold.
+            if not report.sufficient or report.beats_book is False:
+                provisional_reasons.append("non_positive_expected_value_but_model_uncertain")
             else:
                 hard_reasons.append("non_positive_expected_value")
         # A +15% edge on a priced market is not a signal, it is a broken input:
