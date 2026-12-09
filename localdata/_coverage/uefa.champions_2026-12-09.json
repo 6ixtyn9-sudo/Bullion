@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-09_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T15:33:45Z",
+  "generated_utc": "2026-12-09T17:15:27Z",
   "run": {
     "candidate_pool": 63,
     "cutoff_utc": "2026-12-09T17:15:00Z",
@@ -27,9 +27,9 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 18,
         "calibration_not_sufficient_for_accas": 36,
-        "edge_above_sanity_cap": 11,
+        "edge_above_sanity_cap": 10,
         "non_positive_expected_value": 18,
-        "non_positive_expected_value_but_model_uncertain": 21,
+        "non_positive_expected_value_but_model_uncertain": 20,
         "price_outside_ticket_band": 13,
         "prior_roi_insufficient_sample": 36
       },
@@ -47,22 +47,23 @@
         "rows_seen": 1512,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-09T15:33:41Z",
+      "cutoff_margin_minutes": 0.4,
+      "earliest_quote_observed_utc": "2026-12-09T17:15:24Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 11,
-        "edge_above_sanity_cap": 9,
+        "calibration_not_sufficient_for_accas": 13,
+        "edge_above_sanity_cap": 8,
         "eligible": 2,
         "non_positive_expected_value": 7,
-        "non_positive_expected_value_but_model_uncertain": 21,
+        "non_positive_expected_value_but_model_uncertain": 20,
         "price_outside_ticket_band": 13
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-08T12:28:45Z",
-        "latest_created_utc": "2026-12-09T09:31:31Z",
-        "n": 67,
+        "latest_created_utc": "2026-12-09T17:15:26Z",
+        "n": 71,
         "observed_day": "2026-12-09"
       },
-      "latest_quote_observed_utc": "2026-12-09T15:33:41Z",
+      "latest_quote_observed_utc": "2026-12-09T17:15:24Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -81,7 +82,7 @@
         }
       }
     },
-    "eligible_legs": 34,
+    "eligible_legs": 35,
     "forecasts": 63,
     "games": 18,
     "gaps": [
@@ -156,10 +157,10 @@
       }
     ],
     "lane": "uefa.champions",
-    "reason": "decision cutoff 2026-12-09T17:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/uefa.champions/auto_tickets_2026-12-09_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",
