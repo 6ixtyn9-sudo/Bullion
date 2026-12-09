@@ -10,7 +10,12 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "5a76ce3c93b2337203c0": "loss",
+        "c0001475d1254c71e00e": "win",
+        "dfe95875d9193a0a6d9c": "loss",
+        "f93f9f1f26d018a811fe": "win"
+      },
       "date": "2026-12-09",
       "decision_id": "60a2ce3c10c3a22f5f29",
       "frozen_at": "2026-12-09T15:16:00Z",
@@ -23,10 +28,10 @@
           "combined_decimal_odds": 3.6446,
           "effective_decimal_odds": 3.6446,
           "estimated_joint_win_probability": 0.35182212,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
+            "loss",
             null
           ],
           "legs": [
@@ -157,7 +162,7 @@
               "forecast_id": "dfe95875d9193a0a6d9c",
               "freeze_age_hours": 0.73,
               "game_id": "401906099",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "North Carolina Tar Heels",
               "league": "ncaa_w",
               "line": -38.5,
@@ -180,7 +185,7 @@
                 "sigma_total": 16.457,
                 "surface": "espn_bpi"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "dfe95875d9193a0a6d9c",
@@ -380,7 +385,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -8.333333,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -389,7 +394,7 @@
           "stake_units": 8.333333,
           "ticket_id": "eb3b447ff55e07f55f2f",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         },
         {
           "bookmakers": [
@@ -1145,18 +1150,22 @@
       "status": "frozen"
     }
   ],
-  "hit_rate": null,
+  "hit_rate": 0.0,
   "league": "NCAA_W",
-  "losses": 0,
+  "losses": 1,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 3,
-  "profit_units": 0,
+  "pending_positions": 2,
+  "profit_units": -8.333333,
   "pushes": 0,
-  "roi": null,
+  "roi": -1.0,
   "schema_version": "magolide.paper_ticket_performance",
-  "settled_positions": 0,
-  "settled_stake_units": 0,
+  "selected_leg_book_brier": 0.25,
+  "selected_leg_brier_delta": 0.105941,
+  "selected_leg_model_brier": 0.355941,
+  "selected_leg_n": 1,
+  "settled_positions": 1,
+  "settled_stake_units": 8.333333,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 0
 }

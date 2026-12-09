@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-09_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T17:36:03Z",
+  "generated_utc": "2026-12-09T19:15:29Z",
   "run": {
     "candidate_pool": 0,
     "cutoff_utc": null,
@@ -53,24 +53,23 @@
     "games": 1,
     "gaps": [
       {
-        "field": "pickcenter",
-        "game_id": "401882849",
-        "league": "esp.1",
-        "reason": "no odds offers on event",
-        "state": "unknown"
-      },
-      {
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "esp.1",
         "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+      },
+      {
+        "field": "slate.missed_freeze_window",
+        "game_id": "",
+        "league": "esp.1",
+        "reason": "1 of 1 day games tipped before any scan reached the cutoff; freezing a terminal no-bet lock"
       }
     ],
     "lane": "esp.1",
-    "reason": "no scheduled fixtures on the requested day",
+    "reason": "missed_freeze_window",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "no_slate",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
