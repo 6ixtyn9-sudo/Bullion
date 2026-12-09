@@ -18,13 +18,18 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T09:32:25Z",
+  "generated_utc": "2026-12-09T10:16:47Z",
   "run": {
-    "candidate_pool": 0,
-    "cutoff_utc": "2026-12-09T15:15:00Z",
+    "candidate_pool": 8,
+    "cutoff_utc": "2026-12-09T23:15:00Z",
     "day": "2026-12-09",
     "diagnostics": {
-      "any_blocker_counts": {},
+      "any_blocker_counts": {
+        "brier_above_lane_cap": 4,
+        "calibration_not_sufficient_for_accas": 4,
+        "non_positive_expected_value": 6,
+        "worse_than_book": 8
+      },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 30,
@@ -39,11 +44,39 @@
         "rows_seen": 16528,
         "rows_unresolved": 0
       },
-      "first_blocker_counts": {},
-      "prior_roi_bands": {}
+      "earliest_quote_observed_utc": "2026-12-09T10:16:23Z",
+      "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 1,
+        "non_positive_expected_value": 6,
+        "worse_than_book": 1
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-09T10:16:34Z",
+        "latest_created_utc": "2026-12-09T10:16:34Z",
+        "n": 20,
+        "observed_day": "2026-12-09"
+      },
+      "latest_quote_observed_utc": "2026-12-09T10:16:23Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        },
+        "spread": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        },
+        "total": {
+          "minimum_samples": 10,
+          "n": 0,
+          "status": "cold_start"
+        }
+      }
     },
-    "eligible_legs": 0,
-    "forecasts": 0,
+    "eligible_legs": 2,
+    "forecasts": 20,
     "games": 70,
     "gaps": [
       {
@@ -384,13 +417,6 @@
       },
       {
         "field": "pickcenter",
-        "game_id": "401911744",
-        "league": "ncaa_w",
-        "reason": "no odds offers on event",
-        "state": "pre_tip"
-      },
-      {
-        "field": "pickcenter",
         "game_id": "401928017",
         "league": "ncaa_w",
         "reason": "no odds offers on event",
@@ -511,13 +537,6 @@
       {
         "field": "pickcenter",
         "game_id": "401918823",
-        "league": "ncaa_w",
-        "reason": "no odds offers on event",
-        "state": "pre_tip"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401906086",
         "league": "ncaa_w",
         "reason": "no odds offers on event",
         "state": "pre_tip"
@@ -814,18 +833,6 @@
       },
       {
         "field": "pickcenter.absent",
-        "game_id": "401911744",
-        "league": "ncaa_w",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401911744",
-        "league": "ncaa_w",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
         "game_id": "401928017",
         "league": "ncaa_w",
         "reason": "no pickcenter/odds entries"
@@ -1037,18 +1044,6 @@
       {
         "field": "pickcenter",
         "game_id": "401918823",
-        "league": "ncaa_w",
-        "reason": "no pre-tip quote for forecast"
-      },
-      {
-        "field": "pickcenter.absent",
-        "game_id": "401906086",
-        "league": "ncaa_w",
-        "reason": "no pickcenter/odds entries"
-      },
-      {
-        "field": "pickcenter",
-        "game_id": "401906086",
         "league": "ncaa_w",
         "reason": "no pre-tip quote for forecast"
       },
@@ -1081,15 +1076,25 @@
         "game_id": "",
         "league": "ncaa_w",
         "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+      },
+      {
+        "field": "probe.provisional_cold_start",
+        "game_id": "",
+        "league": "ncaa_w",
+        "reason": "probe named_book_coverage_below_50pct bypassed for cold start; allowing ['moneyline', 'spread', 'total']"
       }
     ],
     "lane": "ncaa_w",
-    "reason": "decision cutoff 2026-12-09T15:15:00Z not reached; scan only",
+    "reason": "decision cutoff 2026-12-09T23:15:00Z not reached; scan only",
     "receipt_path": null,
     "refreshed_finals": 0,
     "status": "pre_cutoff_scan",
-    "ticket_markets": [],
-    "tickets": 0
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 2
   },
   "schema_version": "bullion.lane_run"
 }
