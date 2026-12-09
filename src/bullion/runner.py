@@ -931,6 +931,8 @@ def run_lane(
     # actually staked — the latter is what the bank feels. When profit>0 we
     # downgrade a market's non_positive band to a provisional audit so the
     # gate records it but does not refuse the leg.
+    # Also computed for EV override below — keep it live after this block.
+    _lane_profit: float | None = None
     try:
         from bullion.tickets import _current_paper_bank, PAPER_BANK_UNITS
         # _current_paper_bank returns settled bank = base + realised P&L
@@ -1084,6 +1086,7 @@ def run_lane(
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
         policy=scoring_policy,
+        lane_profit=_lane_profit,
     )
     pool_rows = [pick_row(forecast, day) for forecast in scored]
     run.candidate_pool = len(pool_rows)

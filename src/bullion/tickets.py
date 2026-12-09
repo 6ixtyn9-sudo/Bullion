@@ -632,6 +632,7 @@ def gate_forecast(
     prior_roi: Optional[Dict[str, Any]],
     policy: GatePolicy = GatePolicy(),
     calibrated_probability: Optional[float] = None,
+    lane_profit: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Stamp ``eligibility`` + ``calibration`` on a forecast; returns the reasons.
 
@@ -668,7 +669,17 @@ def gate_forecast(
         if not (policy.min_leg_odds <= price <= policy.max_leg_odds):
             hard_reasons.append("price_outside_ticket_band")
         if expected_value(probability, forecast.push_probability, price) <= 0.0:
-            hard_reasons.append("non_positive_expected_value")
+            # Hot lane with weak calibration: EV is noisy, don't hard-block the
+            # lane that just paid +27u. Downgrade to provisional audit so the
+            # ticket can still form but is flagged. Once calibration is
+            # sufficient (n>=30, brier<=cap) the EV block stays hard even if
+            # green — we trust the negative EV then. This keeps the fair-board
+            # invariant (test_nba_lane_runs_end_to_end_and_invents_no_edge...)
+            # while fixing the 2026-12-08 inversion where EV≤0 was +78% in nba.
+            if lane_profit is not None and lane_profit > 0 and not report.sufficient:
+                provisional_reasons.append("non_positive_expected_value_but_lane_profit_positive")
+            else:
+                hard_reasons.append("non_positive_expected_value")
         # A +15% edge on a priced market is not a signal, it is a broken input:
         # the probability and the price cannot both be right. Anything between
         # the flag threshold (10%) and the cap still trades, tagged for the
@@ -792,6 +803,7 @@ def score_forecasts(
     prior_roi: Optional[Dict[str, Any]] = None,
     prior_roi_by_market: Optional[Dict[str, Dict[str, Any]]] = None,
     policy: GatePolicy = GatePolicy(),
+    lane_profit: Optional[float] = None,
 ) -> List[Forecast]:
     """Attach quotes, then stamp calibration + eligibility on every forecast.
 
@@ -819,6 +831,7 @@ def score_forecasts(
             prior_roi=_market_prior_roi(forecast, prior_roi, prior_roi_by_market),
             policy=policy,
             calibrated_probability=normalised.get(id(forecast)),
+            lane_profit=lane_profit,
         )
         scored.append(forecast)
     return scored
