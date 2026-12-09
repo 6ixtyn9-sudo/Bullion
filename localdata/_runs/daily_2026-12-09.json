@@ -1,8 +1,8 @@
 {
   "box_features_enabled": false,
   "dispatched_utc": null,
-  "generated_utc": "2026-12-09T04:28:25Z",
-  "job_started_utc": "2026-12-09T04:27:47Z",
+  "generated_utc": "2026-12-09T05:23:31Z",
+  "job_started_utc": "2026-12-09T05:22:37Z",
   "max_seconds": 2400.0,
   "probe_report_used": true,
   "queue_delay_seconds": null,
@@ -14,73 +14,70 @@
   },
   "runs": [
     {
-      "candidate_pool": 0,
-      "cutoff_utc": null,
-      "day": "2026-12-08",
+      "candidate_pool": 18,
+      "cutoff_utc": "2026-12-09T23:15:00Z",
+      "day": "2026-12-09",
       "diagnostics": {
-        "any_blocker_counts": {},
+        "any_blocker_counts": {
+          "brier_above_lane_cap": 6,
+          "calibration_not_sufficient_for_accas": 6,
+          "edge_above_sanity_cap": 1,
+          "non_positive_expected_value": 11,
+          "prior_roi_insufficient_sample": 18,
+          "worse_than_book": 18
+        },
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 3,
           "games_excluded_unresolved": 0,
-          "games_included": 831,
-          "games_offered": 834,
+          "games_included": 840,
+          "games_offered": 843,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 3594,
+          "rows_offered": 3648,
           "rows_push": 12,
-          "rows_seen": 3606,
+          "rows_seen": 3660,
           "rows_unresolved": 0
         },
-        "first_blocker_counts": {},
+        "earliest_quote_observed_utc": "2026-12-09T05:22:37Z",
+        "first_blocker_counts": {
+          "calibration_not_sufficient_for_accas": 2,
+          "edge_above_sanity_cap": 1,
+          "non_positive_expected_value": 11,
+          "worse_than_book": 4
+        },
         "forecast_arrival": {
-          "earliest_created_utc": "2026-12-08T06:15:20Z",
-          "latest_created_utc": "2026-12-08T06:15:20Z",
-          "n": 60,
-          "observed_day": "2026-12-08"
+          "earliest_created_utc": "2026-12-09T05:22:39Z",
+          "latest_created_utc": "2026-12-09T05:22:39Z",
+          "n": 18,
+          "observed_day": "2026-12-09"
         },
-        "frozen_scan_pool": {
-          "legs_total": 0,
-          "sample": [],
-          "sample_size": 0
-        },
-        "prior_roi_bands": {}
+        "latest_quote_observed_utc": "2026-12-09T05:22:37Z",
+        "prior_roi_bands": {
+          "moneyline": {
+            "minimum_samples": 10,
+            "n": 3,
+            "status": "insufficient_sample"
+          },
+          "spread": {
+            "minimum_samples": 10,
+            "n": 2,
+            "status": "insufficient_sample"
+          },
+          "total": {
+            "minimum_samples": 10,
+            "n": 6,
+            "status": "insufficient_sample"
+          }
+        }
       },
-      "duration_seconds": 3.112,
-      "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:51Z",
-      "forecasts": 0,
-      "games": 14,
+      "duration_seconds": 2.141,
+      "eligible_legs": 6,
+      "finished_utc": "2026-12-09T05:22:39Z",
+      "forecasts": 18,
+      "games": 13,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401892877",
-          "league": "nhl",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401892878",
-          "league": "nhl",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401892879",
-          "league": "nhl",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401892880",
-          "league": "nhl",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
         {
           "field": "pickcenter",
           "game_id": "401892881",
@@ -155,27 +152,27 @@
           "field": "gate.provisional_cold_start",
           "game_id": "",
           "league": "nhl",
-          "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+          "reason": "prior ROI non_positive n=11: sample-size gates provisional"
         }
       ],
       "lane": "nhl",
-      "lane_wait_seconds": 1.095,
-      "reason": "2026-12-08 already frozen under a write-once receipt",
+      "lane_wait_seconds": 0.715,
+      "reason": "decision cutoff 2026-12-09T23:15:00Z not reached; scan only",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:48Z",
-      "status": "already_frozen",
+      "started_utc": "2026-12-09T05:22:37Z",
+      "status": "pre_cutoff_scan",
       "ticket_markets": [
         "moneyline",
         "spread",
         "total"
       ],
-      "tickets": 0
+      "tickets": 1
     },
     {
       "candidate_pool": 0,
       "cutoff_utc": null,
-      "day": "2026-12-08",
+      "day": "2026-12-09",
       "diagnostics": {
         "any_blocker_counts": {},
         "calibration_inputs": {
@@ -195,19 +192,12 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.449,
+      "duration_seconds": 0.199,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:51Z",
+      "finished_utc": "2026-12-09T05:22:40Z",
       "forecasts": 0,
-      "games": 1,
+      "games": 0,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401873108",
-          "league": "nfl",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
         {
           "field": "gate.provisional_cold_start",
           "game_id": "",
@@ -216,11 +206,11 @@
         }
       ],
       "lane": "nfl",
-      "lane_wait_seconds": 4.207,
+      "lane_wait_seconds": 2.856,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:51Z",
+      "started_utc": "2026-12-09T05:22:39Z",
       "status": "no_slate",
       "ticket_markets": [
         "moneyline",
@@ -232,7 +222,7 @@
     {
       "candidate_pool": 0,
       "cutoff_utc": null,
-      "day": "2026-12-08",
+      "day": "2026-12-09",
       "diagnostics": {
         "any_blocker_counts": {},
         "calibration_inputs": {
@@ -252,9 +242,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.439,
+      "duration_seconds": 0.557,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:52Z",
+      "finished_utc": "2026-12-09T05:22:40Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -266,11 +256,11 @@
         }
       ],
       "lane": "cfb",
-      "lane_wait_seconds": 4.656,
+      "lane_wait_seconds": 3.055,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:51Z",
+      "started_utc": "2026-12-09T05:22:40Z",
       "status": "no_slate",
       "ticket_markets": [],
       "tickets": 0
@@ -298,9 +288,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.218,
+      "duration_seconds": 0.274,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:52Z",
+      "finished_utc": "2026-12-09T05:22:40Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -312,11 +302,11 @@
         }
       ],
       "lane": "eng.1",
-      "lane_wait_seconds": 5.095,
+      "lane_wait_seconds": 3.612,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:52Z",
+      "started_utc": "2026-12-09T05:22:40Z",
       "status": "no_slate",
       "ticket_markets": [
         "moneyline",
@@ -351,7 +341,7 @@
           "rows_seen": 4584,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-09T04:27:52Z",
+        "earliest_quote_observed_utc": "2026-12-09T05:22:40Z",
         "first_blocker_counts": {
           "calibration_not_sufficient_for_accas": 1,
           "non_positive_expected_value": 4,
@@ -363,7 +353,7 @@
           "n": 7,
           "observed_day": "2026-12-09"
         },
-        "latest_quote_observed_utc": "2026-12-09T04:27:52Z",
+        "latest_quote_observed_utc": "2026-12-09T05:22:40Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -382,9 +372,9 @@
           }
         }
       },
-      "duration_seconds": 2.159,
+      "duration_seconds": 1.604,
       "eligible_legs": 1,
-      "finished_utc": "2026-12-09T04:27:54Z",
+      "finished_utc": "2026-12-09T05:22:42Z",
       "forecasts": 7,
       "games": 1,
       "gaps": [
@@ -396,11 +386,11 @@
         }
       ],
       "lane": "esp.1",
-      "lane_wait_seconds": 5.312,
+      "lane_wait_seconds": 3.886,
       "reason": "decision cutoff 2026-12-09T17:15:00Z not reached; scan only",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:52Z",
+      "started_utc": "2026-12-09T05:22:40Z",
       "status": "pre_cutoff_scan",
       "ticket_markets": [
         "moneyline",
@@ -432,9 +422,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.216,
+      "duration_seconds": 0.321,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:54Z",
+      "finished_utc": "2026-12-09T05:22:42Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -446,11 +436,11 @@
         }
       ],
       "lane": "ger.1",
-      "lane_wait_seconds": 7.472,
+      "lane_wait_seconds": 5.49,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:54Z",
+      "started_utc": "2026-12-09T05:22:42Z",
       "status": "no_slate",
       "ticket_markets": [
         "moneyline",
@@ -482,9 +472,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.225,
+      "duration_seconds": 0.346,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:55Z",
+      "finished_utc": "2026-12-09T05:22:43Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -496,11 +486,11 @@
         }
       ],
       "lane": "ita.1",
-      "lane_wait_seconds": 7.688,
+      "lane_wait_seconds": 5.811,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:54Z",
+      "started_utc": "2026-12-09T05:22:42Z",
       "status": "no_slate",
       "ticket_markets": [
         "moneyline",
@@ -532,9 +522,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.311,
+      "duration_seconds": 0.284,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:55Z",
+      "finished_utc": "2026-12-09T05:22:43Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -546,11 +536,11 @@
         }
       ],
       "lane": "fra.1",
-      "lane_wait_seconds": 7.913,
+      "lane_wait_seconds": 6.157,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:55Z",
+      "started_utc": "2026-12-09T05:22:43Z",
       "status": "no_slate",
       "ticket_markets": [
         "moneyline",
@@ -568,7 +558,7 @@
           "brier_above_lane_cap": 18,
           "calibration_not_sufficient_for_accas": 36,
           "edge_above_sanity_cap": 10,
-          "non_positive_expected_value": 41,
+          "non_positive_expected_value": 40,
           "price_outside_ticket_band": 13,
           "prior_roi_insufficient_sample": 36
         },
@@ -586,12 +576,12 @@
           "rows_seen": 1512,
           "rows_unresolved": 0
         },
-        "earliest_quote_observed_utc": "2026-12-09T04:27:55Z",
+        "earliest_quote_observed_utc": "2026-12-09T05:22:43Z",
         "first_blocker_counts": {
-          "calibration_not_sufficient_for_accas": 8,
+          "calibration_not_sufficient_for_accas": 9,
           "edge_above_sanity_cap": 9,
           "eligible": 2,
-          "non_positive_expected_value": 31,
+          "non_positive_expected_value": 30,
           "price_outside_ticket_band": 13
         },
         "forecast_arrival": {
@@ -600,7 +590,7 @@
           "n": 63,
           "observed_day": "2026-12-09"
         },
-        "latest_quote_observed_utc": "2026-12-09T04:27:55Z",
+        "latest_quote_observed_utc": "2026-12-09T05:22:43Z",
         "prior_roi_bands": {
           "moneyline": {
             "minimum_samples": 10,
@@ -619,9 +609,9 @@
           }
         }
       },
-      "duration_seconds": 2.552,
-      "eligible_legs": 10,
-      "finished_utc": "2026-12-09T04:27:57Z",
+      "duration_seconds": 2.487,
+      "eligible_legs": 11,
+      "finished_utc": "2026-12-09T05:22:45Z",
       "forecasts": 63,
       "games": 18,
       "gaps": [
@@ -696,87 +686,48 @@
         }
       ],
       "lane": "uefa.champions",
-      "lane_wait_seconds": 8.224,
+      "lane_wait_seconds": 6.441,
       "reason": "decision cutoff 2026-12-09T17:15:00Z not reached; scan only",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:55Z",
+      "started_utc": "2026-12-09T05:22:43Z",
       "status": "pre_cutoff_scan",
       "ticket_markets": [
         "moneyline",
         "spread",
         "total"
       ],
-      "tickets": 2
+      "tickets": 3
     },
     {
       "candidate_pool": 0,
       "cutoff_utc": null,
-      "day": "2026-12-08",
+      "day": "2026-12-09",
       "diagnostics": {
         "any_blocker_counts": {},
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 4,
           "games_excluded_unresolved": 0,
-          "games_included": 1700,
-          "games_offered": 1704,
+          "games_included": 1701,
+          "games_offered": 1705,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 4686,
+          "rows_offered": 4706,
           "rows_push": 8,
-          "rows_seen": 4694,
+          "rows_seen": 4714,
           "rows_unresolved": 0
         },
         "first_blocker_counts": {},
-        "forecast_arrival": {
-          "earliest_created_utc": "2026-12-08T06:15:25Z",
-          "latest_created_utc": "2026-12-08T15:21:58Z",
-          "n": 32,
-          "observed_day": "2026-12-08"
-        },
-        "frozen_scan_pool": {
-          "legs_total": 0,
-          "sample": [],
-          "sample_size": 0
-        },
         "prior_roi_bands": {}
       },
-      "duration_seconds": 1.32,
+      "duration_seconds": 0.441,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:27:59Z",
+      "finished_utc": "2026-12-09T05:22:46Z",
       "forecasts": 0,
-      "games": 6,
+      "games": 2,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401937103",
-          "league": "nba",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401937104",
-          "league": "nba",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401937105",
-          "league": "nba",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401937106",
-          "league": "nba",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
         {
           "field": "pickcenter",
           "game_id": "401937079",
@@ -789,254 +740,93 @@
           "game_id": "401937080",
           "league": "nba",
           "reason": "no odds offers on event",
-          "state": "in_progress"
+          "state": "final"
         },
         {
           "field": "gate.provisional_cold_start",
           "game_id": "",
           "league": "nba",
-          "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+          "reason": "prior ROI insufficient_sample n=3: sample-size gates provisional"
         }
       ],
       "lane": "nba",
-      "lane_wait_seconds": 10.776,
-      "reason": "2026-12-08 already frozen under a write-once receipt",
+      "lane_wait_seconds": 8.929,
+      "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:57Z",
-      "status": "already_frozen",
+      "started_utc": "2026-12-09T05:22:45Z",
+      "status": "no_slate",
       "ticket_markets": [],
       "tickets": 0
     },
     {
-      "candidate_pool": 0,
-      "cutoff_utc": null,
-      "day": "2026-12-08",
+      "candidate_pool": 220,
+      "cutoff_utc": "2026-12-09T15:15:00Z",
+      "day": "2026-12-09",
       "diagnostics": {
-        "any_blocker_counts": {},
+        "any_blocker_counts": {
+          "brier_above_lane_cap": 152,
+          "calibration_not_sufficient_for_accas": 152,
+          "edge_above_sanity_cap": 20,
+          "non_positive_expected_value": 159,
+          "price_outside_ticket_band": 33,
+          "prior_roi_insufficient_sample": 68,
+          "prior_roi_not_positive": 152,
+          "worse_than_book": 220
+        },
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 22,
           "games_excluded_unresolved": 0,
-          "games_included": 8144,
-          "games_offered": 8166,
+          "games_included": 8194,
+          "games_offered": 8216,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 22662,
+          "rows_offered": 23148,
           "rows_push": 44,
-          "rows_seen": 22706,
+          "rows_seen": 23192,
           "rows_unresolved": 0
         },
-        "first_blocker_counts": {},
+        "earliest_quote_observed_utc": "2026-12-09T05:22:46Z",
+        "first_blocker_counts": {
+          "edge_above_sanity_cap": 6,
+          "non_positive_expected_value": 142,
+          "price_outside_ticket_band": 33,
+          "prior_roi_not_positive": 32,
+          "worse_than_book": 7
+        },
         "forecast_arrival": {
-          "earliest_created_utc": "2026-12-08T06:16:06Z",
-          "latest_created_utc": "2026-12-09T04:27:47Z",
-          "n": 534,
-          "observed_day": "2026-12-08"
+          "earliest_created_utc": "2026-12-09T05:23:10Z",
+          "latest_created_utc": "2026-12-09T05:23:10Z",
+          "n": 380,
+          "observed_day": "2026-12-09"
         },
-        "frozen_scan_pool": {
-          "legs_total": 0,
-          "sample": [],
-          "sample_size": 0
-        },
-        "prior_roi_bands": {}
+        "latest_quote_observed_utc": "2026-12-09T05:22:46Z",
+        "prior_roi_bands": {
+          "moneyline": {
+            "minimum_samples": 10,
+            "n": 6,
+            "status": "insufficient_sample"
+          },
+          "spread": {
+            "minimum_samples": 10,
+            "n": 20,
+            "status": "non_positive"
+          },
+          "total": {
+            "minimum_samples": 10,
+            "n": 11,
+            "status": "non_positive"
+          }
+        }
       },
-      "duration_seconds": 15.615,
-      "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:28:14Z",
-      "forecasts": 0,
-      "games": 76,
+      "duration_seconds": 34.348,
+      "eligible_legs": 7,
+      "finished_utc": "2026-12-09T05:23:20Z",
+      "forecasts": 380,
+      "games": 110,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401921882",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401918458",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401926209",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401926204",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401912235",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401921188",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920986",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920871",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920821",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920204",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401919832",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401911384",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401911205",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401906796",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401926220",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401925052",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401924994",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401917562",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401925882",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401906810",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401906786",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401917563",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401929457",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401925924",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401925918",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401921736",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401911475",
-          "league": "ncaa_m",
-          "reason": "no odds offers on event",
-          "state": "in_progress"
-        },
         {
           "field": "pickcenter",
           "game_id": "401906764",
@@ -1054,6 +844,13 @@
         {
           "field": "pickcenter",
           "game_id": "401906871",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401906786",
           "league": "ncaa_m",
           "reason": "no odds offers on event",
           "state": "final"
@@ -1082,6 +879,13 @@
         {
           "field": "pickcenter",
           "game_id": "401920688",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917563",
           "league": "ncaa_m",
           "reason": "no odds offers on event",
           "state": "final"
@@ -1381,198 +1185,406 @@
           "state": "final"
         },
         {
+          "field": "pickcenter",
+          "game_id": "401929457",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925924",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925918",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401921736",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911475",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "final"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919010",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911316",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925859",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401937694",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401931656",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928832",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925900",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401924746",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401923265",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928470",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401932955",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920767",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917971",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401937682",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920351",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929006",
+          "league": "ncaa_m",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401919010",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919010",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401911316",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911316",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401925859",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925859",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401937694",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401937694",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401931656",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401931656",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401928832",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928832",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401925900",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925900",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401924746",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401924746",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401923265",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401923265",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401928470",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928470",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401932955",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401932955",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401920767",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920767",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401917971",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917971",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401937682",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401937682",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401920351",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920351",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929006",
+          "league": "ncaa_m",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929006",
+          "league": "ncaa_m",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "surface.market_coverage",
+          "game_id": "",
+          "league": "ncaa_m",
+          "reason": "espn_bpi cannot price permitted markets ['total']; demoted to empirical_score"
+        },
+        {
           "field": "gate.provisional_cold_start",
           "game_id": "",
           "league": "ncaa_m",
-          "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+          "reason": "prior ROI non_positive n=37: sample-size gates provisional"
         }
       ],
       "lane": "ncaa_m",
-      "lane_wait_seconds": 12.096,
-      "reason": "2026-12-08 already frozen under a write-once receipt",
+      "lane_wait_seconds": 9.369,
+      "reason": "decision cutoff 2026-12-09T15:15:00Z not reached; scan only",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:27:59Z",
-      "status": "already_frozen",
+      "started_utc": "2026-12-09T05:22:46Z",
+      "status": "pre_cutoff_scan",
       "ticket_markets": [
         "moneyline",
         "spread",
         "total"
       ],
-      "tickets": 0
+      "tickets": 3
     },
     {
       "candidate_pool": 0,
-      "cutoff_utc": null,
-      "day": "2026-12-08",
+      "cutoff_utc": "2026-12-09T15:15:00Z",
+      "day": "2026-12-09",
       "diagnostics": {
         "any_blocker_counts": {},
         "calibration_inputs": {
           "games_excluded_no_regulation": 0,
           "games_excluded_push_only": 30,
           "games_excluded_unresolved": 0,
-          "games_included": 7847,
-          "games_offered": 7877,
+          "games_included": 7870,
+          "games_offered": 7900,
           "games_with_unresolved_rows": 0,
           "rows_missing_game_id": 0,
           "rows_no_regulation": 0,
-          "rows_offered": 16384,
+          "rows_offered": 16450,
           "rows_push": 60,
-          "rows_seen": 16444,
+          "rows_seen": 16510,
           "rows_unresolved": 0
         },
         "first_blocker_counts": {},
-        "forecast_arrival": {
-          "earliest_created_utc": "2026-12-08T14:16:20Z",
-          "latest_created_utc": "2026-12-09T04:27:47Z",
-          "n": 80,
-          "observed_day": "2026-12-08"
-        },
-        "frozen_scan_pool": {
-          "legs_total": 0,
-          "sample": [],
-          "sample_size": 0
-        },
         "prior_roi_bands": {}
       },
-      "duration_seconds": 10.323,
+      "duration_seconds": 10.465,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:28:25Z",
+      "finished_utc": "2026-12-09T05:23:31Z",
       "forecasts": 0,
-      "games": 43,
+      "games": 70,
       "gaps": [
-        {
-          "field": "pickcenter",
-          "game_id": "401927073",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401918922",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401919879",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401918691",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920091",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401921082",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920144",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401916040",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401913042",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401929234",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401919064",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401927091",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920010",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401915328",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401926045",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401923483",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401920263",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
-        {
-          "field": "pickcenter",
-          "game_id": "401906070",
-          "league": "ncaa_w",
-          "reason": "no odds offers on event",
-          "state": "final"
-        },
         {
           "field": "pickcenter",
           "game_id": "401927109",
           "league": "ncaa_w",
           "reason": "no odds offers on event",
-          "state": "in_progress"
+          "state": "final"
         },
         {
           "field": "pickcenter",
@@ -1743,6 +1755,861 @@
           "state": "final"
         },
         {
+          "field": "pickcenter",
+          "game_id": "401929174",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929144",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919328",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401906099",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918471",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913063",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920011",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916158",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917191",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918836",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917746",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916021",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929629",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927042",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919519",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916010",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401915771",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913819",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913770",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911666",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927084",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927079",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918535",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911744",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928017",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929117",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929033",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919706",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919428",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913794",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913742",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929024",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918673",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401915968",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917936",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918912",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929332",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401923135",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920273",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916062",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925984",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918823",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401906086",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401926981",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401921583",
+          "league": "ncaa_w",
+          "reason": "no odds offers on event",
+          "state": "pre_tip"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929174",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929174",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929144",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929144",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401919328",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919328",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401906099",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401906099",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918471",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918471",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401913063",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913063",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401920011",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920011",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401916158",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916158",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401917191",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917191",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918836",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918836",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401917746",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917746",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401916021",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916021",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929629",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929629",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401927042",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927042",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401919519",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919519",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401916010",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916010",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401915771",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401915771",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401913819",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913819",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401913770",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913770",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401911666",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911666",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401927084",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927084",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401927079",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401927079",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918535",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918535",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401911744",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401911744",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401928017",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401928017",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929117",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929117",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929033",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929033",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401919706",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919706",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401919428",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401919428",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401913794",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913794",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401913742",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401913742",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929024",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929024",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918673",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918673",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401915968",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401915968",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401917936",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401917936",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918912",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918912",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401929332",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401929332",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401923135",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401923135",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401920273",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401920273",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401916062",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401916062",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401925984",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401925984",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401918823",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401918823",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401906086",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401906086",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401926981",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401926981",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
+          "field": "pickcenter.absent",
+          "game_id": "401921583",
+          "league": "ncaa_w",
+          "reason": "no pickcenter/odds entries"
+        },
+        {
+          "field": "pickcenter",
+          "game_id": "401921583",
+          "league": "ncaa_w",
+          "reason": "no pre-tip quote for forecast"
+        },
+        {
           "field": "gate.provisional_cold_start",
           "game_id": "",
           "league": "ncaa_w",
@@ -1750,19 +2617,19 @@
         }
       ],
       "lane": "ncaa_w",
-      "lane_wait_seconds": 27.711,
-      "reason": "2026-12-08 already frozen under a write-once receipt",
+      "lane_wait_seconds": 43.717,
+      "reason": "decision cutoff 2026-12-09T15:15:00Z not reached; scan only",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:28:14Z",
-      "status": "already_frozen_no_bet",
+      "started_utc": "2026-12-09T05:23:20Z",
+      "status": "pre_cutoff_scan",
       "ticket_markets": [],
       "tickets": 0
     },
     {
       "candidate_pool": 0,
       "cutoff_utc": null,
-      "day": "2026-12-08",
+      "day": "2026-12-09",
       "diagnostics": {
         "any_blocker_counts": {},
         "calibration_inputs": {
@@ -1782,9 +2649,9 @@
         "first_blocker_counts": {},
         "prior_roi_bands": {}
       },
-      "duration_seconds": 0.285,
+      "duration_seconds": 0.196,
       "eligible_legs": 0,
-      "finished_utc": "2026-12-09T04:28:25Z",
+      "finished_utc": "2026-12-09T05:23:31Z",
       "forecasts": 0,
       "games": 0,
       "gaps": [
@@ -1796,11 +2663,11 @@
         }
       ],
       "lane": "wnba",
-      "lane_wait_seconds": 38.034,
+      "lane_wait_seconds": 54.183,
       "reason": "no scheduled fixtures on the requested day",
       "receipt_path": null,
       "refreshed_finals": 0,
-      "started_utc": "2026-12-09T04:28:25Z",
+      "started_utc": "2026-12-09T05:23:31Z",
       "status": "no_slate",
       "ticket_markets": [],
       "tickets": 0
@@ -1809,7 +2676,7 @@
   "sast_day": "2026-12-09",
   "schema_version": "bullion.daily_run",
   "seeded_ml": {
-    "fit_seconds": 0.42,
+    "fit_seconds": 0.36,
     "lanes": {
       "cfb": {
         "inserted": 0,
@@ -1875,7 +2742,7 @@
         "rows": 0
       },
       "ncaa_m": {
-        "inserted": 20,
+        "inserted": 2,
         "matchdays_below_min_history": 1,
         "matchdays_scored": 1,
         "refit_cadence_days": 7,
@@ -1883,10 +2750,10 @@
           "2026-12-06"
         ],
         "refits": 1,
-        "rows": 20
+        "rows": 2
       },
       "ncaa_w": {
-        "inserted": 30,
+        "inserted": 4,
         "matchdays_below_min_history": 1,
         "matchdays_scored": 1,
         "refit_cadence_days": 7,
@@ -1894,7 +2761,7 @@
           "2026-12-07"
         ],
         "refits": 1,
-        "rows": 30
+        "rows": 4
       },
       "nfl": {
         "inserted": 0,
@@ -1933,7 +2800,7 @@
         "rows": 0
       }
     },
-    "seconds": 1.06
+    "seconds": 0.69
   },
   "telemetry_notes": [
     "dispatched_utc absent: the event carried no scheduled_for, so tick_slot_utc and queue_delay_seconds are null"
@@ -1941,10 +2808,10 @@
   "tick_slot_utc": null,
   "warehouse": {
     "counts": {
-      "book_snapshots": 21070,
-      "forecast_snapshots": 80562,
-      "games": 25371,
-      "predictor_snapshots": 5064
+      "book_snapshots": 21219,
+      "forecast_snapshots": 80966,
+      "games": 25473,
+      "predictor_snapshots": 5102
     },
     "lane_finals": {
       "cfb": 826,
@@ -1953,9 +2820,9 @@
       "fra.1": 768,
       "ger.1": 768,
       "ita.1": 770,
-      "nba": 1722,
-      "ncaa_m": 8385,
-      "ncaa_w": 8047,
+      "nba": 1723,
+      "ncaa_m": 8391,
+      "ncaa_w": 8048,
       "nfl": 772,
       "nhl": 859,
       "uefa.champions": 506,
