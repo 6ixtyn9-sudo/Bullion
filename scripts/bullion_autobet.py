@@ -88,13 +88,14 @@ class Rule:
     max_combined: float = 5.0
     min_leg_odds: float = 1.30
     max_claimed_ev: float = 0.15
+    max_per_league: int = 1
     allow_singles: bool = True
     midday_freeze_hour: int = 10
     afternoon_freeze_hour: int = 15
     evening_freeze_hour: int = 23
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
         self.min_ev = min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
@@ -106,6 +107,7 @@ class Rule:
         self.max_combined = max_combined
         self.min_leg_odds = min_leg_odds
         self.max_claimed_ev = max_claimed_ev
+        self.max_per_league = max_per_league
         self.allow_singles = allow_singles
         self.midday_freeze_hour = midday_freeze_hour
         self.afternoon_freeze_hour = afternoon_freeze_hour
@@ -331,6 +333,10 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
             break
         if combined * leg["price"] > rule.max_combined:
             continue
+        # Diversification: cap picks per league to avoid ncaam saturation
+        if rule.max_per_league is not None and rule.max_per_league > 0:
+            if sum(1 for c in chosen if c["league"] == leg["league"]) >= rule.max_per_league:
+                continue
         cutoffs = [c["cutoff"] for c in chosen] + [leg["cutoff"]]
         tips = [c["tip"] for c in chosen] + [leg["tip"]]
         # max cutoff must be before min tip
@@ -625,6 +631,7 @@ def main(argv=None) -> None:
     parser.add_argument("--max-combined", type=float, default=Rule.max_combined)
     parser.add_argument("--min-leg-odds", type=float, default=Rule.min_leg_odds)
     parser.add_argument("--max-claimed-ev", type=float, default=Rule.max_claimed_ev)
+    parser.add_argument("--max-per-league", type=int, default=Rule.max_per_league, help="max legs from same league per ticket (1 = no saturation)")
     parser.add_argument("--allow-singles", action=argparse.BooleanOptionalAction, default=Rule.allow_singles)
     parser.add_argument("--midday-freeze-hour", type=int, default=Rule.midday_freeze_hour)
     parser.add_argument("--afternoon-freeze-hour", type=int, default=Rule.afternoon_freeze_hour)
@@ -633,7 +640,7 @@ def main(argv=None) -> None:
     parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
-    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
     localdata = Path(args.localdata)
     pool, _ = load_pool(localdata, rule)
     if not pool:
