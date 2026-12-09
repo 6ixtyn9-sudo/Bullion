@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T10:15:24Z",
+  "generated_utc": "2026-12-09T12:15:33Z",
   "run": {
     "candidate_pool": 7,
     "cutoff_utc": "2026-12-09T17:15:00Z",
@@ -28,7 +28,8 @@
         "brier_above_lane_cap": 2,
         "calibration_not_sufficient_for_accas": 4,
         "edge_above_sanity_cap": 1,
-        "non_positive_expected_value": 5,
+        "non_positive_expected_value": 2,
+        "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 2
       },
       "calibration_inputs": {
@@ -45,10 +46,11 @@
         "rows_seen": 4584,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-09T10:15:21Z",
+      "earliest_quote_observed_utc": "2026-12-09T12:15:31Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 1,
-        "non_positive_expected_value": 4,
+        "non_positive_expected_value": 1,
+        "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 2
       },
       "forecast_arrival": {
@@ -57,7 +59,7 @@
         "n": 7,
         "observed_day": "2026-12-09"
       },
-      "latest_quote_observed_utc": "2026-12-09T10:15:21Z",
+      "latest_quote_observed_utc": "2026-12-09T12:15:31Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -76,7 +78,7 @@
         }
       }
     },
-    "eligible_legs": 1,
+    "eligible_legs": 4,
     "forecasts": 7,
     "games": 1,
     "gaps": [
@@ -97,7 +99,7 @@
       "spread",
       "total"
     ],
-    "tickets": 1
+    "tickets": 3
   },
   "schema_version": "bullion.lane_run"
 }
