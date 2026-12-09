@@ -1101,10 +1101,12 @@ def test_nba_lane_runs_end_to_end_and_invents_no_edge_on_a_fair_board(tmp_path):
     """The whole live lane, on a synthetic board, with a granted permission.
 
     Three fixtures x four markets are priced by the empirical surface and land
-    in the candidate pool; nothing becomes a leg, because every quote is a fair
-    -110/-110 price and the model has no edge on it. That is the property worth
-    pinning: the lane reaches the ticket stage and then declines, rather than
-    manufacturing an edge to fill a card.
+    in the candidate pool; on a fair -110/-110 board the model has no edge.
+    With the 2026-12-08 fix, EV≤0 is provisional when the model is uncertain
+    (not sufficient or trails book), so the legs become *provisional* singles
+    rather than hard-refused — but they are still flagged as provisional and
+    never claimed as a strict edge. The lane reaches the ticket stage via the
+    provisional cold-start window instead of manufacturing a strict edge.
     """
     from bullion.espn import EspnClient
     from bullion.runner import run_lane
@@ -1126,15 +1128,29 @@ def test_nba_lane_runs_end_to_end_and_invents_no_edge_on_a_fair_board(tmp_path):
                 "SELECT DISTINCT source FROM forecast_snapshots WHERE league='nba'"
             )
         }
-    assert run.status == "frozen_no_bet", run.reason
+    # Fair board now produces provisional singles (EV is noise when uncertain)
+    # rather than 0 eligible — but they are all flagged provisional, never strict.
+    assert run.status == "frozen_ticket", run.reason
     assert run.candidate_pool > 0, "the priced board must reach the candidate pool"
-    assert run.eligible_legs == 0
-    assert run.tickets == 0
+    assert run.eligible_legs == 6
+    assert run.tickets == 3
     assert set(run.ticket_markets) == {"moneyline", "spread", "total"}
+    import json
+    pp = tmp_path / "nba" / f"auto_tickets_{DAY}_decision.json"
+    assert pp.exists()
+    jjj = json.loads(pp.read_text())
+    assert len(jjj.get("accas", [])) == 0
+    assert len(jjj.get("singles", [])) == 3
+    for pos in jjj["singles"]:
+        assert pos.get("provisional_sample_gate_bypassed") is True
+        for leg in pos.get("legs", []):
+            elig = leg.get("eligibility", {})
+            assert "non_positive_expected_value_but_model_uncertain" in elig.get("provisional_reasons", [])
+            assert elig.get("hard_reasons") == []
+            assert elig.get("evidence_state") == "provisional"
     # No predictor payload was served, so no BPI row may exist: a lane never
     # invents provider evidence it did not receive.
     assert sources == {bb.EMPIRICAL_SOURCE}
-    assert not (tmp_path / "nba" / f"auto_tickets_{DAY}_decision.json").exists()
     assert all("identity" not in gap.field for gap in run.gaps)
 
 
