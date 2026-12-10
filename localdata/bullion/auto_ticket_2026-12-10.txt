@@ -1,0 +1,38 @@
+BULLION AUTO TICKETS · 2026-12-10
+=================================
+
+EDGE · only legs whose lane/market has proven an edge over the market; otherwise no bet
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon · no bet — nothing frozen by 15:00 UTC was still to tip
+  prime · no bet — nothing proven yet
+  evening · no bet — nothing proven yet
+  night · no bet — nothing proven yet
+  late · no bet — nothing proven yet
+  RECORD  2 days · no tickets · bank 100.000u
+
+MODEL · the model's most confident calls, one per game, up to 5 legs, combined odds ≤ 5.00
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon · no bet — nothing frozen by 15:00 UTC was still to tip
+  prime · no bet — no qualifying eligible pick left
+  evening · no bet — no qualifying eligible pick left
+  night · no bet — no qualifying eligible pick left
+  late · no bet — no qualifying eligible pick left
+  RECORD  2 days · 8 tickets · 1 won, 7 lost, 0 open · bank 92.936u
+
+BANKER · a market baseline, not a model: favourites at 60%+ market chance, 3 per ticket, expected to lose the vig
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon · no bet — nothing frozen by 15:00 UTC was still to tip
+  prime · no bet — no favourite at 60%+ left
+  evening · no bet — no favourite at 60%+ left
+  night · no bet — no favourite at 60%+ left
+  late · no bet — no favourite at 60%+ left
+  RECORD  2 days · 2 tickets · 0 won, 2 lost, 0 open · bank 95.833u
+
+CLOSEST TO PROVING AN EDGE
+  uefa.champions / moneyline   9 games  hit 40.0% vs market 33.8% ±15.8   ~509 games to go
+  uefa.champions / total   9 games  hit 52.9% vs market 49.5% ±16.7   ~1,867 games to go
+  ncaa_m / spread         38 games  hit 50.7% vs market 50.0% ±8.1   ~50,587 games to go
+
+TODAY    31 eligible leg(s): odds ≥ 1.30, claimed value ≤ 15% · edge bar 2.0% (a = 1.00) · τ 4.0 pts is a stated prior (cells so far say ≈0.0)
+RULES    6 freezes a day, 10:00 UTC, 15:00 UTC, 18:00 UTC, 23:00 UTC, 23:30 UTC and 00:00 UTC next day: each card places up to 3 paper tickets per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order EDGE → MODEL → BANKER · this file is re-composed at every tick; a placed ticket never changes, its result does
+STAKING  daily_pct 25% of bank per day, locked per freeze (budget 4.17% per freeze split among its tickets); a placed bet never changes when later freezes add tickets
