@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-10T06:15:21Z",
+  "generated_utc": "2026-12-10T06:51:31Z",
   "run": {
     "candidate_pool": 66,
     "cutoff_utc": "2026-12-10T23:15:00Z",
@@ -28,8 +28,7 @@
         "brier_above_lane_cap": 22,
         "calibration_not_sufficient_for_accas": 22,
         "edge_above_sanity_cap": 7,
-        "non_positive_expected_value_but_model_uncertain": 37,
-        "prior_roi_insufficient_sample": 66,
+        "non_positive_expected_value_but_model_uncertain": 36,
         "worse_than_book": 66
       },
       "calibration_inputs": {
@@ -46,12 +45,12 @@
         "rows_seen": 3684,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-10T06:15:19Z",
+      "earliest_quote_observed_utc": "2026-12-10T06:51:28Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 8,
         "edge_above_sanity_cap": 7,
-        "non_positive_expected_value_but_model_uncertain": 37,
-        "worse_than_book": 14
+        "non_positive_expected_value_but_model_uncertain": 36,
+        "worse_than_book": 15
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-10T06:15:20Z",
@@ -59,22 +58,22 @@
         "n": 66,
         "observed_day": "2026-12-10"
       },
-      "latest_quote_observed_utc": "2026-12-10T06:15:19Z",
+      "latest_quote_observed_utc": "2026-12-10T06:51:28Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 5,
-          "status": "insufficient_sample"
+          "n": 0,
+          "status": "cold_start"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 2,
-          "status": "insufficient_sample"
+          "n": 0,
+          "status": "cold_start"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 9,
-          "status": "insufficient_sample"
+          "n": 0,
+          "status": "cold_start"
         }
       }
     },
@@ -107,7 +106,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "nhl",
-        "reason": "prior ROI non_positive n=16: sample-size gates provisional"
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
       }
     ],
     "lane": "nhl",

@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-10T06:15:58Z",
+  "generated_utc": "2026-12-10T06:52:26Z",
   "run": {
     "candidate_pool": 82,
     "cutoff_utc": "2026-12-10T19:15:00Z",
@@ -30,28 +30,29 @@
         "edge_above_sanity_cap": 8,
         "non_positive_expected_value_but_model_uncertain": 53,
         "price_outside_ticket_band": 7,
-        "prior_roi_not_positive": 82,
         "worse_than_book": 82
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 22,
         "games_excluded_unresolved": 0,
-        "games_included": 8252,
-        "games_offered": 8274,
+        "games_included": 8253,
+        "games_offered": 8275,
         "games_with_unresolved_rows": 0,
         "rows_missing_game_id": 0,
         "rows_no_regulation": 0,
-        "rows_offered": 23920,
+        "rows_offered": 23922,
         "rows_push": 44,
-        "rows_seen": 23964,
+        "rows_seen": 23966,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-10T06:15:30Z",
+      "earliest_quote_observed_utc": "2026-12-10T06:51:44Z",
       "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 19,
         "edge_above_sanity_cap": 5,
+        "non_positive_expected_value_but_model_uncertain": 50,
         "price_outside_ticket_band": 7,
-        "prior_roi_not_positive": 70
+        "worse_than_book": 1
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-10T06:15:45Z",
@@ -59,26 +60,26 @@
         "n": 150,
         "observed_day": "2026-12-10"
       },
-      "latest_quote_observed_utc": "2026-12-10T06:15:30Z",
+      "latest_quote_observed_utc": "2026-12-10T06:51:44Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 16,
-          "status": "non_positive"
+          "n": 0,
+          "status": "cold_start"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 42,
-          "status": "non_positive"
+          "n": 0,
+          "status": "cold_start"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 25,
-          "status": "non_positive"
+          "n": 0,
+          "status": "cold_start"
         }
       }
     },
-    "eligible_legs": 0,
+    "eligible_legs": 70,
     "forecasts": 150,
     "games": 73,
     "gaps": [
@@ -546,7 +547,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "ncaa_m",
-        "reason": "prior ROI non_positive n=83: sample-size gates provisional"
+        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
       }
     ],
     "lane": "ncaa_m",
@@ -559,7 +560,7 @@
       "spread",
       "total"
     ],
-    "tickets": 0
+    "tickets": 3
   },
   "schema_version": "bullion.lane_run"
 }
