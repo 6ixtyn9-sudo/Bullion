@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-10_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-10T22:15:43Z",
+  "generated_utc": "2026-12-10T23:15:39Z",
   "run": {
     "candidate_pool": 78,
     "cutoff_utc": "2026-12-10T23:15:00Z",
@@ -27,8 +27,8 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 52,
         "calibration_not_sufficient_for_accas": 52,
-        "edge_above_sanity_cap": 14,
-        "non_positive_expected_value_but_model_uncertain": 48,
+        "edge_above_sanity_cap": 13,
+        "non_positive_expected_value_but_model_uncertain": 47,
         "price_outside_ticket_band": 5,
         "worse_than_book": 78
       },
@@ -46,21 +46,22 @@
         "rows_seen": 4726,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-10T22:15:38Z",
+      "cutoff_margin_minutes": 0.6,
+      "earliest_quote_observed_utc": "2026-12-10T23:15:36Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 11,
-        "edge_above_sanity_cap": 12,
-        "non_positive_expected_value_but_model_uncertain": 46,
+        "calibration_not_sufficient_for_accas": 13,
+        "edge_above_sanity_cap": 11,
+        "non_positive_expected_value_but_model_uncertain": 45,
         "price_outside_ticket_band": 5,
         "worse_than_book": 4
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-10T06:15:28Z",
-        "latest_created_utc": "2026-12-10T22:15:40Z",
-        "n": 256,
+        "latest_created_utc": "2026-12-10T23:15:37Z",
+        "n": 264,
         "observed_day": "2026-12-10"
       },
-      "latest_quote_observed_utc": "2026-12-10T22:15:38Z",
+      "latest_quote_observed_utc": "2026-12-10T23:15:36Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -79,7 +80,7 @@
         }
       }
     },
-    "eligible_legs": 61,
+    "eligible_legs": 62,
     "forecasts": 156,
     "games": 13,
     "gaps": [
@@ -91,10 +92,10 @@
       }
     ],
     "lane": "nba",
-    "reason": "decision cutoff 2026-12-10T23:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/nba/auto_tickets_2026-12-10_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",
