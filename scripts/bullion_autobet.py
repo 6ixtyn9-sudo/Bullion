@@ -27,7 +27,7 @@ Selection (dynamic, walk-forward, nothing hard-coded):
     BANKER 3 favourites market 60%+
     EDGE   only legs clearing the bar; no bet until a cell has proven an edge (z>=3)
 
-  Five freezes a day: 10:00, 15:00, 18:00, 23:00, 24:00 UTC (24 = 00:00 next day).
+  Six freezes a day: 10:00, 15:00, 18:00, 23:00, 23:30, 24:00 UTC (24 = 00:00 next day).
   At each freeze, from legs frozen by then and still to tip after it, each
   card places up to --tickets-per-freeze tickets (default 3, matches per-lane limit);
   no game on two tickets in a day. Early date
@@ -68,6 +68,7 @@ FREEZES: Tuple[Tuple[str, str], ...] = (
     ("afternoon", "afternoon_freeze_hour"),
     ("prime", "prime_freeze_hour"),
     ("evening", "evening_freeze_hour"),
+    ("night", "night_freeze_hour"),
     ("late", "late_freeze_hour"),
 )
 BANKER_MIN_P = 0.60
@@ -97,9 +98,10 @@ class Rule:
     afternoon_freeze_hour: int = 15
     prime_freeze_hour: int = 18
     evening_freeze_hour: int = 23
+    night_freeze_hour: float = 23.5
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, late_freeze_hour: int = 24):
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24):
         self.min_ev = min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
@@ -118,11 +120,17 @@ class Rule:
         self.afternoon_freeze_hour = afternoon_freeze_hour
         self.prime_freeze_hour = prime_freeze_hour
         self.evening_freeze_hour = evening_freeze_hour
+        self.night_freeze_hour = night_freeze_hour
         self.late_freeze_hour = late_freeze_hour
 
     def freeze_at(self, name: str, date: str) -> datetime:
         field = dict(FREEZES)[name]
-        return datetime.fromisoformat(date).replace(tzinfo=timezone.utc) + timedelta(hours=getattr(self, field))
+        hrs = float(getattr(self, field))
+        base = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
+        # support half-hour freezes like 23.5 = 23:30
+        whole = int(hrs)
+        frac = hrs - whole
+        return base + timedelta(hours=whole, minutes=int(round(frac*60)))
 
 
 class CellStat:
@@ -412,8 +420,10 @@ def _number_word(n: int) -> str:
     return {2: "two", 3: "three", 4: "four"}.get(n, str(n))
 
 
-def _freeze_label(hour: int) -> str:
-    clock = f"{hour % 24:02d}:00"
+def _freeze_label(hour: float) -> str:
+    h = int(hour) % 24
+    m = int(round((hour - int(hour))*60))
+    clock = f"{h:02d}:{m:02d}"
     return f"{clock} UTC next day" if hour >= 24 else f"{clock} UTC"
 
 
@@ -670,13 +680,14 @@ def main(argv=None) -> None:
     parser.add_argument("--allow-singles", action=argparse.BooleanOptionalAction, default=Rule.allow_singles)
     parser.add_argument("--midday-freeze-hour", type=int, default=Rule.midday_freeze_hour)
     parser.add_argument("--afternoon-freeze-hour", type=int, default=Rule.afternoon_freeze_hour)
-    parser.add_argument("--prime-freeze-hour", type=int, default=Rule.prime_freeze_hour)
+    parser.add_argument("--prime-freeze-hour", type=float, default=Rule.prime_freeze_hour)
     parser.add_argument("--evening-freeze-hour", type=int, default=Rule.evening_freeze_hour)
+    parser.add_argument("--night-freeze-hour", type=float, default=Rule.night_freeze_hour)
     parser.add_argument("--late-freeze-hour", type=int, default=Rule.late_freeze_hour)
     parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
-    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, late_freeze_hour=args.late_freeze_hour)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour)
     localdata = Path(args.localdata)
     pool, _ = load_pool(localdata, rule)
     if not pool:
