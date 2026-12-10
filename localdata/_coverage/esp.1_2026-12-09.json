@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-09_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T17:36:03Z",
+  "generated_utc": "2026-12-09T21:15:21Z",
   "run": {
     "candidate_pool": 0,
     "cutoff_utc": null,
@@ -46,6 +46,11 @@
         "n": 7,
         "observed_day": "2026-12-09"
       },
+      "frozen_scan_pool": {
+        "legs_total": 0,
+        "sample": [],
+        "sample_size": 0
+      },
       "prior_roi_bands": {}
     },
     "eligible_legs": 0,
@@ -57,7 +62,7 @@
         "game_id": "401882849",
         "league": "esp.1",
         "reason": "no odds offers on event",
-        "state": "unknown"
+        "state": "final"
       },
       {
         "field": "gate.provisional_cold_start",
@@ -67,10 +72,10 @@
       }
     ],
     "lane": "esp.1",
-    "reason": "no scheduled fixtures on the requested day",
+    "reason": "2026-12-09 already frozen under a write-once receipt",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "no_slate",
+    "status": "already_frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
