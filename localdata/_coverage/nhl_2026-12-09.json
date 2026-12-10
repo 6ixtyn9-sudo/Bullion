@@ -18,19 +18,13 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-09T23:15:21Z",
+  "generated_utc": "2026-12-10T04:51:18Z",
   "run": {
-    "candidate_pool": 18,
-    "cutoff_utc": "2026-12-09T23:15:00Z",
+    "candidate_pool": 0,
+    "cutoff_utc": null,
     "day": "2026-12-09",
     "diagnostics": {
-      "any_blocker_counts": {
-        "brier_above_lane_cap": 6,
-        "calibration_not_sufficient_for_accas": 6,
-        "non_positive_expected_value_but_model_uncertain": 10,
-        "prior_roi_insufficient_sample": 18,
-        "worse_than_book": 18
-      },
+      "any_blocker_counts": {},
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 3,
@@ -45,39 +39,22 @@
         "rows_seen": 3666,
         "rows_unresolved": 0
       },
-      "cutoff_margin_minutes": 0.32,
-      "earliest_quote_observed_utc": "2026-12-09T23:15:19Z",
-      "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 6,
-        "worse_than_book": 12
-      },
+      "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-09T05:22:39Z",
         "latest_created_utc": "2026-12-09T05:22:39Z",
         "n": 18,
         "observed_day": "2026-12-09"
       },
-      "latest_quote_observed_utc": "2026-12-09T23:15:19Z",
-      "prior_roi_bands": {
-        "moneyline": {
-          "minimum_samples": 10,
-          "n": 3,
-          "status": "insufficient_sample"
-        },
-        "spread": {
-          "minimum_samples": 10,
-          "n": 2,
-          "status": "insufficient_sample"
-        },
-        "total": {
-          "minimum_samples": 10,
-          "n": 7,
-          "status": "insufficient_sample"
-        }
-      }
+      "frozen_scan_pool": {
+        "legs_total": 0,
+        "sample": [],
+        "sample_size": 0
+      },
+      "prior_roi_bands": {}
     },
     "eligible_legs": 0,
-    "forecasts": 18,
+    "forecasts": 0,
     "games": 13,
     "gaps": [
       {
@@ -149,13 +126,34 @@
         "league": "nhl",
         "reason": "no odds offers on event",
         "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892891",
+        "league": "nhl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892892",
+        "league": "nhl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401892893",
+        "league": "nhl",
+        "reason": "no odds offers on event",
+        "state": "in_progress"
       }
     ],
     "lane": "nhl",
-    "reason": "no qualifying pre-tip ticket at cutoff",
+    "reason": "2026-12-09 already frozen under a write-once receipt",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "frozen_no_bet",
+    "status": "already_frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
