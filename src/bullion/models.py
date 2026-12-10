@@ -70,9 +70,15 @@ def format_sast(value: Any) -> str:
     return local.strftime("%a %Y-%m-%d %H:%M SAST")
 
 
-def sast_cutoff_utc(day: str, hour_sast: int) -> str:
+def sast_cutoff_utc(day: str, hour_sast: float) -> str:
     """UTC instant of ``hour_sast`` on SAST calendar ``day``."""
-    naive = datetime.strptime(day, "%Y-%m-%d").replace(hour=hour_sast, tzinfo=SAST)
+    # support half-hour and next-day (e.g. 23.5 = 23:30, 25.5 = 01:30 next day)
+    base = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=SAST)
+    whole = int(hour_sast)
+    frac = float(hour_sast) - whole
+    # handle overflow beyond 23 (next day)
+    day_offset, hour = divmod(whole, 24)
+    naive = (base + timedelta(days=day_offset)).replace(hour=hour, minute=int(round(frac*60)), second=0, microsecond=0)
     return to_utc_z(naive)
 
 
@@ -124,7 +130,7 @@ class League:
     label: str
     sport: Sport
     espn_path: str  # e.g. "hockey/nhl"
-    cutoff_hour_sast: int
+    cutoff_hour_sast: float
     requires_named_book: bool = True
     research_only: bool = False
     #: Whether ESPN exposes a ``/predictor`` (FPI/BPI) route for this lane.
@@ -186,35 +192,35 @@ class League:
 LEAGUES: Dict[str, League] = {
     league.key: league
     for league in (
-        League("nhl", "NHL", Sport.HOCKEY, "hockey/nhl", cutoff_hour_sast=20),
+        League("nhl", "NHL", Sport.HOCKEY, "hockey/nhl", cutoff_hour_sast=25.5),
         League(
-            "nfl", "NFL", Sport.FOOTBALL, "football/nfl", cutoff_hour_sast=20, predictor=True
+            "nfl", "NFL", Sport.FOOTBALL, "football/nfl", cutoff_hour_sast=25.5, predictor=True
         ),
         League(
             "cfb",
             "CFB",
             Sport.FOOTBALL,
             "football/college-football",
-            cutoff_hour_sast=20,
+            cutoff_hour_sast=25.5,
             predictor=True,
         ),
-        League("eng.1", "Premier League", Sport.SOCCER, "soccer/eng.1", cutoff_hour_sast=16),
-        League("esp.1", "LaLiga", Sport.SOCCER, "soccer/esp.1", cutoff_hour_sast=16),
-        League("ger.1", "Bundesliga", Sport.SOCCER, "soccer/ger.1", cutoff_hour_sast=16),
-        League("ita.1", "Serie A", Sport.SOCCER, "soccer/ita.1", cutoff_hour_sast=16),
-        League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=16),
+        League("eng.1", "Premier League", Sport.SOCCER, "soccer/eng.1", cutoff_hour_sast=19.5),
+        League("esp.1", "LaLiga", Sport.SOCCER, "soccer/esp.1", cutoff_hour_sast=19.5),
+        League("ger.1", "Bundesliga", Sport.SOCCER, "soccer/ger.1", cutoff_hour_sast=19.5),
+        League("ita.1", "Serie A", Sport.SOCCER, "soccer/ita.1", cutoff_hour_sast=19.5),
+        League("fra.1", "Ligue 1", Sport.SOCCER, "soccer/fra.1", cutoff_hour_sast=19.5),
         League("uefa.champions", "UEFA Champions League", Sport.SOCCER, "soccer/uefa.champions",
-               cutoff_hour_sast=16),
-        # SAST split freeze: day lanes (soccer + basketball) at 16:00 SAST
-        # (14:00Z) so you can bet before dinner; night lanes (NHL/NFL/CFB) at
-        # 20:00 SAST (18:00Z) when their prices post. One day freeze + one night
-        # freeze, not a per-league stagger and no 01:15 wake-up.
+               cutoff_hour_sast=19.5),
+        # SAST split freeze: day lanes (soccer + basketball) at 19:30 SAST
+        # (17:30Z) catches UCL 17:15 price; night lanes (NHL/NFL/CFB) at
+        # 01:30 SAST next day (23:30Z) catches NHL 23:16 price. Global
+        # price-arrival fix: p10 0.5-0.7h before tip, so freeze must be <42m before tip.
         League(
             "nba",
             "NBA",
             Sport.BASKETBALL,
             "basketball/nba",
-            cutoff_hour_sast=16,
+            cutoff_hour_sast=19.5,
             predictor=True,
             espn_league_id="46",
         ),
@@ -223,7 +229,7 @@ LEAGUES: Dict[str, League] = {
             "NCAA Men D1",
             Sport.BASKETBALL,
             "basketball/mens-college-basketball",
-            cutoff_hour_sast=16,
+            cutoff_hour_sast=19.5,
             predictor=True,
             espn_league_id="41",
             scoreboard_groups=50,
@@ -234,7 +240,7 @@ LEAGUES: Dict[str, League] = {
             "NCAA Women D1",
             Sport.BASKETBALL,
             "basketball/womens-college-basketball",
-            cutoff_hour_sast=16,
+            cutoff_hour_sast=19.5,
             predictor=True,
             #: Women's D1 is id 54. 42 is the men's NIT-era id some older
             #: references still carry; using it here would silently probe the
@@ -247,7 +253,7 @@ LEAGUES: Dict[str, League] = {
             "WNBA",
             Sport.BASKETBALL,
             "basketball/wnba",
-            cutoff_hour_sast=16,
+            cutoff_hour_sast=19.5,
             predictor=True,
             espn_league_id="59",
             calendar_year_season=True,
