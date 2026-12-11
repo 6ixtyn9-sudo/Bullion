@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T06:15:23Z",
+  "generated_utc": "2026-12-11T10:15:19Z",
   "run": {
     "candidate_pool": 24,
     "cutoff_utc": "2026-12-11T23:15:00Z",
@@ -27,10 +27,11 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 8,
         "calibration_not_sufficient_for_accas": 8,
-        "edge_above_sanity_cap": 2,
-        "non_positive_expected_value_but_model_uncertain": 14,
+        "edge_above_sanity_cap": 3,
+        "non_positive_expected_value_but_model_uncertain": 13,
         "price_outside_ticket_band": 2,
-        "prior_roi_insufficient_sample": 24,
+        "prior_roi_insufficient_sample": 16,
+        "prior_roi_not_positive": 8,
         "worse_than_book": 24
       },
       "calibration_inputs": {
@@ -47,40 +48,41 @@
         "rows_seen": 3752,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T06:15:20Z",
+      "earliest_quote_observed_utc": "2026-12-11T10:15:17Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 2,
-        "edge_above_sanity_cap": 1,
-        "non_positive_expected_value_but_model_uncertain": 14,
+        "edge_above_sanity_cap": 2,
+        "non_positive_expected_value_but_model_uncertain": 9,
         "price_outside_ticket_band": 2,
-        "worse_than_book": 5
+        "prior_roi_not_positive": 8,
+        "worse_than_book": 1
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-11T06:15:22Z",
-        "latest_created_utc": "2026-12-11T06:15:22Z",
-        "n": 24,
+        "latest_created_utc": "2026-12-11T10:15:18Z",
+        "n": 26,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T06:15:20Z",
+      "latest_quote_observed_utc": "2026-12-11T10:15:17Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 3,
+          "n": 9,
           "status": "insufficient_sample"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 0,
+          "n": 7,
           "status": "insufficient_sample"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 3,
-          "status": "insufficient_sample"
+          "n": 11,
+          "status": "non_positive"
         }
       }
     },
-    "eligible_legs": 21,
+    "eligible_legs": 12,
     "forecasts": 24,
     "games": 15,
     "gaps": [
@@ -165,7 +167,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "nhl",
-        "reason": "prior ROI insufficient_sample n=6: sample-size gates provisional"
+        "reason": "prior ROI non_positive n=27: sample-size gates provisional"
       }
     ],
     "lane": "nhl",
@@ -178,7 +180,7 @@
       "spread",
       "total"
     ],
-    "tickets": 2
+    "tickets": 1
   },
   "schema_version": "bullion.lane_run"
 }
