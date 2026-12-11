@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-11_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,20 +18,20 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T14:16:06Z",
+  "generated_utc": "2026-12-11T15:16:07Z",
   "run": {
-    "candidate_pool": 82,
+    "candidate_pool": 84,
     "cutoff_utc": "2026-12-11T15:15:00Z",
     "day": "2026-12-11",
     "diagnostics": {
       "any_blocker_counts": {
         "brier_above_lane_cap": 56,
         "calibration_not_sufficient_for_accas": 56,
-        "edge_above_sanity_cap": 11,
-        "non_positive_expected_value_but_model_uncertain": 59,
-        "price_outside_ticket_band": 16,
-        "prior_roi_not_positive": 82,
-        "worse_than_book": 82
+        "edge_above_sanity_cap": 12,
+        "non_positive_expected_value_but_model_uncertain": 61,
+        "price_outside_ticket_band": 18,
+        "prior_roi_not_positive": 84,
+        "worse_than_book": 84
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
@@ -47,19 +47,20 @@
         "rows_seen": 24222,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T14:15:35Z",
+      "cutoff_margin_minutes": 0.8,
+      "earliest_quote_observed_utc": "2026-12-11T15:15:48Z",
       "first_blocker_counts": {
         "edge_above_sanity_cap": 3,
-        "price_outside_ticket_band": 16,
+        "price_outside_ticket_band": 18,
         "prior_roi_not_positive": 63
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-11T06:15:49Z",
-        "latest_created_utc": "2026-12-11T14:15:49Z",
-        "n": 188,
+        "latest_created_utc": "2026-12-11T15:15:56Z",
+        "n": 204,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T14:15:35Z",
+      "latest_quote_observed_utc": "2026-12-11T15:15:48Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -286,10 +287,10 @@
       }
     ],
     "lane": "ncaa_m",
-    "reason": "decision cutoff 2026-12-11T15:15:00Z not reached; scan only",
+    "reason": "no qualifying pre-tip ticket at cutoff",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [
       "moneyline",
       "spread",
