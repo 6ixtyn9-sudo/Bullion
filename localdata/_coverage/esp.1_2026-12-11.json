@@ -18,20 +18,13 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T19:15:24Z",
+  "generated_utc": "2026-12-11T21:15:33Z",
   "run": {
-    "candidate_pool": 7,
-    "cutoff_utc": "2026-12-11T19:15:00Z",
+    "candidate_pool": 0,
+    "cutoff_utc": null,
     "day": "2026-12-11",
     "diagnostics": {
-      "any_blocker_counts": {
-        "brier_above_lane_cap": 2,
-        "calibration_not_sufficient_for_accas": 4,
-        "edge_above_sanity_cap": 2,
-        "non_positive_expected_value": 2,
-        "non_positive_expected_value_but_model_uncertain": 2,
-        "price_outside_ticket_band": 2
-      },
+      "any_blocker_counts": {},
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 0,
@@ -46,42 +39,22 @@
         "rows_seen": 4591,
         "rows_unresolved": 0
       },
-      "cutoff_margin_minutes": 0.38,
-      "earliest_quote_observed_utc": "2026-12-11T19:15:23Z",
-      "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 1,
-        "edge_above_sanity_cap": 1,
-        "non_positive_expected_value": 1,
-        "non_positive_expected_value_but_model_uncertain": 2,
-        "price_outside_ticket_band": 2
-      },
+      "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-10T22:15:29Z",
         "latest_created_utc": "2026-12-10T22:15:29Z",
         "n": 7,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T19:15:23Z",
-      "prior_roi_bands": {
-        "moneyline": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
-        },
-        "spread": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
-        },
-        "total": {
-          "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
-        }
-      }
+      "frozen_scan_pool": {
+        "legs_total": 0,
+        "sample": [],
+        "sample_size": 0
+      },
+      "prior_roi_bands": {}
     },
-    "eligible_legs": 3,
-    "forecasts": 7,
+    "eligible_legs": 0,
+    "forecasts": 0,
     "games": 1,
     "gaps": [
       {
@@ -92,16 +65,16 @@
       }
     ],
     "lane": "esp.1",
-    "reason": "",
-    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/esp.1/auto_tickets_2026-12-11_decision.json",
+    "reason": "2026-12-11 already frozen under a write-once receipt",
+    "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "frozen_ticket",
+    "status": "already_frozen",
     "ticket_markets": [
       "moneyline",
       "spread",
       "total"
     ],
-    "tickets": 3
+    "tickets": 0
   },
   "schema_version": "bullion.lane_run"
 }
