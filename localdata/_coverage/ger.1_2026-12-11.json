@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-11_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T17:15:25Z",
+  "generated_utc": "2026-12-11T19:15:25Z",
   "run": {
     "candidate_pool": 7,
     "cutoff_utc": "2026-12-11T19:15:00Z",
@@ -45,7 +45,8 @@
         "rows_seen": 4548,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T17:15:24Z",
+      "cutoff_margin_minutes": 0.4,
+      "earliest_quote_observed_utc": "2026-12-11T19:15:24Z",
       "first_blocker_counts": {
         "edge_above_sanity_cap": 3,
         "non_positive_expected_value_but_model_uncertain": 2,
@@ -57,7 +58,7 @@
         "n": 7,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T17:15:24Z",
+      "latest_quote_observed_utc": "2026-12-11T19:15:24Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -88,10 +89,10 @@
       }
     ],
     "lane": "ger.1",
-    "reason": "decision cutoff 2026-12-11T19:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/ger.1/auto_tickets_2026-12-11_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",

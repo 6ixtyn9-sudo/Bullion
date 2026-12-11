@@ -1,17 +1,420 @@
 {
-  "history": [],
+  "history": [
+    {
+      "candidate_pool_outcomes": {},
+      "date": "2026-12-11",
+      "decision_id": "3e3b65c9b8c9ab67bd3a",
+      "frozen_at": "2026-12-11T19:15:24Z",
+      "league": "GER.1",
+      "positions": [
+        {
+          "bookmakers": [
+            "DraftKings"
+          ],
+          "combined_decimal_odds": 1.6666666666666665,
+          "effective_decimal_odds": 1.6667,
+          "estimated_joint_win_probability": 0.450806,
+          "estimated_win_probability": 0.450806,
+          "grade_status": "pending",
+          "leg_count": 1,
+          "leg_outcomes": [
+            null
+          ],
+          "legs": [
+            {
+              "alternative_probabilities": {
+                "away": 0.450806,
+                "home": 0.549194
+              },
+              "away": "Schalke 04",
+              "book": {
+                "book": "DraftKings",
+                "frozen": true,
+                "game_id": "401884704",
+                "line": -0.5,
+                "main_line": true,
+                "market": "spread",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "operational_validation": "probation",
+                "period": "full_game",
+                "pre_match": true,
+                "price_provenance": "named_book",
+                "provider": "espn",
+                "selected_decimal_price": 1.6666666666666665,
+                "side_prices": {
+                  "away": 1.6666666666666665,
+                  "home": 2.1
+                },
+                "source_modified_utc": null,
+                "source_permission": "unresolved"
+              },
+              "bucket": "OK",
+              "calibrated_probability": 0.450806,
+              "calibration": {
+                "base_rate_brier": 0.24143,
+                "beats_book": null,
+                "book_benchmark_implausible": false,
+                "book_benchmark_se": null,
+                "book_benchmark_threshold": null,
+                "book_brier": 0.231943,
+                "brier_cap": 0.25,
+                "brier_delta_vs_book": 0.007261,
+                "brier_delta_vs_open": 0.000256,
+                "brier_population": "all settled rows with outcomes; RAW probabilities; weighted 1/rows_for_game. Gate cap input only - not comparable to book_brier.",
+                "brier_score": 0.239204,
+                "calibration_inputs": {
+                  "games_excluded_no_regulation": 0,
+                  "games_excluded_push_only": 0,
+                  "games_excluded_unresolved": 0,
+                  "games_included": 16,
+                  "games_offered": 16,
+                  "games_with_unresolved_rows": 0,
+                  "rows_missing_game_id": 0,
+                  "rows_no_regulation": 0,
+                  "rows_offered": 38,
+                  "rows_push": 0,
+                  "rows_seen": 38,
+                  "rows_unresolved": 0
+                },
+                "calibration_version": "platt-walkforward",
+                "minimum_samples": 30,
+                "n": 38,
+                "n_book_games": 16,
+                "n_book_games_moved": 15,
+                "n_book_games_open": 16,
+                "n_games": 16,
+                "oos_brier": null,
+                "opening_book_brier": 0.238948,
+                "paired_model_brier": 0.239204,
+                "paired_model_brier_vs_open": 0.239204,
+                "paired_population": "settled fixtures with a usable two-sided devigged pre-tip quote; model side scored fold-fitted out of sample.",
+                "platt": {
+                  "a": 1.0,
+                  "b": 0.0,
+                  "b_by_class": {},
+                  "b_dir": null,
+                  "directional": false,
+                  "per_class": false
+                },
+                "reasons": [
+                  "insufficient_walk_forward_samples"
+                ],
+                "segment": {
+                  "league": "ger.1",
+                  "market": "spread",
+                  "period": "full_game",
+                  "source": "dixon_coles"
+                },
+                "skill_vs_base_rate": 0.009218,
+                "status": "provisional",
+                "sufficient_for_accas": false,
+                "verdict_authority": "brier_delta_vs_book over paired_population, armed at n_book_games >= min_book_brier_games, is the only model-vs-book verdict this repo publishes."
+              },
+              "calibration_version": "platt-walkforward",
+              "date": "2026-12-11",
+              "eligibility": {
+                "acca_eligible": true,
+                "allow_provisional": true,
+                "beats_book": null,
+                "brier_cap": 0.25,
+                "brier_delta_vs_book": 0.007261,
+                "brier_delta_vs_open": 0.000256,
+                "claimed_edge": -0.248657,
+                "cold_start_admitted": true,
+                "edge_implausible": false,
+                "evidence_state": "provisional",
+                "hard_reasons": [],
+                "model_brier": 0.23920446125358558,
+                "n_book_games_moved": 15,
+                "n_book_games_open": 16,
+                "prior_roi_cold_start_provisional": true,
+                "provisional_reasons": [
+                  "non_positive_expected_value_but_model_uncertain",
+                  "calibration_not_sufficient_for_accas"
+                ],
+                "provisional_sample_gate_bypassed": true,
+                "reasons": [
+                  "non_positive_expected_value_but_model_uncertain",
+                  "calibration_not_sufficient_for_accas"
+                ]
+              },
+              "expected_margin": 0.7647,
+              "expected_total": null,
+              "forecast_id": "1d108311a550a9ab7746",
+              "freeze_age_hours": 0.24,
+              "game_id": "401884704",
+              "grade_status": "pending",
+              "home": "Hamburg SV",
+              "league": "ger.1",
+              "line": -0.5,
+              "margin_orientation": "home",
+              "market": "spread",
+              "model": "dixon_coles",
+              "model_fit": {
+                "half_life_days": 240.0,
+                "home_factor": 1.289,
+                "home_factor_max": 1.3214,
+                "iterations": 25,
+                "league_rate": 1.6097,
+                "max_home_margin_edge": 0.45,
+                "n": 768,
+                "ot_home_win_share": null,
+                "posted_line_model_weight": null,
+                "prior_weight": 4.0,
+                "rho": -0.05,
+                "sigma_margin": null,
+                "sigma_total": null,
+                "surface": "dixon_coles"
+              },
+              "outcome": null,
+              "paper_only": true,
+              "period": "full_game",
+              "pick_id": "1d108311a550a9ab7746",
+              "prediction": {
+                "frozen": true,
+                "model": "dixon_coles",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "provider": "espn"
+              },
+              "price_evidence": {
+                "book": "DraftKings",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "selected_decimal_price": 1.6666666666666665
+              },
+              "prior_heavy": false,
+              "push_probability": 0.0,
+              "raw_probability": 0.450806,
+              "role": null,
+              "scheduled_utc": "2026-12-11T19:30:00Z",
+              "selection": "away",
+              "source": "dixon_coles",
+              "training_outcome_rows": 38
+            }
+          ],
+          "paper_only": true,
+          "profit_units": null,
+          "provisional_leg_count": 1,
+          "provisional_sample_gate_bypassed": true,
+          "publication_index": 1,
+          "push_legs": 0,
+          "ranking_status": "single_fallback_cold_start",
+          "stake_units": 12.5,
+          "ticket_id": "single-1d108311a550a9ab7746",
+          "ticket_type": "single",
+          "unresolved_legs": 1
+        },
+        {
+          "bookmakers": [
+            "DraftKings"
+          ],
+          "combined_decimal_odds": 1.6896551724137931,
+          "effective_decimal_odds": 1.6897,
+          "estimated_joint_win_probability": 0.399003,
+          "estimated_win_probability": 0.399003,
+          "grade_status": "pending",
+          "leg_count": 1,
+          "leg_outcomes": [
+            null
+          ],
+          "legs": [
+            {
+              "alternative_probabilities": {
+                "over": 0.399003,
+                "under": 0.600997
+              },
+              "away": "Schalke 04",
+              "book": {
+                "book": "DraftKings",
+                "frozen": true,
+                "game_id": "401884704",
+                "line": 2.5,
+                "main_line": true,
+                "market": "total",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "operational_validation": "probation",
+                "period": "full_game",
+                "pre_match": true,
+                "price_provenance": "named_book",
+                "provider": "espn",
+                "selected_decimal_price": 1.6896551724137931,
+                "side_prices": {
+                  "over": 1.6896551724137931,
+                  "under": 2.15
+                },
+                "source_modified_utc": null,
+                "source_permission": "unresolved"
+              },
+              "bucket": "OK",
+              "calibrated_probability": 0.399003,
+              "calibration": {
+                "base_rate_brier": 0.246094,
+                "beats_book": null,
+                "book_benchmark_implausible": false,
+                "book_benchmark_se": null,
+                "book_benchmark_threshold": null,
+                "book_brier": 0.224103,
+                "brier_cap": 0.25,
+                "brier_delta_vs_book": 0.009969,
+                "brier_delta_vs_open": 0.013095,
+                "brier_population": "all settled rows with outcomes; RAW probabilities; weighted 1/rows_for_game. Gate cap input only - not comparable to book_brier.",
+                "brier_score": 0.234072,
+                "calibration_inputs": {
+                  "games_excluded_no_regulation": 0,
+                  "games_excluded_push_only": 0,
+                  "games_excluded_unresolved": 0,
+                  "games_included": 16,
+                  "games_offered": 16,
+                  "games_with_unresolved_rows": 0,
+                  "rows_missing_game_id": 0,
+                  "rows_no_regulation": 0,
+                  "rows_offered": 32,
+                  "rows_push": 0,
+                  "rows_seen": 32,
+                  "rows_unresolved": 0
+                },
+                "calibration_version": "platt-walkforward",
+                "minimum_samples": 30,
+                "n": 32,
+                "n_book_games": 16,
+                "n_book_games_moved": 14,
+                "n_book_games_open": 16,
+                "n_games": 16,
+                "oos_brier": null,
+                "opening_book_brier": 0.220977,
+                "paired_model_brier": 0.234072,
+                "paired_model_brier_vs_open": 0.234072,
+                "paired_population": "settled fixtures with a usable two-sided devigged pre-tip quote; model side scored fold-fitted out of sample.",
+                "platt": {
+                  "a": 1.0,
+                  "b": 0.0,
+                  "b_by_class": {},
+                  "b_dir": null,
+                  "directional": false,
+                  "per_class": false
+                },
+                "reasons": [
+                  "insufficient_walk_forward_samples"
+                ],
+                "segment": {
+                  "league": "ger.1",
+                  "market": "total",
+                  "period": "full_game",
+                  "source": "dixon_coles"
+                },
+                "skill_vs_base_rate": 0.048849,
+                "status": "provisional",
+                "sufficient_for_accas": false,
+                "verdict_authority": "brier_delta_vs_book over paired_population, armed at n_book_games >= min_book_brier_games, is the only model-vs-book verdict this repo publishes."
+              },
+              "calibration_version": "platt-walkforward",
+              "date": "2026-12-11",
+              "eligibility": {
+                "acca_eligible": true,
+                "allow_provisional": true,
+                "beats_book": null,
+                "brier_cap": 0.25,
+                "brier_delta_vs_book": 0.009969,
+                "brier_delta_vs_open": 0.013095,
+                "claimed_edge": -0.325823,
+                "cold_start_admitted": true,
+                "edge_implausible": false,
+                "evidence_state": "provisional",
+                "hard_reasons": [],
+                "model_brier": 0.2340722747962671,
+                "n_book_games_moved": 14,
+                "n_book_games_open": 16,
+                "prior_roi_cold_start_provisional": true,
+                "provisional_reasons": [
+                  "non_positive_expected_value_but_model_uncertain",
+                  "calibration_not_sufficient_for_accas"
+                ],
+                "provisional_sample_gate_bypassed": true,
+                "reasons": [
+                  "non_positive_expected_value_but_model_uncertain",
+                  "calibration_not_sufficient_for_accas"
+                ]
+              },
+              "expected_margin": null,
+              "expected_total": 2.2813,
+              "forecast_id": "53b33ee00a074138f275",
+              "freeze_age_hours": 0.24,
+              "game_id": "401884704",
+              "grade_status": "pending",
+              "home": "Hamburg SV",
+              "league": "ger.1",
+              "line": 2.5,
+              "margin_orientation": "home",
+              "market": "total",
+              "model": "dixon_coles",
+              "model_fit": {
+                "half_life_days": 240.0,
+                "home_factor": 1.289,
+                "home_factor_max": 1.3214,
+                "iterations": 25,
+                "league_rate": 1.6097,
+                "max_home_margin_edge": 0.45,
+                "n": 768,
+                "ot_home_win_share": null,
+                "posted_line_model_weight": null,
+                "prior_weight": 4.0,
+                "rho": -0.05,
+                "sigma_margin": null,
+                "sigma_total": null,
+                "surface": "dixon_coles"
+              },
+              "outcome": null,
+              "paper_only": true,
+              "period": "full_game",
+              "pick_id": "53b33ee00a074138f275",
+              "prediction": {
+                "frozen": true,
+                "model": "dixon_coles",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "provider": "espn"
+              },
+              "price_evidence": {
+                "book": "DraftKings",
+                "observed_utc": "2026-12-11T19:15:24Z",
+                "selected_decimal_price": 1.6896551724137931
+              },
+              "prior_heavy": false,
+              "push_probability": 0.0,
+              "raw_probability": 0.399003,
+              "role": null,
+              "scheduled_utc": "2026-12-11T19:30:00Z",
+              "selection": "over",
+              "source": "dixon_coles",
+              "training_outcome_rows": 32
+            }
+          ],
+          "paper_only": true,
+          "profit_units": null,
+          "provisional_leg_count": 1,
+          "provisional_sample_gate_bypassed": true,
+          "publication_index": 2,
+          "push_legs": 0,
+          "ranking_status": "single_fallback_cold_start",
+          "stake_units": 12.5,
+          "ticket_id": "single-53b33ee00a074138f275",
+          "ticket_type": "single",
+          "unresolved_legs": 1
+        }
+      ],
+      "status": "frozen"
+    }
+  ],
   "hit_rate": null,
   "league": "GER.1",
   "losses": 0,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 0,
+  "pending_positions": 2,
   "profit_units": 0,
   "pushes": 0,
   "roi": null,
   "schema_version": "magolide.paper_ticket_performance",
   "settled_positions": 0,
   "settled_stake_units": 0,
-  "stake_policy": "flat_one_paper_unit_per_position_no_refill_no_real_money",
+  "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 0
 }

@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-11_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T17:15:28Z",
+  "generated_utc": "2026-12-11T19:15:28Z",
   "run": {
     "candidate_pool": 7,
     "cutoff_utc": "2026-12-11T19:15:00Z",
@@ -26,9 +26,9 @@
     "diagnostics": {
       "any_blocker_counts": {
         "calibration_not_sufficient_for_accas": 4,
-        "edge_above_sanity_cap": 2,
+        "edge_above_sanity_cap": 1,
         "non_positive_expected_value": 2,
-        "non_positive_expected_value_but_model_uncertain": 2,
+        "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 2
       },
       "calibration_inputs": {
@@ -45,12 +45,12 @@
         "rows_seen": 4536,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T17:15:27Z",
+      "cutoff_margin_minutes": 0.45,
+      "earliest_quote_observed_utc": "2026-12-11T19:15:27Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 1,
-        "edge_above_sanity_cap": 1,
         "non_positive_expected_value": 1,
-        "non_positive_expected_value_but_model_uncertain": 2,
+        "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 2
       },
       "forecast_arrival": {
@@ -59,7 +59,7 @@
         "n": 7,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T17:15:27Z",
+      "latest_quote_observed_utc": "2026-12-11T19:15:27Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -78,7 +78,7 @@
         }
       }
     },
-    "eligible_legs": 3,
+    "eligible_legs": 4,
     "forecasts": 7,
     "games": 1,
     "gaps": [
@@ -90,10 +90,10 @@
       }
     ],
     "lane": "fra.1",
-    "reason": "decision cutoff 2026-12-11T19:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/fra.1/auto_tickets_2026-12-11_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",
