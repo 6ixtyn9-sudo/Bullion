@@ -1,8 +1,8 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-11_decision.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T22:15:35Z",
+  "generated_utc": "2026-12-11T23:15:27Z",
   "run": {
     "candidate_pool": 6,
     "cutoff_utc": "2026-12-11T23:15:00Z",
@@ -45,7 +45,8 @@
         "rows_seen": 4990,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T22:15:31Z",
+      "cutoff_margin_minutes": 0.4,
+      "earliest_quote_observed_utc": "2026-12-11T23:15:24Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 2,
         "non_positive_expected_value_but_model_uncertain": 3,
@@ -57,7 +58,7 @@
         "n": 24,
         "observed_day": "2026-12-11"
       },
-      "latest_quote_observed_utc": "2026-12-11T22:15:31Z",
+      "latest_quote_observed_utc": "2026-12-11T23:15:24Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -179,10 +180,10 @@
       }
     ],
     "lane": "nba",
-    "reason": "decision cutoff 2026-12-11T23:15:00Z not reached; scan only",
-    "receipt_path": null,
+    "reason": "",
+    "receipt_path": "/home/runner/work/Bullion/Bullion/localdata/nba/auto_tickets_2026-12-11_decision.json",
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_ticket",
     "ticket_markets": [
       "moneyline",
       "spread",

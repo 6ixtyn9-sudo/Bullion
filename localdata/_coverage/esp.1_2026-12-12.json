@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-11T22:15:25Z",
+  "generated_utc": "2026-12-11T23:15:20Z",
   "run": {
     "candidate_pool": 28,
     "cutoff_utc": "2026-12-12T12:15:00Z",
@@ -29,29 +29,30 @@
         "calibration_not_sufficient_for_accas": 16,
         "edge_above_sanity_cap": 1,
         "non_positive_expected_value": 9,
-        "non_positive_expected_value_but_model_uncertain": 12,
-        "price_outside_ticket_band": 8
+        "non_positive_expected_value_but_model_uncertain": 11,
+        "price_outside_ticket_band": 8,
+        "prior_roi_insufficient_sample": 8
       },
       "calibration_inputs": {
         "games_excluded_no_regulation": 0,
         "games_excluded_push_only": 0,
         "games_excluded_unresolved": 0,
-        "games_included": 758,
-        "games_offered": 758,
+        "games_included": 759,
+        "games_offered": 759,
         "games_with_unresolved_rows": 0,
         "rows_missing_game_id": 0,
         "rows_no_regulation": 0,
-        "rows_offered": 4591,
+        "rows_offered": 4598,
         "rows_push": 0,
-        "rows_seen": 4591,
+        "rows_seen": 4598,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-11T22:15:24Z",
+      "earliest_quote_observed_utc": "2026-12-11T23:15:19Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 4,
+        "calibration_not_sufficient_for_accas": 5,
         "eligible": 1,
         "non_positive_expected_value": 3,
-        "non_positive_expected_value_but_model_uncertain": 12,
+        "non_positive_expected_value_but_model_uncertain": 11,
         "price_outside_ticket_band": 8
       },
       "forecast_arrival": {
@@ -60,7 +61,7 @@
         "n": 28,
         "observed_day": "2026-12-12"
       },
-      "latest_quote_observed_utc": "2026-12-11T22:15:24Z",
+      "latest_quote_observed_utc": "2026-12-11T23:15:19Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
@@ -69,8 +70,8 @@
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 0,
-          "status": "cold_start"
+          "n": 1,
+          "status": "insufficient_sample"
         },
         "total": {
           "minimum_samples": 10,
@@ -94,7 +95,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "esp.1",
-        "reason": "prior ROI cold_start n=0: sample-size gates provisional"
+        "reason": "prior ROI insufficient_sample n=1: sample-size gates provisional"
       }
     ],
     "lane": "esp.1",
