@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-12T05:25:10Z",
+  "generated_utc": "2026-12-12T06:15:46Z",
   "run": {
     "candidate_pool": 48,
     "cutoff_utc": "2026-12-12T21:15:00Z",
@@ -27,10 +27,10 @@
       "any_blocker_counts": {
         "brier_above_lane_cap": 32,
         "calibration_not_sufficient_for_accas": 32,
-        "edge_above_sanity_cap": 3,
-        "non_positive_expected_value_but_model_uncertain": 29,
+        "edge_above_sanity_cap": 4,
+        "non_positive_expected_value_but_model_uncertain": 28,
         "price_outside_ticket_band": 1,
-        "prior_roi_insufficient_sample": 48,
+        "prior_roi_insufficient_sample": 32,
         "worse_than_book": 48
       },
       "calibration_inputs": {
@@ -47,40 +47,40 @@
         "rows_seen": 5014,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-12T05:25:07Z",
+      "earliest_quote_observed_utc": "2026-12-12T06:15:43Z",
       "first_blocker_counts": {
-        "calibration_not_sufficient_for_accas": 12,
-        "edge_above_sanity_cap": 3,
-        "non_positive_expected_value_but_model_uncertain": 28,
+        "calibration_not_sufficient_for_accas": 11,
+        "edge_above_sanity_cap": 4,
+        "non_positive_expected_value_but_model_uncertain": 27,
         "price_outside_ticket_band": 1,
-        "worse_than_book": 4
+        "worse_than_book": 5
       },
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-12T05:25:08Z",
-        "latest_created_utc": "2026-12-12T05:25:08Z",
-        "n": 96,
+        "latest_created_utc": "2026-12-12T06:15:44Z",
+        "n": 116,
         "observed_day": "2026-12-12"
       },
-      "latest_quote_observed_utc": "2026-12-12T05:25:07Z",
+      "latest_quote_observed_utc": "2026-12-12T06:15:43Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 4,
+          "n": 5,
           "status": "insufficient_sample"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 9,
-          "status": "insufficient_sample"
+          "n": 10,
+          "status": "positive"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 4,
+          "n": 5,
           "status": "insufficient_sample"
         }
       }
     },
-    "eligible_legs": 44,
+    "eligible_legs": 43,
     "forecasts": 96,
     "games": 9,
     "gaps": [
@@ -95,7 +95,7 @@
         "field": "gate.provisional_cold_start",
         "game_id": "",
         "league": "nba",
-        "reason": "prior ROI positive n=17: sample-size gates provisional"
+        "reason": "prior ROI positive n=20: sample-size gates provisional"
       }
     ],
     "lane": "nba",
