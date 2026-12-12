@@ -606,7 +606,15 @@
       "status": "frozen"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "04dc2b59a858916f69c4": "win",
+        "166f3895b157cc073056": "win",
+        "2b01833747153d6ccb1a": "loss",
+        "2d07a51d23276fc709d2": "loss",
+        "a6e4228cae2f5ff864aa": "loss",
+        "c2880519152424dcb1d6": "loss",
+        "d96698c6c0fdf0549b78": "win"
+      },
       "date": "2026-12-12",
       "decision_id": "e6db1daad016b7844aec",
       "frozen_at": "2026-12-12T15:15:27Z",
@@ -984,10 +992,10 @@
           "combined_decimal_odds": 4.5111,
           "effective_decimal_odds": 4.5111,
           "estimated_joint_win_probability": 0.25550491,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
+            "loss",
             null
           ],
           "legs": [
@@ -1116,7 +1124,7 @@
               "forecast_id": "a6e4228cae2f5ff864aa",
               "freeze_age_hours": 0.99,
               "game_id": "401876370",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Paris Saint-Germain",
               "league": "fra.1",
               "line": -1.5,
@@ -1139,7 +1147,7 @@
                 "sigma_total": null,
                 "surface": "dixon_coles"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "a6e4228cae2f5ff864aa",
@@ -1334,7 +1342,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -13.405833,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 2,
@@ -1343,28 +1351,28 @@
           "stake_units": 13.405833,
           "ticket_id": "5853b264c032134d438b",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.6666666666666666,
+  "hit_rate": 0.5,
   "league": "FRA.1",
-  "losses": 1,
+  "losses": 2,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 2,
-  "profit_units": 7.246377,
+  "pending_positions": 1,
+  "profit_units": -6.159456,
   "pushes": 0,
-  "roi": 0.28985509159420364,
+  "roi": -0.16037814256959726,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.271195,
-  "selected_leg_brier_delta": -0.04358,
-  "selected_leg_model_brier": 0.227615,
-  "selected_leg_n": 3,
-  "settled_positions": 3,
-  "settled_stake_units": 24.999999,
+  "selected_leg_book_brier": 0.292362,
+  "selected_leg_brier_delta": -0.015038,
+  "selected_leg_model_brier": 0.277324,
+  "selected_leg_n": 4,
+  "settled_positions": 4,
+  "settled_stake_units": 38.405832,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 2
 }
