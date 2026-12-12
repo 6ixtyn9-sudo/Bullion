@@ -1,0 +1,43 @@
+BULLION AUTO TICKETS · 2026-12-12
+=================================
+
+EDGE · only legs whose lane/market has proven an edge over the market; otherwise no bet
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon · no bet — nothing proven yet
+  prime · no bet — nothing frozen by 18:00 UTC was still to tip
+  evening · no bet — nothing frozen by 23:00 UTC was still to tip
+  night · no bet — nothing frozen by 23:30 UTC was still to tip
+  late · no bet — nothing frozen by 00:00 UTC next day was still to tip
+  RECORD  4 days · no tickets · bank 100.000u
+
+MODEL · the model's most confident calls, one per game, up to 5 legs, combined odds ≤ 5.00
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon #1 · 2 legs @ 3.226 · 1.805u · RESULT ⏳ pending
+  esp.1   Real Betis vs Racing Santander  SPREAD -1.5 AWAY    @1.690  DraftKings  · ⏳ PENDING
+  ita.1   Lecce vs Sassuolo               TOTAL +2.5 UNDER    @1.909  DraftKings  · ⏳ PENDING
+  afternoon #2 · 2 legs @ 4.091 · 1.805u · RESULT ⏳ pending
+  esp.1   Villarreal vs Rayo Vallecano    TOTAL +3.5 UNDER    @1.741  DraftKings  · ⏳ PENDING
+  ita.1   Como vs Bologna                 SPREAD -0.5 AWAY    @2.350  DraftKings  · ⏳ PENDING
+  prime · no bet — nothing frozen by 18:00 UTC was still to tip
+  evening · no bet — nothing frozen by 23:00 UTC was still to tip
+  night · no bet — nothing frozen by 23:30 UTC was still to tip
+  late · no bet — nothing frozen by 00:00 UTC next day was still to tip
+  RECORD  4 days · 22 tickets · 3 won, 17 lost, 2 open · bank 86.661u
+
+BANKER · a market baseline, not a model: favourites at 60%+ market chance, 3 per ticket, expected to lose the vig
+  midday · no bet — nothing frozen by 10:00 UTC was still to tip
+  afternoon · no bet — no favourite at 60%+ left
+  prime · no bet — nothing frozen by 18:00 UTC was still to tip
+  evening · no bet — nothing frozen by 23:00 UTC was still to tip
+  night · no bet — nothing frozen by 23:30 UTC was still to tip
+  late · no bet — nothing frozen by 00:00 UTC next day was still to tip
+  RECORD  4 days · 6 tickets · 1 won, 5 lost, 0 open · bank 91.273u
+
+CLOSEST TO PROVING AN EDGE
+  nba / total             14 games  hit 59.1% vs market 49.9% ±13.4   ~253 games to go
+  uefa.champions / moneyline   9 games  hit 40.0% vs market 33.8% ±15.8   ~509 games to go
+  uefa.champions / total   9 games  hit 52.9% vs market 49.5% ±16.7   ~1,867 games to go
+
+TODAY    45 eligible leg(s): odds ≥ 1.30, claimed value ≤ 15% · edge bar 2.5% (a = 1.27) · τ 4.0 pts is a stated prior (cells so far say ≈0.0)
+RULES    6 freezes a day, 10:00 UTC, 15:00 UTC, 18:00 UTC, 23:00 UTC, 23:30 UTC and 00:00 UTC next day: each card places up to 3 paper tickets per freeze from legs frozen by then and still to tip; singles allowed, one game per ticket, cards picking in order EDGE → MODEL → BANKER · this file is re-composed at every tick; a placed ticket never changes, its result does
+STAKING  daily_pct 25% of bank per day, locked per freeze (budget 4.17% per freeze split among its tickets); a placed bet never changes when later freezes add tickets
