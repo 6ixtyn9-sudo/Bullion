@@ -1,0 +1,114 @@
+{
+  "decision": {
+    "card_name": null,
+    "card_present": false,
+    "post_freeze": false
+  },
+  "gate": {
+    "allow_provisional": false,
+    "brier_cap": 0.25,
+    "brier_cap_three_way": 0.22,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
+    "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
+    "min_leg_odds": 1.2,
+    "min_roi_samples": 10,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
+    "require_named_book": true
+  },
+  "generated_utc": "2026-12-12T05:25:10Z",
+  "run": {
+    "candidate_pool": 48,
+    "cutoff_utc": "2026-12-12T21:15:00Z",
+    "day": "2026-12-12",
+    "diagnostics": {
+      "any_blocker_counts": {
+        "brier_above_lane_cap": 32,
+        "calibration_not_sufficient_for_accas": 32,
+        "edge_above_sanity_cap": 3,
+        "non_positive_expected_value_but_model_uncertain": 29,
+        "price_outside_ticket_band": 1,
+        "prior_roi_insufficient_sample": 48,
+        "worse_than_book": 48
+      },
+      "calibration_inputs": {
+        "games_excluded_no_regulation": 0,
+        "games_excluded_push_only": 4,
+        "games_excluded_unresolved": 0,
+        "games_included": 1716,
+        "games_offered": 1720,
+        "games_with_unresolved_rows": 0,
+        "rows_missing_game_id": 0,
+        "rows_no_regulation": 0,
+        "rows_offered": 5006,
+        "rows_push": 8,
+        "rows_seen": 5014,
+        "rows_unresolved": 0
+      },
+      "earliest_quote_observed_utc": "2026-12-12T05:25:07Z",
+      "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 12,
+        "edge_above_sanity_cap": 3,
+        "non_positive_expected_value_but_model_uncertain": 28,
+        "price_outside_ticket_band": 1,
+        "worse_than_book": 4
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-12T05:25:08Z",
+        "latest_created_utc": "2026-12-12T05:25:08Z",
+        "n": 96,
+        "observed_day": "2026-12-12"
+      },
+      "latest_quote_observed_utc": "2026-12-12T05:25:07Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 10,
+          "n": 4,
+          "status": "insufficient_sample"
+        },
+        "spread": {
+          "minimum_samples": 10,
+          "n": 9,
+          "status": "insufficient_sample"
+        },
+        "total": {
+          "minimum_samples": 10,
+          "n": 4,
+          "status": "insufficient_sample"
+        }
+      }
+    },
+    "eligible_legs": 44,
+    "forecasts": 96,
+    "games": 9,
+    "gaps": [
+      {
+        "field": "pickcenter",
+        "game_id": "401909456",
+        "league": "nba",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "gate.provisional_cold_start",
+        "game_id": "",
+        "league": "nba",
+        "reason": "prior ROI positive n=17: sample-size gates provisional"
+      }
+    ],
+    "lane": "nba",
+    "reason": "decision cutoff 2026-12-12T21:15:00Z not reached; scan only",
+    "receipt_path": null,
+    "refreshed_finals": 0,
+    "status": "pre_cutoff_scan",
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 3
+  },
+  "schema_version": "bullion.lane_run"
+}
