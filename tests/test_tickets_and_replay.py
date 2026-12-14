@@ -2558,6 +2558,108 @@ def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
     ]
 
 
+def test_staleness_is_measured_from_the_newest_settled_row():
+    """A verdict ages with its evidence, and says so."""
+    as_of = "2026-12-14"
+    rows = [("2026-12-01", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
+    band = roi_band(rows, as_of_day=as_of)
+    assert band["status"] == "non_positive"
+    assert band["newest_day"] == "2026-12-02"
+    assert band["age_days"] == 12
+    assert band["stale"] is True
+
+    fresh = roi_band(rows + [("2026-12-13", 1.90, "win")], as_of_day=as_of)
+    assert fresh["newest_day"] == "2026-12-13"
+    assert fresh["age_days"] == 1
+    assert fresh["stale"] is False
+
+
+def test_a_stale_band_admits_a_flagged_probe_instead_of_refusing():
+    """A frozen band is a statement about the past; the lane may test today.
+
+    ncaa_m's spread band is 20 rows from a single day, all of them older than
+    the 7-day staleness line, so the shrunk ROI can only walk toward zero from
+    below and the hard refusal has no way back. The probe is the way back, and
+    it is named on the row.
+    """
+    stale = {
+        "status": "non_positive",
+        "n": 20,
+        "roi": -0.033,
+        "weight": 17.8,
+        "stale": True,
+        "age_days": 12,
+        "newest_day": "2026-12-02",
+    }
+    eligibility = _scored_eligibility(prior_roi=stale)
+    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
+    assert "prior_roi_stale_probe" in eligibility["reasons"]
+    assert "prior_roi_not_positive" not in eligibility["reasons"]
+    assert eligibility["prior_roi_stale_probe"] is True
+    assert eligibility["prior_roi_age_days"] == 12
+
+    # Same numbers, fresh evidence: still a refusal.
+    fresh = dict(stale, stale=False, age_days=1, newest_day="2026-12-13")
+    refused = _scored_eligibility(prior_roi=fresh)
+    assert refused["acca_eligible"] is False
+    assert "prior_roi_not_positive" in refused["reasons"]
+    assert refused["prior_roi_stale_probe"] is False
+
+
+def test_a_losing_probe_refreshes_the_band_and_the_refusal_returns():
+    """The probe cannot become a permanent licence: it writes dated evidence."""
+    as_of = "2026-12-14"
+    old = [("2026-12-02", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
+    assert roi_band(old, as_of_day=as_of)["stale"] is True
+
+    after_probe = old + [("2026-12-13", 1.90, "loss")]
+    band = roi_band(after_probe, as_of_day=as_of)
+    assert band["stale"] is False, "a settled probe is fresh evidence, win or lose"
+    assert band["status"] == "non_positive"
+    assert _scored_eligibility(prior_roi=band)["acca_eligible"] is False
+
+    # A probe that wins moves the band instead of merely refreshing it.
+    winning = old + [("2026-12-13", 1.90, "win")]
+    assert roi_band(winning, as_of_day=as_of)["unshrunk_profit"] > roi_band(
+        old, as_of_day=as_of
+    )["unshrunk_profit"]
+
+
+def test_the_real_ncaa_m_band_goes_stale_and_the_probe_admits():
+    """On the committed receipts: the lane that cannot free itself, and the exit.
+
+    ncaa_m's spread band is 20 rows settled on a single day. Nothing clean has
+    entered it since, so the shrunk ROI can only fall toward zero from below —
+    the hard refusal has no exit. Eight days on, the band is stale, the gate
+    admits a flagged probe, and the pick it settles is what moves the band.
+    """
+    from datetime import date, timedelta
+
+    from bullion.models import LEAGUES
+    from bullion.tickets import settled_pick_history_by_market
+
+    localdata = Path(__file__).resolve().parents[1] / "localdata"
+    history = settled_pick_history_by_market(localdata, LEAGUES["ncaa_m"], clean_only=True)
+    rows = history.get("spread") or []
+    if not rows:
+        pytest.skip("no committed ncaa_m spread history in this checkout")
+    newest = max(day for day, _price, _outcome in rows)
+    as_of = (date.fromisoformat(newest) + timedelta(days=8)).isoformat()
+
+    band = roi_band(rows, as_of_day=as_of)
+    assert band["stale"] is True, band
+    assert band["status"] == "non_positive"
+    eligibility = _scored_eligibility(prior_roi=band)
+    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
+    assert eligibility["prior_roi_stale_probe"] is True
+
+    # The day it settles, the band stops being stale and the refusal returns —
+    # unless the pick won, which is the whole point of letting it in.
+    next_day = (date.fromisoformat(as_of) + timedelta(days=1)).isoformat()
+    refreshed = roi_band(rows + [(as_of, 1.90, "loss")], as_of_day=next_day)
+    assert refreshed["stale"] is False
+
+
 def test_a_band_under_the_shrunk_floor_is_refused_by_the_gate():
     """``non_positive`` must block even when the raw ROI is above zero.
 

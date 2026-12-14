@@ -56,7 +56,7 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # fields (``hard_reasons``, ``provisional_reasons``,
 # ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
 # ``eligibility`` so a lane can price from empty without forging strict history.
-RECEIPT_SCHEMA_VERSION = 4
+RECEIPT_SCHEMA_VERSION = 5
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -77,6 +77,14 @@ MIN_ROI_SAMPLES = 10
 #: small sample toward 0, so a band sitting at +0.01 is noise wearing a plus
 #: sign; +0.02 is the smallest edge worth acting on.
 MIN_SHRUNK_ROI = 0.02
+#: How old a band's newest settled pick may be before the verdict counts as a
+#: statement about the past rather than about today. The weights decay on a
+#: 30-day half-life and the paper ledger freezes daily, so a week is seven
+#: independent chances to produce one clean row; a market that produced none in
+#: seven days while still emitting dozens of rows is not being measured, it is
+#: being remembered. A stale band degrades from a hard refusal to a flagged
+#: probe (see ``gate_forecast``) so a lane can earn its way back.
+STALE_BAND_DAYS = 7.0
 
 #: Ranking objectives. ``probability_price_blend`` is the original
 #: ``p**(1-w) * O**w`` score and is kept byte-for-byte for replaying receipts
@@ -737,6 +745,7 @@ def gate_forecast(
         else:
             hard_reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
+    probe_admitted = False
     if roi_status == "insufficient_sample":
         if policy.allow_provisional:
             provisional_reasons.append("prior_roi_insufficient_sample")
@@ -754,8 +763,21 @@ def gate_forecast(
         # that misses either one ``non_positive``. Re-deriving the verdict from
         # ``roi > 0`` here let a band at +1.5% through the very gate that exists
         # to refuse it.
-        hard_reasons.append("prior_roi_not_positive")
+        if (prior_roi or {}).get("stale"):
+            # The refusal is a verdict on evidence that has stopped arriving.
+            # Its weights decay on a 30-day half-life and nothing fresh enters,
+            # so the shrunk ROI walks toward zero from below and can never
+            # cross back over the floor: the lane is not losing, it is frozen.
+            # Downgrade to a flagged probe so it can produce the one thing that
+            # would move the band — a settled pick it actually staked. The
+            # probe is self-limiting: a losing probe writes a FRESH row, the
+            # band stops being stale, and the hard refusal returns.
+            provisional_reasons.append("prior_roi_stale_probe")
+            probe_admitted = True
+        else:
+            hard_reasons.append("prior_roi_not_positive")
     cold_start = roi_status == "cold_start"
+    probe_admitted = bool(probe_admitted) and not hard_reasons
     provisional_bypassed = bool(provisional_reasons) and not hard_reasons
     # For audit completeness ``reasons`` carries every gate that fired (hard +
     # provisional) in gate-evaluation order. ``provisional_reasons`` is the
@@ -775,6 +797,11 @@ def gate_forecast(
         "claimed_edge": None if edge is None else round(edge, 6),
         "edge_implausible": flagged,
         "prior_roi_cold_start_provisional": cold_start,
+        # A leg let back in ONLY because the band that refuses it had gone
+        # stale. Named on the row so the card can say it, and so the settle
+        # path can tell a probe apart from a lane that simply earned its place.
+        "prior_roi_stale_probe": probe_admitted,
+        "prior_roi_age_days": (prior_roi or {}).get("age_days"),
         "beats_book": report.beats_book,
         "brier_delta_vs_book": (
             None if report.brier_delta is None else round(report.brier_delta, 6)
@@ -965,6 +992,10 @@ def roi_band(
             "minimum_samples": min_samples,
             "weight": round(weight_sum, 6),
         }
+    newest_day = max(day for day, _price, _outcome in rows)
+    age_days = (
+        parse_utc(f"{as_of_day}T00:00:00Z") - parse_utc(f"{newest_day}T00:00:00Z")
+    ).days
     shrunk = weighted_profit / (weight_sum + 5.0)  # 5 pseudo-units of prior at ROI 0
     # Two bars, one verdict: the band must have made money at all (unshrunk),
     # and it must still make money after the prior shrinks it (>= +2%). Either
@@ -987,6 +1018,13 @@ def roi_band(
         "minimum_samples": min_samples,
         "minimum_shrunk_roi": MIN_SHRUNK_ROI,
         "method": "recency_weighted_shrunk_roi_dual_floor",
+        # Freshness travels with the verdict: the same numbers mean "this
+        # market is losing now" for five days and "this is what it did last
+        # month" after that, and the gate must not treat them identically.
+        "newest_day": newest_day,
+        "age_days": age_days,
+        "stale": age_days > STALE_BAND_DAYS,
+        "stale_after_days": STALE_BAND_DAYS,
     }
 
 

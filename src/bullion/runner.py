@@ -1511,6 +1511,13 @@ def _record_pool_diagnostics(
                 "n": band.get("n"),
                 "status": band.get("status"),
                 "minimum_samples": band.get("minimum_samples"),
+                # Freshness decides whether the verdict is a refusal or a
+                # probe (see gate_forecast): a band that has not received a
+                # settled pick in a week is remembering, not measuring. Logged
+                # beside the verdict so "why is this lane on the card at all"
+                # is answerable from the run's own coverage file.
+                "age_days": band.get("age_days"),
+                "stale": band.get("stale"),
             }
         run.diagnostics["first_blocker_counts"] = dict(
             sorted(counts.items(), key=lambda item: (-item[1], item[0]))

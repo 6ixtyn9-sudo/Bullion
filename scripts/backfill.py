@@ -936,14 +936,17 @@ def seed_walk_forward_ml(
         # Retire superseded generations of the SAME family first, so the
         # existence check below can never read stale rows as "covered". The
         # record makes the calibration-population change explicit at the tick
-        # that performs it.
-        retirement = store.retire_superseded_seed_generations(lane, source, generation)
+        # that performs it. The DELETE does NOT commit on its own: the re-seed
+        # at the bottom of this lane body commits it, so the lane can never end
+        # up with the old rows gone and no new rows to replace them.
+        retirement = store.retire_superseded_seed_generations(
+            lane, source, generation, commit=False
+        )
         if retirement["retired"]:
             lane_stats["reseed"] = {
                 "retired": retirement["retired"],
                 "to_generation": generation,
             }
-            _record_reseed(localdata, lane, source, retirement, generation)
         # Idempotence is per (game_id, source): a SOURCE version bump must be
         # able to seed its own rows for history the old source already covered,
         # while a live row for the CURRENT source still excludes the whole game
@@ -1132,10 +1135,35 @@ def seed_walk_forward_ml(
                     fatigue_times_index.setdefault(settled.away_id, []).append(
                         settled.scheduled_utc
                     )
-        if seeded_rows:
-            lane_stats["inserted"] = store.restore_forecasts(
-                seeded_rows, provenance="walk_forward_seed"
+        # The retirement above is still uncommitted. Commit it only together
+        # with the rows that replace it; if this pass scored nothing, roll it
+        # back and keep the stale evidence. A cold lane is worse than a stale
+        # one: calibration fits nothing, the sample gates loosen, and the lane
+        # publishes probabilities nothing measured.
+        try:
+            inserted = (
+                store.restore_forecasts(
+                    seeded_rows, provenance="walk_forward_seed", commit=False
+                )
+                if seeded_rows
+                else 0
             )
+        except BaseException:
+            store.conn.rollback()
+            raise
+        if retirement["retired"]:
+            if inserted:
+                store.conn.commit()
+                # Recorded only once the replacement rows are durable: a record
+                # of a retirement that was rolled back would be the same lie a
+                # stray delete tells.
+                _record_reseed(localdata, lane, source, retirement, generation)
+            else:
+                store.conn.rollback()
+                lane_stats["reseed"]["rolled_back"] = True
+        elif inserted:
+            store.conn.commit()
+        lane_stats["inserted"] = inserted
     summary["seconds"] = round(time.monotonic() - started, 2)
     summary["fit_seconds"] = round(summary["fit_seconds"], 2)
     return summary
