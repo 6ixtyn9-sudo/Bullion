@@ -1,4 +1,9 @@
 # Reliable external-trigger workflow for Bullion (mirrors Ma_Golide_Satellites).
+#
+# This job now also captures the ESPN probe evidence (step "Refresh probe
+# evidence"). The standalone probe-espn workflow is retired: its `schedule:`
+# cron is the mechanism this repo distrusts, and it consistently fired late
+# enough to sample a finished slate.
 # GitHub Actions `schedule:` cron is deliberately disabled because GitHub delays
 # or silently drops scheduled ticks. Instead, an external scheduler posts a
 # `repository_dispatch` event with `event_type: "bullion-scheduled-tick"`.
@@ -43,11 +48,21 @@ on:
         description: "Decision-time UTC override (YYYY-MM-DDTHH:MM:SSZ). Empty = now."
         required: false
         default: ""
+      force_probe:
+        description: "Capture ESPN probe evidence even if today is already captured. Empty = no."
+        required: false
+        default: ""
+      probe_days_ahead:
+        description: "SAST days to probe beyond the first. Empty = 5."
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
-# Shared with probe-espn: both jobs commit to main, so they must not overlap.
+# One job writes to main. It is the only one: the separate probe workflow was
+# folded in below (see "Refresh probe evidence"), so there is nothing to collide
+# with — the group is kept so a manual dispatch cannot race a scheduled tick.
 concurrency:
   group: bullion-commits
   cancel-in-progress: false
@@ -80,16 +95,40 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install -e ".[dev]"
 
-      - name: Refresh probe evidence when stale
-        # The probe's own refresh is a GitHub `schedule:` cron, the mechanism this
-        # workflow refuses because GitHub delays or drops ticks. One missed day is
-        # harmless; a week of them expires every lane at PROBE_MAX_AGE_HOURS (168h)
-        # and ticket supply goes to zero. This asked-for refresh closes that hole:
-        # it exits in milliseconds when the report is young, and captures when it
-        # is older, absent or unreadable. continue-on-error because a probe outage
-        # must not stop the day from grading and committing receipts.
+      - name: Refresh probe evidence
+        # THE ONLY CAPTURE PATH. The standalone `schedule:` probe is retired: it
+        # was a GitHub cron, the mechanism this repo distrusts everywhere else,
+        # and it fired 14-17 hours late every day - landing after European
+        # kickoffs, so it sampled the tail of the previous day's slate and left
+        # two fully priced leagues at research_only for a whole day.
+        #
+        # This step runs on every tick and decides for itself:
+        #   * report captured on another SAST day -> capture (see
+        #     `refresh_needed`, which judges by DAY as well as by age: a 23h-old
+        #     report from yesterday passed the 30h window and could not describe
+        #     today's fixtures);
+        #   * report absent or unreadable        -> capture;
+        #   * report today and younger than 30h  -> exits in milliseconds;
+        #   * force_probe input                  -> capture regardless.
+        #
+        # continue-on-error because a probe outage must not stop the day from
+        # grading and committing receipts; the "Probe evidence status" step below
+        # prints the verdict per lane either way, and the timeout stops a hung
+        # capture from eating the job budget.
+        id: probe
+        timeout-minutes: 6
         continue-on-error: true
-        run: python3 scripts/probe_espn.py --refresh-if-stale 30
+        env:
+          FORCE: ${{ github.event.client_payload.force_probe || inputs.force_probe }}
+          DAYS_AHEAD: ${{ github.event.client_payload.probe_days_ahead || inputs.probe_days_ahead || '5' }}
+        run: |
+          set -u
+          if [ "${FORCE:-}" = "true" ]; then
+            echo "[probe] forced capture via workflow input"
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}"
+          else
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --refresh-if-stale 30
+          fi
 
       - name: Probe evidence status
         env:
