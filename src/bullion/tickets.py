@@ -56,7 +56,7 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # fields (``hard_reasons``, ``provisional_reasons``,
 # ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
 # ``eligibility`` so a lane can price from empty without forging strict history.
-RECEIPT_SCHEMA_VERSION = 7
+RECEIPT_SCHEMA_VERSION = 8
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -388,6 +388,25 @@ def _current_paper_bank(localdata: Path, lane: str) -> float:
     return PAPER_BANK_UNITS + settled
 
 
+def _dial_weights(tickets: Sequence[Dict[str, Any]]) -> List[float]:
+    """Per-ticket weight from the legs' ``admission_stake``.
+
+    A ticket is worth what its legs are worth, averaged: one leg sized at zero
+    and one at two percent is a ticket nobody can price, so the mean is the
+    conservative reading. Legs frozen before the dial existed contribute 0 to
+    nobody's advantage — the caller only uses these weights when at least one
+    ticket has a positive one, so a legacy receipt keeps the equal split.
+    """
+    weights: List[float] = []
+    for ticket in tickets:
+        stakes = [
+            float((leg.get("eligibility") or {}).get("admission_stake") or 0.0)
+            for leg in ticket.get("legs") or []
+        ]
+        weights.append(sum(stakes) / len(stakes) if stakes else 0.0)
+    return weights
+
+
 def _allocate_live_stakes(
     tickets: Sequence[Dict[str, Any]],
     bank: float,
@@ -707,6 +726,10 @@ class GatePolicy:
     #: Two tickets on one card must not share a fixture: correlated tickets are
     #: one bet wearing two stakes, and the bankroll treats them as independent.
     require_disjoint_games: bool = True
+    #: Fractional-Kelly multiplier the dial sizes a leg with. The dial can only
+    #: ever return less than this, never more: it starts from full Kelly on the
+    #: posterior edge and multiplies by a confidence in [0, 1].
+    kelly_fraction: float = DEFAULT_KELLY_FRAC
 
     def brier_cap(self, league: League, market: str = "moneyline") -> float:
         """Brier capacity for one market: 3-way only where a draw is priced.
@@ -720,6 +743,7 @@ class GatePolicy:
 
     def to_policy_dict(self) -> Dict[str, Any]:
         return {
+            "kelly_fraction": self.kelly_fraction,
             "min_leg_odds": self.min_leg_odds,
             "max_leg_odds": self.max_leg_odds,
             "brier_cap": self.brier_cap_2way,
@@ -733,6 +757,119 @@ class GatePolicy:
             "require_disjoint_games": self.require_disjoint_games,
             "allow_provisional": self.allow_provisional,
         }
+
+
+#: Pseudo-count the ROI band's realised figure is shrunk toward when it is
+#: used as evidence ABOUT a claimed edge. Same five units ``roi_band`` shrinks
+#: with, so the two cannot disagree about how much a short record is worth.
+ROI_SHRINK_UNITS = 5.0
+
+
+def _normal_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def admission_stake(
+    *,
+    probability: float,
+    price: float,
+    prior_roi: Optional[Dict[str, Any]] = None,
+    prior_calibration: Optional[Dict[str, Any]] = None,
+    kelly_frac: float = DEFAULT_KELLY_FRAC,
+) -> Dict[str, Any]:
+    """How much of the bank this leg is worth — the dial, in one place.
+
+    THE CONTRACT, because this round's whole argument was about two authorities
+    being read as if they measured the same thing:
+
+    * **The confidence axis has an interval.** ``prior_calibration`` is a paired
+      Brier band whose spread is taken across fixtures, so it can say "beats the
+      price" or "trails it" with a stated interval. It multiplies the stake and
+      is the only input allowed to veto: a market that trails the closing line
+      gets zero, whatever its claimed edge says.
+    * **The direction axis has no interval and does not pretend to.** The ROI
+      band is a shrunk point estimate by design — at odds near 1.9 a real test of
+      a 2% ROI needs ~6,100 settled picks, so an interval there would be a
+      verdict-shaped artefact. It is used only as a prior on the MEAN: how much
+      of a claimed edge survived settlement historically. Its weight decides how
+      far the posterior leans that way, and nothing more.
+
+    The three answers this can give, in the order they are checked:
+
+    * ``trails_closing_line`` — zero, and the reason is the calibration record.
+    * ``no_edge_after_record`` — zero, because the claimed edge shrunk toward the
+      realised one leaves nothing to bet. This is "level with the price" said as
+      a number instead of a door.
+    * ``stake`` — ``kelly_frac * kelly * confidence``, where kelly is the
+      fractional-Kelly bet on the POSTERIOR edge and confidence is the
+      calibration band's one-sided probability that the model is ahead.
+
+    A market with no measurement is not penalised: absence of evidence is not
+    evidence of parity, and the stake falls back to the claimed edge at full
+    confidence (the cold-start behaviour the gate already had).
+    """
+    price = float(price)
+    claimed = float(probability) * price - 1.0
+    realised: Optional[float] = None
+    weight = 0.0
+    if prior_roi:
+        status = str(prior_roi.get("status") or "")
+        value = prior_roi.get("roi")
+        if status in {"positive", "non_positive", "provisional_lane_profit_override"}:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                realised = float(value)
+                weight = float(prior_roi.get("weight") or 0.0)
+    posterior = claimed
+    shrink = 0.0
+    if realised is not None and weight > 0:
+        shrink = weight / (weight + ROI_SHRINK_UNITS)
+        posterior = (1.0 - shrink) * claimed + shrink * realised
+
+    verdict = str((prior_calibration or {}).get("verdict") or "")
+    if verdict == "trails":
+        return {
+            "stake": 0.0,
+            "reason": "trails_closing_line",
+            "claimed_edge": round(claimed, 6),
+            "posterior_edge": round(posterior, 6),
+            "roi_shrink": round(shrink, 6),
+            "kelly": 0.0,
+            "confidence": 0.0,
+        }
+    if verdict == "beats":
+        confidence = 1.0
+    elif verdict == "unknown":
+        delta = (prior_calibration or {}).get("delta")
+        se = (prior_calibration or {}).get("se")
+        if isinstance(delta, (int, float)) and isinstance(se, (int, float)) and se > 0:
+            confidence = _normal_cdf(-float(delta) / float(se))
+        else:
+            confidence = 1.0
+    else:
+        # cold_start, or no calibration opinion supplied at all.
+        confidence = 1.0
+
+    variance = price - 1.0
+    kelly = max(0.0, posterior / variance) if variance > 0 else 0.0
+    if kelly <= 0.0:
+        return {
+            "stake": 0.0,
+            "reason": "no_edge_after_record",
+            "claimed_edge": round(claimed, 6),
+            "posterior_edge": round(posterior, 6),
+            "roi_shrink": round(shrink, 6),
+            "kelly": 0.0,
+            "confidence": round(confidence, 6),
+        }
+    return {
+        "stake": round(float(kelly_frac) * kelly * confidence, 6),
+        "reason": "stake",
+        "claimed_edge": round(claimed, 6),
+        "posterior_edge": round(posterior, 6),
+        "roi_shrink": round(shrink, 6),
+        "kelly": round(kelly, 6),
+        "confidence": round(confidence, 6),
+    }
 
 
 def _admission_authority(
@@ -929,6 +1066,26 @@ def gate_forecast(
         hard_reasons.append("market_trails_closing_line")
     cold_start = roi_status == "cold_start"
     shadow_unlocked = roi_status == "shadow_unlocked" and not hard_reasons
+    # The dial. It runs after every hard refusal, so a leg that has already been
+    # vetoed for a data reason gets zero without the arithmetic, and a leg that
+    # has not is sized by the two authorities: calibration for confidence, the
+    # ROI band for how much of the claim survived settlement. Hard reasons
+    # multiply to zero; trails is a veto of its own.
+    dial = admission_stake(
+        probability=float(probability),
+        price=float(price),
+        prior_roi=prior_roi,
+        prior_calibration=prior_calibration,
+        kelly_frac=policy.kelly_fraction,
+    )
+    if hard_reasons and dial["stake"] > 0:
+        dial = {**dial, "stake": 0.0, "reason": "refused_before_sizing"}
+    # Deliberately NOT a refusal. A zero stake is a statement about money, and
+    # turning it into an eligibility test would put a zero-stake leg on a ticket
+    # that carries nothing — a worse answer than the door it replaced. The dial
+    # sizes what may be staked; whether a market is priced at all is still the
+    # gate's question, and the row now says both numbers so the two can be
+    # compared instead of confused.
     provisional_bypassed = bool(provisional_reasons) and not hard_reasons
     # For audit completeness ``reasons`` carries every gate that fired (hard +
     # provisional) in gate-evaluation order. ``provisional_reasons`` is the
@@ -958,6 +1115,12 @@ def gate_forecast(
             cold_start=cold_start,
             shadow_unlocked=shadow_unlocked,
         ),
+        "admission_stake": dial["stake"],
+        "admission_stake_reason": dial["reason"],
+        "admission_confidence": dial["confidence"],
+        "admission_posterior_edge": dial["posterior_edge"],
+        "admission_claimed_edge": dial["claimed_edge"],
+        "admission_roi_shrink": dial["roi_shrink"],
         "prior_calibration_verdict": calibration_verdict,
         "prior_calibration_n": calibration.get("n"),
         "prior_calibration_delta": calibration.get("delta"),
@@ -2145,6 +2308,14 @@ def freeze_receipt(
     # Current settled bank before today's risk
     bank = _current_paper_bank(localdata, league.lane)
     tickets_for_stake = [*accas, *(singles or [])]
+    # Money follows the dial where the dial has an opinion, and only in the mode
+    # that splits a budget: flat/skim/kelly modes answer a different question and
+    # are left alone. An explicit policy weight always wins.
+    if weights is None and stake_mode == "daily_pct":
+        dial_weights = _dial_weights(tickets_for_stake)
+        if any(w > 0 for w in dial_weights):
+            weights = dial_weights
+            pol.setdefault("stake_weights_source", "admission_stake")
     stakes = _allocate_live_stakes(
         tickets_for_stake, bank, stake_mode, stake_frac, kelly_frac, weights, skim
     )
