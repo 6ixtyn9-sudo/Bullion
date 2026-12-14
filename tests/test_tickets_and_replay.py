@@ -3367,20 +3367,49 @@ def test_one_fixture_does_not_count_as_many_witnesses():
     """
     from bullion.tickets import calibration_band
 
-    # Nine picks, all from three fixtures, all mildly ahead.
+    deltas = [-0.02, -0.01, -0.03, -0.04] * 3
+    # Twelve picks from four fixtures...
     clustered = calibration_band(
-        [_calibration_pair(d, f"g{i % 3}") for i, d in enumerate([-0.02, -0.01, -0.03] * 3)]
+        [_calibration_pair(d, f"g{i % 4}") for i, d in enumerate(deltas)]
     )
-    assert clustered["n"] == 9 and clustered["n_games"] == 3
-    # The same nine numbers spread over nine distinct fixtures is a different
-    # amount of evidence, and the two must not produce the same interval.
+    assert clustered["n"] == 12 and clustered["n_games"] == 4
+    # ...against the same twelve numbers spread over twelve fixtures. Different
+    # amounts of evidence, so they must not produce the same interval.
     spread = calibration_band(
-        [_calibration_pair(d, f"g{i}") for i, d in enumerate([-0.02, -0.01, -0.03] * 3)]
+        [_calibration_pair(d, f"g{i}") for i, d in enumerate(deltas)]
     )
-    assert spread["n_games"] == 9
+    assert spread["n_games"] == 12
     assert clustered["se"] > spread["se"]
 
 
+def test_a_pair_count_does_not_buy_degrees_of_freedom():
+    """Eight rows from two games is a one-degree-of-freedom standard error.
+
+    Before the games floor, that cell emitted ``beats`` at se=0.0025 — a verdict
+    built on two afternoons. The fixture count is now a floor in its own right,
+    because the interval is taken across fixtures and only they add confidence.
+    """
+    from bullion.tickets import CALIBRATION_MIN_GAMES, calibration_band
+
+    two_games = [
+        _calibration_pair(d, g)
+        for d, g in [
+            (-0.15, "a"), (-0.14, "a"), (-0.16, "a"), (-0.15, "a"),
+            (-0.15, "b"), (-0.13, "b"), (-0.14, "b"), (-0.16, "b"),
+        ]
+    ]
+    assert len(two_games) == 8 >= 8
+    short = calibration_band(two_games)
+    assert short["n_games"] == 2 < CALIBRATION_MIN_GAMES
+    assert short["verdict"] == "cold_start"
+    assert short["se"] is None
+
+    # The same evidence, once it actually comes from four fixtures, speaks.
+    four = [
+        _calibration_pair(d, f"g{i % CALIBRATION_MIN_GAMES}")
+        for i, d in enumerate([-0.15, -0.13, -0.14, -0.16, -0.15, -0.12, -0.15, -0.14, -0.16, -0.13])
+    ]
+    assert calibration_band(four)["verdict"] == "beats"
 def test_a_lane_that_beats_the_closing_line_is_admitted_over_a_losing_roi_band(tmp_path):
     """The canary for the ``beats`` branch: without it the path is never tested.
 

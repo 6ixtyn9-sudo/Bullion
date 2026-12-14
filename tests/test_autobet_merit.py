@@ -105,3 +105,40 @@ def test_the_merit_cap_can_be_switched_off(autobet):
         [_leg("g1"), _leg("g2")], cell, off, model, 1.0
     )
     assert len(chosen) == 1
+
+
+def test_no_cell_earns_the_two_leg_badge_on_the_committed_receipts(autobet):
+    """``The merit cap never fires`` has to be a failing build, not a sentence.
+
+    Twice now the same claim has gone out as prose — once in a narration that
+    quoted ``1.645`` against a bar that has been ``3.0`` since the autobet was
+    ported, once in a review that read the narration instead of the file. The
+    state of a feature is a number in a report, so this test prints the number
+    and fails when it changes.
+    """
+    localdata = ROOT / "localdata"
+    if not (localdata / "ncaa_m" / "auto_tickets_performance.json").exists():
+        pytest.skip("no committed receipts in this checkout")
+
+    rule = autobet.Rule()
+    pool, _ = autobet.load_pool(localdata, rule)
+    graded = [leg for legs in pool.values() for leg in legs if leg.get("grade") is not None]
+    assert graded, "the pool carries no graded legs to measure"
+
+    stats = autobet.cell_stats(graded, rule.edge_prior_sd)
+    assert autobet._VERDICT_Z == 3.0, "the bar this test asserts against has moved"
+    assert graded  # keep the failure message useful if the pool ever empties
+
+    clearing = {
+        key: round(stat.lower_bound_pp, 2)
+        for key, stat in stats.items()
+        if stat.lower_bound_pp > 0
+    }
+    assert clearing == {}, (
+        "a cell now earns the two-leg badge; the badge is no longer dormant and "
+        f"the claim has to change with it: {clearing}"
+    )
+    # The closest miss, so the distance is visible when this is read rather than
+    # re-derived: ncaa_m spread and nba total sit around -24pp against a 0 bar.
+    best = max(stats.values(), key=lambda s: s.lower_bound_pp)
+    assert best.lower_bound_pp < 0

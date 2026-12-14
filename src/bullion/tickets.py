@@ -81,6 +81,13 @@ MIN_ROI_SAMPLES = 10
 # ``cold_start`` rather than pretending to have measured something.
 #: Pairs a market needs before the calibration band will speak at all.
 CALIBRATION_MIN_PAIRS = 8
+#: ...and how many distinct FIXTURES, because the interval is taken across
+#: games and a pair count alone does not buy degrees of freedom. Two clusters is
+#: a standard error with one degree of freedom: eight rows from two games
+#: produced `beats` at se=0.0025 before this floor existed. Four is where a
+#: t-quantile (2.35 at df=3) first lands on the 2.33 admission bar, so the
+#: interval stops being wider than the bar it is compared against.
+CALIBRATION_MIN_GAMES = 4
 #: Refusing on a trailing interval is cheap and self-healing: the market keeps
 #: publishing its picks, they keep being graded, and a false refusal ends as
 #: soon as its own record says otherwise. So a false refusal may be generous.
@@ -1168,6 +1175,7 @@ def calibration_band(
     pairs: Sequence[Tuple[float, float, int, str]],
     *,
     min_pairs: int = CALIBRATION_MIN_PAIRS,
+    min_games: int = CALIBRATION_MIN_GAMES,
     z_refuse: float = CALIBRATION_Z_REFUSE,
     z_admit: float = CALIBRATION_Z_ADMIT,
 ) -> Dict[str, Any]:
@@ -1197,19 +1205,22 @@ def calibration_band(
     n = len(usable)
     games = {str(g) for _m, _b, _r, g in usable} or {""}
     n_games = len(games)
+    # Two floors, because a pair count does not buy degrees of freedom: the
+    # interval is taken across fixtures, so fixtures are what must be counted.
+    short = n < min_pairs or n_games < min_games
     band: Dict[str, Any] = {
-        "status": "cold_start" if n < min_pairs else "measured",
+        "status": "cold_start" if short else "measured",
         "n": n,
         "n_games": n_games,
         "roi": None,
         "weight": float(n),
-        "provisional": n < min_pairs,
-        "flag": "prior_calibration_cold_start_provisional" if n < min_pairs else None,
-        "verdict": "cold_start" if n < min_pairs else "unknown",
+        "provisional": short,
+        "flag": "prior_calibration_cold_start_provisional" if short else None,
+        "verdict": "cold_start" if short else "unknown",
         "delta": None,
         "se": None,
     }
-    if n < min_pairs:
+    if short:
         return band
     deltas = [(float(m) - r) ** 2 - (float(b) - r) ** 2 for m, b, r, _g in usable]
     mean = sum(deltas) / n
@@ -1257,6 +1268,14 @@ def roi_band(
     half_life_days: float = 30.0,
 ) -> Dict[str, Any]:
     """Recency-weighted, shrunk ROI of prior settled individual picks.
+
+    A point estimate, not an interval: there is no standard error here to
+    cluster, so this is the one instrument in the file where a fixture pricing
+    three markets is counted three times in ``n``. That is why the deciding gate
+    reads a PER-MARKET band and treats a missing market as ``cold_start``
+    rather than falling back to this one — the pooled number is for diagnostics
+    and for the replay, and its ``n`` overstates independent evidence by roughly
+    the markets-per-fixture ratio.
 
     ``settled`` is ``(result_day, decimal_price, outcome)``. Only strictly
     earlier result days count. Exactly zero settled picks is the ONLY
