@@ -111,6 +111,36 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: n_eff_implied = 4*slope_old/delta - 2, the inversion of the relative form
 #: delta/b = 4/(n+2) - a confirmed result doubles as the denominator answer.
 PRIOR_WEIGHTS = {"nba": 4.0, "wnba": 4.0, "ncaa_m": 2.0, "ncaa_w": 6.0}
+
+#: Forward-only shrinkage correction, applied from the stated day onward.
+#: Evidence (round-4 leverage sweep, ``localdata/_backfill/leverage_ncaa_w.json``):
+#: ncaa_w's 6.0 leaves ~67% of every team's rating as a never-moving prior and
+#: produces the most compressed probabilities in the book (holdout calibration
+#: slope 1.779). Lightening to 1.5 measured -0.01471 Brier [-0.01638, -0.01299]
+#: on the full walk-forward finals population — CI-excluded better on train AND
+#: holdout — with the slope falling to 1.13 (expansion, not the flatten-to-50%
+#: fake win the adoption gate rejects). Fixtures scored BEFORE the fade day keep
+#: the old weight, so every committed receipt and backtest reproduces unchanged.
+#: Revert = delete the lane's entry. A model change of this kind also splits the
+#: lane's live calibration history across two generations; the lane's seeded
+#: rows carry ``source_version``, live rows do not.
+PRIOR_WEIGHT_CORRECTIONS: Dict[str, Tuple[float, str]] = {"ncaa_w": (1.5, "2026-12-15")}
+
+
+def lane_prior_weight(league: str, reference_day: Optional[str] = None) -> float:
+    """Shrinkage for ``league`` as of ``reference_day`` (forward-only correction).
+
+    Before the fade day — and whenever no reference day is known — the lane keeps
+    its historical ``PRIOR_WEIGHTS`` value, which is what keeps frozen receipts
+    byte-identical. On and after the fade day the corrected weight applies.
+    """
+    correction = PRIOR_WEIGHT_CORRECTIONS.get(league)
+    if correction is None or reference_day is None:
+        return PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT)
+    weight, fade_from = correction
+    if str(reference_day)[:10] < fade_from:
+        return PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT)
+    return weight
 #: Rating half-life in days: the NBA/WNBA play a compact schedule, college
 #: rosters and form move faster within a season.
 HALF_LIFE_DAYS = {"nba": 90.0, "wnba": 90.0, "ncaa_m": 60.0, "ncaa_w": 60.0}
@@ -274,7 +304,7 @@ def fit_lane_ratings(league: str, results: Sequence[Result], *, reference_day: s
         results,
         reference_day=reference_day,
         half_life_days=HALF_LIFE_DAYS.get(league, 120.0),
-        prior_weight=PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT),
+        prior_weight=lane_prior_weight(league, reference_day),
         max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
     )
 
@@ -419,7 +449,7 @@ def forecast(
                 results,
                 reference_day=reference_day,
                 half_life_days=HALF_LIFE_DAYS.get(game.league, 120.0),
-                prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+                prior_weight=lane_prior_weight(game.league, reference_day),
                 max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
             )
             sigma_margin, sigma_total = _sigmas(
@@ -499,7 +529,7 @@ def forecast(
     fit_params = model_fit_params(
         surface=source,
         ratings=ratings,
-        prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
+        prior_weight=lane_prior_weight(game.league, reference_day) if ratings else None,
         half_life_days=HALF_LIFE_DAYS.get(game.league, 120.0) if ratings else None,
         iterations=25 if ratings else None,
         max_home_margin_edge=MAX_HOME_MARGIN_EDGE if ratings else None,
