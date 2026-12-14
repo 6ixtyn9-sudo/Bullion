@@ -268,3 +268,19 @@ class TestBaselineCheck:
         side = _load_side_b(path)
         assert side[("g1", "spread", -4.5)]["p_after"] == 0.61
         assert side[("g2", "spread", None)]["p_base_replay"] == 0.40
+
+    def test_degenerate_bootstrap_draw_returns_null_not_nameerror(self):
+        """Regression (ruff F821, fixed 2026-12-14): with every bootstrap draw
+        degenerate (a resample with no winners or no losers), the early return
+        referenced ``moved``/``delta`` before their assignment and crashed with
+        NameError instead of reporting the NULL. seed 0 / draws=1 on a 1W-1L
+        pair reproduces the path deterministically."""
+        rows = [("g0", 0.6, 0.6, 1), ("g1", 0.4, 0.4, 0)]
+        result = paired_bootstrap(rows, draws=1, seed=0)
+        assert result["verdict"] == "NULL"
+        assert result["ci_low"] == 0.0 and result["ci_high"] == 0.0
+        # Both sides carry the SAME probabilities here, so the point delta is
+        # exactly zero even though the base discrimination is 0.2.
+        assert result["delta"] == 0.0
+        assert result["disc_base"] == pytest.approx(0.2)
+        assert result["n_moved"] == 0

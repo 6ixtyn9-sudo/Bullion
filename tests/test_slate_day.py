@@ -26,7 +26,12 @@ from .test_runner import DAY, _probe_report, _seed_history
 
 
 def _locks(tmp_path: Path, lane: str = "nhl") -> list[Path]:
-    return sorted((tmp_path / lane).glob(f"auto_tickets_{DAY}_*.json"))
+    """The write-once decision locks only — the calibration sidecar is
+    evidence, not a lock, and must not count."""
+    return sorted(
+        p for p in (tmp_path / lane).glob(f"auto_tickets_{DAY}_*.json")
+        if p.name.endswith("_decision.json") or p.name.endswith("_no_bet.json")
+    )
 
 
 # ---------------------------------------------------------------------------

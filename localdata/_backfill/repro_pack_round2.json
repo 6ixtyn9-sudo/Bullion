@@ -1,0 +1,509 @@
+{
+ "commands": [
+  "python3 scripts/round2_repro_pack.py --db localdata/bullion.db --out localdata/_backfill/repro_pack_round2.json",
+  "python3 scripts/walk_forward_ml_audit.py --db localdata/bullion.db --league all --json",
+  "python3 scripts/nhl_ot_audit.py --db localdata/bullion.db --league nhl --json"
+ ],
+ "counterfactual_populations": {
+  "cf_cfb_prior4": {
+   "d_brier": 0.0066693635770628465,
+   "d_brier_ci": [
+    0.005431912552386486,
+    0.007922549508426404
+   ],
+   "description": "cfb PRIOR_WEIGHTS 2.0\u21924.0 (round-1 \u00a76 row 4)",
+   "disc_ci": [
+    -0.05177951623363042,
+    -0.04542600644505901
+   ],
+   "disc_delta": -0.048560554169000625,
+   "fixture_key_hash": "125b3cb76dcefaf674c8bf053e175c0b8696a69ca673c4b04b323978c7e02a0d",
+   "holdout_d_brier": 0.006910574813565462,
+   "holdout_d_brier_ci": [
+    0.004524326725474228,
+    0.009182695502563402
+   ],
+   "holdout_from_day": "2026-09-04",
+   "holdout_rows": 884,
+   "mde80": 0.004561677107520687,
+   "rows": 3785,
+   "se_bootstrap": 0.0016277170767245983,
+   "unique_fixtures": 3785
+  },
+  "cf_ncaa_m_bound": {
+   "d_brier": 0.008088236084325013,
+   "d_brier_ci": [
+    0.005743980680438461,
+    0.010468433563354765
+   ],
+   "description": "home-margin bound removed, ncaa_m (round-1 \u00a76 row 2)",
+   "disc_ci": [
+    -0.011459386585618514,
+    -0.0025245972775135295
+   ],
+   "disc_delta": -0.007004378870676176,
+   "fixture_key_hash": "b6590070f001a9979cc0a56c176f51b22cad1357b69432cd448704e88397dbcf",
+   "holdout_d_brier": 0.010224638121485552,
+   "holdout_d_brier_ci": [
+    0.004446820721445878,
+    0.016048963809283848
+   ],
+   "holdout_from_day": "2026-11-07",
+   "holdout_rows": 1921,
+   "mde80": 0.0063488595419143555,
+   "rows": 8136,
+   "se_bootstrap": 0.0022654271336001266,
+   "unique_fixtures": 8136
+  },
+  "cf_ncaa_w_bound": {
+   "d_brier": 0.009009694895179983,
+   "d_brier_ci": [
+    0.006895855703752266,
+    0.011205800246709337
+   ],
+   "description": "home-margin bound removed, ncaa_w (round-1 \u00a76 row 3)",
+   "disc_ci": [
+    -0.01157346287744998,
+    -0.004457779942819928
+   ],
+   "disc_delta": -0.007983324245213197,
+   "fixture_key_hash": "5056a262407219e985254459d5050c63dca969325f24ced6277970ab6b005204",
+   "holdout_d_brier": 0.01424883253339928,
+   "holdout_d_brier_ci": [
+    0.008103152509563862,
+    0.020663362766745963
+   ],
+   "holdout_from_day": "2026-11-07",
+   "holdout_rows": 1834,
+   "mde80": 0.005127830819652148,
+   "rows": 7801,
+   "se_bootstrap": 0.0018297344583950571,
+   "unique_fixtures": 7801
+  },
+  "cf_nhl_ot_share": {
+   "d_brier": 3.635697772749715e-07,
+   "d_brier_ci": [
+    -2.8087731283445678e-05,
+    2.95330547223184e-05
+   ],
+   "description": "OT_GOAL_DISTRIBUTION share variant (round-1 \u00a76 row 1)",
+   "disc_ci": [
+    4.945958882784929e-06,
+    1.0313740146705719e-05
+   ],
+   "disc_delta": 7.612771808940266e-06,
+   "fixture_key_hash": "6d0eb10a2891839949f70a4bcab84f0db30341180ed6afd4c3d74244197a448b",
+   "holdout_d_brier": -9.18791872000597e-06,
+   "holdout_d_brier_ci": [
+    -7.352418307582873e-05,
+    5.542833865300654e-05
+   ],
+   "holdout_from_day": "2026-01-25",
+   "holdout_rows": 1171,
+   "mde80": 3.850014174466476e-06,
+   "rows": 5873,
+   "se_bootstrap": 1.3737784743858967e-06,
+   "unique_fixtures": 5873
+  }
+ },
+ "counts": {
+  "lanes": {
+   "cfb": {
+    "final_instants": 1504,
+    "finals": 3802,
+    "live_rows": 66,
+    "ot_finals": 160,
+    "seeded_ml_home_rows": 3774,
+    "seeded_ml_rows": 7548
+   },
+   "eng.1": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 203,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   },
+   "esp.1": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 147,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   },
+   "fra.1": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 126,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   },
+   "ger.1": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 126,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   },
+   "ita.1": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 140,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   },
+   "nba": {
+    "final_instants": 1077,
+    "finals": 1623,
+    "live_rows": 474,
+    "ot_finals": 74,
+    "seeded_ml_home_rows": 1528,
+    "seeded_ml_rows": 3056
+   },
+   "ncaa_m": {
+    "final_instants": 2236,
+    "finals": 8169,
+    "live_rows": 2942,
+    "ot_finals": 418,
+    "seeded_ml_home_rows": 7765,
+    "seeded_ml_rows": 15530
+   },
+   "ncaa_w": {
+    "final_instants": 2031,
+    "finals": 7864,
+    "live_rows": 138,
+    "ot_finals": 316,
+    "seeded_ml_home_rows": 7801,
+    "seeded_ml_rows": 15602
+   },
+   "nfl": {
+    "final_instants": 493,
+    "finals": 956,
+    "live_rows": 180,
+    "ot_finals": 47,
+    "seeded_ml_home_rows": 910,
+    "seeded_ml_rows": 1820
+   },
+   "nhl": {
+    "final_instants": 3566,
+    "finals": 5892,
+    "live_rows": 552,
+    "ot_finals": 1313,
+    "seeded_ml_home_rows": 5781,
+    "seeded_ml_rows": 11562
+   },
+   "uefa.champions": {
+    "final_instants": 0,
+    "finals": 0,
+    "live_rows": 63,
+    "ot_finals": 0,
+    "seeded_ml_home_rows": 0,
+    "seeded_ml_rows": 0
+   }
+  },
+  "seeded_ml_rows_total": 55118
+ },
+ "generated_utc": "2026-12-14T09:05:48Z",
+ "nhl_ot_audit": {
+  "by_season": {
+   "2023": {
+    "classified": 819,
+    "ot": 195,
+    "ot_home_win_share": 0.492308,
+    "ot_home_wins": 96,
+    "ot_share": 0.238095
+   },
+   "2024": {
+    "classified": 1511,
+    "ot": 313,
+    "ot_home_win_share": 0.530351,
+    "ot_home_wins": 166,
+    "ot_share": 0.207148
+   },
+   "2025": {
+    "classified": 1469,
+    "ot": 307,
+    "ot_home_win_share": 0.543974,
+    "ot_home_wins": 167,
+    "ot_share": 0.208986
+   },
+   "2026": {
+    "classified": 1498,
+    "ot": 370,
+    "ot_home_win_share": 0.5,
+    "ot_home_wins": 185,
+    "ot_share": 0.246996
+   },
+   "2027": {
+    "classified": 595,
+    "ot": 128,
+    "ot_home_win_share": 0.585938,
+    "ot_home_wins": 75,
+    "ot_share": 0.215126
+   }
+  },
+  "classified_with_periods": 5892,
+  "docstring_ot_share_claim": 0.22,
+  "engine_prior_ot_home_win_share": 0.52,
+  "finals": 5892,
+  "league": "nhl",
+  "mean_goals_per_team": 3.101,
+  "missing_periods_excluded": 0,
+  "observed_ot_home_win_share": 0.524752,
+  "observed_ot_share": 0.222845,
+  "ot_decided": 1313,
+  "ot_decided_in_shootout": 413,
+  "poisson_draw_mass_at_observed_level": 0.163784,
+  "regulation_decided": 4579
+ },
+ "ot_train_home_win_share": {
+  "holdout_from_day": "2026-01-26",
+  "home_win_share_all": 0.524752,
+  "n": 1313,
+  "train_home_win_share": 0.512381,
+  "train_n": 1050
+ },
+ "round1_reference": {
+  "finals": {
+   "cfb": 3802,
+   "ncaa_m": 8169,
+   "ncaa_w": 7864,
+   "nhl": 5892
+  },
+  "ot_home_win_share_train": 0.5129,
+  "ot_share_pct": 22.28,
+  "seeded_ml_rows": 55864
+ },
+ "schema_version": "bullion.repro_pack_round2",
+ "seeds": {
+  "bootstrap_draws": 10000,
+  "bootstrap_seed": 20261214
+ },
+ "walk_forward_ml_audit": {
+  "cfb": {
+   "days": 291,
+   "holdout": {
+    "brier": 0.186521,
+    "discrimination": 0.169764,
+    "discrimination_se": 0.012339,
+    "discrimination_z": 13.758,
+    "home_win_rate": 0.64574,
+    "level_error": 0.042608,
+    "level_error_z": 2.661,
+    "log_loss": 0.555069,
+    "mean_p": 0.688348,
+    "n": 892,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-08-29",
+   "holdout_n": 892,
+   "league": "cfb",
+   "n": 3774,
+   "tied_finals_excluded": 0,
+   "train": {
+    "brier": 0.184003,
+    "discrimination": 0.192738,
+    "discrimination_se": 0.007196,
+    "discrimination_z": 26.784,
+    "home_win_rate": 0.634282,
+    "level_error": 0.038397,
+    "level_error_z": 4.28,
+    "log_loss": 0.546209,
+    "mean_p": 0.672679,
+    "n": 2882,
+    "status": "judged"
+   },
+   "train_n": 2882
+  },
+  "nba": {
+   "days": 246,
+   "holdout": {
+    "brier": 0.223621,
+    "discrimination": 0.109013,
+    "discrimination_se": 0.01716,
+    "discrimination_z": 6.353,
+    "home_win_rate": 0.523121,
+    "level_error": 0.017347,
+    "level_error_z": 0.646,
+    "log_loss": 0.639178,
+    "mean_p": 0.540469,
+    "n": 346,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-10-07",
+   "holdout_n": 346,
+   "league": "nba",
+   "n": 1528,
+   "tied_finals_excluded": 0,
+   "train": {
+    "brier": 0.212541,
+    "discrimination": 0.144349,
+    "discrimination_se": 0.010385,
+    "discrimination_z": 13.899,
+    "home_win_rate": 0.549069,
+    "level_error": -0.013239,
+    "level_error_z": -0.915,
+    "log_loss": 0.615422,
+    "mean_p": 0.53583,
+    "n": 1182,
+    "status": "judged"
+   },
+   "train_n": 1182
+  },
+  "ncaa_m": {
+   "days": 183,
+   "holdout": {
+    "brier": 0.165822,
+    "discrimination": 0.188944,
+    "discrimination_se": 0.012289,
+    "discrimination_z": 15.375,
+    "home_win_rate": 0.746452,
+    "level_error": -0.041139,
+    "level_error_z": -3.723,
+    "log_loss": 0.502902,
+    "mean_p": 0.705312,
+    "n": 1550,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-11-07",
+   "holdout_n": 1550,
+   "league": "ncaa_m",
+   "n": 7765,
+   "tied_finals_excluded": 0,
+   "train": {
+    "brier": 0.187973,
+    "discrimination": 0.162089,
+    "discrimination_se": 0.004981,
+    "discrimination_z": 32.54,
+    "home_win_rate": 0.66436,
+    "level_error": 0.007042,
+    "level_error_z": 1.176,
+    "log_loss": 0.555123,
+    "mean_p": 0.671402,
+    "n": 6215,
+    "status": "judged"
+   },
+   "train_n": 6215
+  },
+  "ncaa_w": {
+   "days": 182,
+   "holdout": {
+    "brier": 0.173724,
+    "discrimination": 0.158675,
+    "discrimination_se": 0.006821,
+    "discrimination_z": 23.263,
+    "home_win_rate": 0.685932,
+    "level_error": -0.060063,
+    "level_error_z": -5.542,
+    "log_loss": 0.524743,
+    "mean_p": 0.62587,
+    "n": 1834,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-11-07",
+   "holdout_n": 1834,
+   "league": "ncaa_w",
+   "n": 7801,
+   "tied_finals_excluded": 0,
+   "train": {
+    "brier": 0.183394,
+    "discrimination": 0.163011,
+    "discrimination_se": 0.003869,
+    "discrimination_z": 42.135,
+    "home_win_rate": 0.627451,
+    "level_error": 0.003419,
+    "level_error_z": 0.546,
+    "log_loss": 0.544669,
+    "mean_p": 0.63087,
+    "n": 5967,
+    "status": "judged"
+   },
+   "train_n": 5967
+  },
+  "nfl": {
+   "days": 214,
+   "holdout": {
+    "brier": 0.213468,
+    "discrimination": 0.117671,
+    "discrimination_se": 0.020043,
+    "discrimination_z": 5.871,
+    "home_win_rate": 0.513089,
+    "level_error": 0.005089,
+    "level_error_z": 0.141,
+    "log_loss": 0.617033,
+    "mean_p": 0.518178,
+    "n": 191,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-08-27",
+   "holdout_n": 191,
+   "league": "nfl",
+   "n": 902,
+   "tied_finals_excluded": 8,
+   "train": {
+    "brier": 0.233401,
+    "discrimination": 0.079286,
+    "discrimination_se": 0.011068,
+    "discrimination_z": 7.163,
+    "home_win_rate": 0.533052,
+    "level_error": 0.02583,
+    "level_error_z": 1.381,
+    "log_loss": 0.660186,
+    "mean_p": 0.558883,
+    "n": 711,
+    "status": "judged"
+   },
+   "train_n": 711
+  },
+  "nhl": {
+   "days": 923,
+   "holdout": {
+    "brier": 0.24135,
+    "discrimination": 0.026609,
+    "discrimination_se": 0.004223,
+    "discrimination_z": 6.3,
+    "home_win_rate": 0.527179,
+    "level_error": 0.006067,
+    "level_error_z": 0.414,
+    "log_loss": 0.675643,
+    "mean_p": 0.533246,
+    "n": 1159,
+    "status": "judged"
+   },
+   "holdout_from_day": "2026-01-15",
+   "holdout_n": 1159,
+   "league": "nhl",
+   "n": 5781,
+   "tied_finals_excluded": 0,
+   "train": {
+    "brier": 0.240329,
+    "discrimination": 0.029671,
+    "discrimination_se": 0.002394,
+    "discrimination_z": 12.393,
+    "home_win_rate": 0.541973,
+    "level_error": -0.002372,
+    "level_error_z": -0.324,
+    "log_loss": 0.673302,
+    "mean_p": 0.539601,
+    "n": 4622,
+    "status": "judged"
+   },
+   "train_n": 4622
+  },
+  "wnba": {
+   "league": "wnba",
+   "n": 0,
+   "status": "no_rows",
+   "tied_finals_excluded": 0
+  }
+ },
+ "warehouse": {
+  "note": "gitignored; the hash ties every number in the round-2 report to this file",
+  "path": "localdata/bullion.db",
+  "sha256": "09d82b3e71ae418ce14eb356c90e1f638db4c0c629719a2b793a205d3b4d8488"
+ }
+}

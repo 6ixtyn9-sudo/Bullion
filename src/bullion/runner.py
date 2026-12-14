@@ -222,7 +222,11 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             )
             regulation = actual.regulation_scores()
             if regulation is None:
-                book.record_input(segment, result_day, game_id, "no_regulation")
+                book.record_input(
+                    segment, result_day, game_id, "no_regulation",
+                    forecast_id=str(row["forecast_id"] or ""),
+                    provenance=str(row["provenance"] or ""),
+                )
                 continue  # fail closed: never calibrate on ET-inclusive scores
             home_score, away_score = regulation
         outcome = resolve_outcome(
@@ -234,9 +238,20 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
             has_draw=league.has_draw,
         )
         if outcome is None:
-            book.record_input(segment, result_day, game_id, "unresolved")
+            book.record_input(
+                segment, result_day, game_id, "unresolved",
+                forecast_id=str(row["forecast_id"] or ""),
+                provenance=str(row["provenance"] or ""),
+            )
             continue
-        book.record_input(segment, result_day, game_id, "push" if outcome == "push" else "scored")
+        scored_outcome = None if outcome == "push" else (1 if outcome == "win" else 0)
+        book.record_input(
+            segment, result_day, game_id,
+            "push" if outcome == "push" else "scored",
+            forecast_id=str(row["forecast_id"] or ""),
+            outcome=scored_outcome,
+            provenance=str(row["provenance"] or ""),
+        )
         # A book snapshot carries no period, so only a full-game row can be
         # paired with one. Anything narrower has no quote to devig and is left
         # without a book probability instead of borrowing the full-game price.
@@ -253,7 +268,7 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
         book.add(
             segment,
             float(row["raw_probability"]),
-            None if outcome == "push" else (1 if outcome == "win" else 0),
+            scored_outcome,
             result_day,
             str(row["game_id"]),
             selection=str(row["selection"]),
@@ -267,8 +282,48 @@ def _calibration_book(store: Store, league: League, as_of_utc: str) -> Calibrati
                 if opening is None
                 else devig_probability(opening, str(row["selection"]))
             ),
+            forecast_id=str(row["forecast_id"] or ""),
+            provenance=str(row["provenance"] or ""),
         )
     return book
+
+
+def _write_calibration_sidecar(
+    localdata: Path,
+    league: League,
+    day: str,
+    book: CalibrationBook,
+    reports: Dict[Tuple[str, str, str, str], Any],
+) -> Optional[Path]:
+    """Freeze the calibration population next to the receipt (round-3 charter).
+
+    Writes ``auto_tickets_<day>_calibration.json`` — total rows read, rows by
+    provenance / source / (market, period), and the sha256 of the sorted
+    ``(forecast_id, outcome)`` pairs the per-segment fits actually consumed —
+    so a backfill can never again change gate behaviour without a record.
+    The file is SIDE-CAR evidence: it never touches the receipt itself (parity
+    compares receipts, 36/36 vacuous=False), it is written ONCE (a present file
+    is never rewritten, same write-once rule as the receipt), and it carries no
+    wall-clock field so two runs on the same warehouse hash identically under
+    ``verify_lane_hash_isolation``.
+    """
+    payload = book.calibration_sidecar(
+        day, segments=list(reports.keys()) if reports else None
+    )
+    if not payload.get("schema_version"):
+        return None  # book without input tracking — nothing to attest
+    payload["lane"] = league.lane
+    payload["day"] = day
+    lane_dir = localdata / league.lane
+    lane_dir.mkdir(parents=True, exist_ok=True)
+    path = lane_dir / f"auto_tickets_{day}_calibration.json"
+    if path.exists():
+        return path  # write-once: never rewrite frozen evidence
+    path.write_text(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _segments(forecasts: Sequence[Forecast]) -> List[Tuple[str, str, str, str]]:
@@ -1192,6 +1247,7 @@ def run_lane(
                 },
                 reason="missed_freeze_window",
             )
+            _write_calibration_sidecar(localdata, league, day, book, reports)
             run.status = "frozen_no_bet"
             run.reason = "missed_freeze_window"
             return finish()
@@ -1322,6 +1378,7 @@ def run_lane(
         reason=no_bet_reason,
     )
     run.status = "frozen_ticket" if receipt else "frozen_no_bet"
+    _write_calibration_sidecar(localdata, league, day, book, reports)
     if receipt is not None:
         run.receipt_path = str(localdata / league.lane / f"auto_tickets_{day}_decision.json")
         # The human card is written by ``settle_lane`` in ``finish()``, which
