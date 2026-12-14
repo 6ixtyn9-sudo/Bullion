@@ -11,6 +11,14 @@ A stored close column would be a retro-fill waiting to happen; there is none.
 Zero coverage prints as zero: every lane asked about gets a row, even when the
 store holds nothing at all.
 
+A zero close column is never left unexplained. The three ``why`` columns
+partition every judged fixture: ``no-pm`` (snapshots, none flagged pre-match),
+``post`` (pre-match snapshots, none observed before the close bound) and
+``prices`` (observed in time, prices the store's own usability rule rejects).
+``unjudged`` covers fixtures with no kick-off on record. If the close column is
+zero and all four are zero, the fixture set itself is empty — which is a
+different answer again.
+
 Examples
 --------
     python3 scripts/price_coverage.py
@@ -39,6 +47,10 @@ ZERO = {
     "fixtures_with_usable_close": 0,
     "fixtures_unjudged": 0,
     "snapshots": 0,
+    "pre_match_snapshots": 0,
+    "fixtures_without_pre_match": 0,
+    "fixtures_all_post_kickoff": 0,
+    "fixtures_unusable_prices": 0,
 }
 
 
@@ -95,13 +107,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps({"close_window_minutes": args.close_window_minutes,
                           "rows": rows}, indent=2, sort_keys=True))
         return 0
-    header = f"{'lane':16} {'book':22} {'>=1 quote':>9} {'usable close':>12} {'unjudged':>9} {'snapshots':>9}"
+    header = (
+        f"{'lane':16} {'book':22} {'>=1 quote':>9} {'usable close':>12} {'unjudged':>9} "
+        f"{'snapshots':>9} {'pm snaps':>8} {'why no-pm':>9} {'why post':>8} {'why prices':>10}"
+    )
     print(header)
     for row in rows:
         print(
             f"{row['league']:16} {row['book']:22} "
             f"{row['fixtures_with_quote']:>9} {row['fixtures_with_usable_close']:>12} "
-            f"{row['fixtures_unjudged']:>9} {row['snapshots']:>9}"
+            f"{row['fixtures_unjudged']:>9} {row['snapshots']:>9} "
+            f"{row['pre_match_snapshots']:>8} {row['fixtures_without_pre_match']:>9} "
+            f"{row['fixtures_all_post_kickoff']:>8} {row['fixtures_unusable_prices']:>10}"
         )
     return 0
 
