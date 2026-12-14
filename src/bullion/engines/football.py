@@ -44,6 +44,27 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: train Brier 0.1618 vs 0.1706 at the default 4, holdout 0.1521 vs 0.1586);
 #: every other football lane stays on ``DEFAULT_PRIOR_WEIGHT``.
 PRIOR_WEIGHTS = {"cfb": 2.0}
+
+#: Forward-only shrinkage correction (round-4 leverage sweep,
+#: ``localdata/_backfill/leverage_cfb.json``): cfb's 2.0 still over-shrinks —
+#: lightening to 0.5 measured -0.00567 Brier [-0.00808, -0.00328], CI-excluded
+#: better on train AND holdout, while the holdout slope moved 0.93 -> 0.76.
+#: Caveat carried from that report: 0.76 means the lane is still over-confident,
+#: so expect a second bite (a calibration question, not more shrinkage). Round 1
+#: tested the opposite direction (2.0 -> 4.0) and it was significantly worse;
+#: both instruments are now on record. Revert = delete the lane's entry.
+PRIOR_WEIGHT_CORRECTIONS: Dict[str, Tuple[float, str]] = {"cfb": (0.5, "2026-12-15")}
+
+
+def lane_prior_weight(league: str, reference_day: Optional[str] = None) -> float:
+    """Shrinkage for ``league`` as of ``reference_day`` (forward-only correction)."""
+    correction = PRIOR_WEIGHT_CORRECTIONS.get(league)
+    if correction is None or reference_day is None:
+        return PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT)
+    weight, fade_from = correction
+    if str(reference_day)[:10] < fade_from:
+        return PRIOR_WEIGHTS.get(league, DEFAULT_PRIOR_WEIGHT)
+    return weight
 SIGMA_PRIORS = {"nfl": (13.5, 13.5), "cfb": (16.0, 14.5)}
 
 #: Upper bound (points) on the margin edge the fitted home factor may imply.
@@ -96,7 +117,7 @@ def forecast(
             ratings = fit_ratings(
                 results,
                 reference_day=reference_day,
-                prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+                prior_weight=lane_prior_weight(game.league, reference_day),
                 max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
             )
             sigma_margin, sigma_total = _sigmas(
@@ -108,7 +129,7 @@ def forecast(
         ratings = fit_ratings(
             results,
             reference_day=reference_day,
-            prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT),
+            prior_weight=lane_prior_weight(game.league, reference_day),
             max_home_margin_edge=MAX_HOME_MARGIN_EDGE,
         )
         if not ratings.get("n"):
@@ -178,7 +199,7 @@ def forecast(
     fit_params = model_fit_params(
         surface=source,
         ratings=ratings,
-        prior_weight=PRIOR_WEIGHTS.get(game.league, DEFAULT_PRIOR_WEIGHT) if ratings else None,
+        prior_weight=lane_prior_weight(game.league, reference_day) if ratings else None,
         half_life_days=120.0 if ratings else None,
         iterations=25 if ratings else None,
         max_home_margin_edge=MAX_HOME_MARGIN_EDGE if ratings else None,
