@@ -18,7 +18,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-14T05:07:44Z",
+  "generated_utc": "2026-12-14T06:15:35Z",
   "run": {
     "candidate_pool": 6,
     "cutoff_utc": "2026-12-14T23:15:00Z",
@@ -30,7 +30,8 @@
         "edge_above_sanity_cap": 1,
         "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 1,
-        "prior_roi_insufficient_sample": 6,
+        "prior_roi_insufficient_sample": 4,
+        "prior_roi_not_positive_but_lane_profit_positive": 2,
         "worse_than_book": 6
       },
       "calibration_inputs": {
@@ -47,7 +48,7 @@
         "rows_seen": 3494,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-14T05:07:42Z",
+      "earliest_quote_observed_utc": "2026-12-14T06:15:33Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 4,
         "price_outside_ticket_band": 1,
@@ -59,21 +60,21 @@
         "n": 10,
         "observed_day": "2026-12-14"
       },
-      "latest_quote_observed_utc": "2026-12-14T05:07:42Z",
+      "latest_quote_observed_utc": "2026-12-14T06:15:33Z",
       "prior_roi_bands": {
         "moneyline": {
           "minimum_samples": 10,
-          "n": 4,
+          "n": 5,
           "status": "insufficient_sample"
         },
         "spread": {
           "minimum_samples": 10,
-          "n": 9,
-          "status": "insufficient_sample"
+          "n": 10,
+          "status": "provisional_lane_profit_override"
         },
         "total": {
           "minimum_samples": 10,
-          "n": 5,
+          "n": 6,
           "status": "insufficient_sample"
         }
       }
@@ -178,6 +179,12 @@
         "game_id": "",
         "league": "nfl",
         "reason": "espn_fpi cannot price permitted markets ['total']; demoted to empirical_score"
+      },
+      {
+        "field": "gate.lane_profit_override",
+        "game_id": "",
+        "league": "nfl",
+        "reason": "market spread non_positive (-0.036327) but lane ticket P&L +21.31u \u2192 provisional"
       }
     ],
     "lane": "nfl",
