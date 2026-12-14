@@ -33,10 +33,13 @@ from .espn import (
     EspnIdentityError,
     EspnParseError,
     LanePermission,
+    PROBE_MIN_COVERAGE,
     lane_permission,
     parse_pickcenter,
     parse_predictor,
     parse_summary,
+    slate_admission,
+    slate_coverage,
     summary_scheduled_utc,
     summary_status,
 )
@@ -105,6 +108,9 @@ class LaneRun:
     #: Why this lane's pool became a ticket or did not. Instrumentation only:
     #: nothing downstream reads it back, and it never decides anything.
     diagnostics: Dict[str, Any] = field(default_factory=dict)
+    #: Named-book pre-match coverage of the slate itself, by market. Written
+    #: only when a thin probe sample forced the question (see run_lane).
+    slate_coverage: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         payload = {key: value for key, value in self.__dict__.items() if key != "gaps"}
@@ -783,6 +789,76 @@ def run_lane(
             CoverageGap(league.key, "book_capture", f"{type(exc).__name__}: {exc}")
         )
     run.games = len(scoreboard.games)
+    # A probe sample too thin to be a measurement used to cost a lane its whole
+    # day: on 2026-12-14 the probe sampled 1 Premier League and 2 LaLiga
+    # fixtures (floor 3), so eng.1 and esp.1 went research_only with 6 and 5
+    # priced fixtures sitting in hand. `insufficient_sample` is a statement
+    # about the SAMPLE, not about the slate — so ask the slate. The bar is the
+    # identical 50% named-book pre-match coverage the probe applies; only the
+    # population changes, from a handful of unstarted fixtures to a census of
+    # every fixture discovered. Nothing else loosens: priced quotes still have
+    # to clear every hard gate below.
+    if (
+        permission.research_only
+        and permission.reason == "espn_probe_coverage_insufficient_sample"
+    ):
+        census = slate_coverage(
+            scoreboard.games,
+            scoreboard.quotes,
+            three_way=league.sport is Sport.SOCCER,
+        )
+        run.slate_coverage = census
+        admitted = slate_admission(census)
+        if admitted:
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "probe.slate_census_admitted",
+                    "probe sample too thin to measure ("
+                    f"{permission.reason}); this slate's own named-book coverage admits "
+                    + ", ".join(
+                        "%s %.0f%% (%d/%d)"
+                        % (
+                            market,
+                            100 * float(census[market]["coverage"]),
+                            census[market]["priced"],
+                            census[market]["offered"],
+                        )
+                        for market in sorted(admitted)
+                    ),
+                )
+            )
+            permission = LanePermission(
+                ticket_markets=admitted,
+                research_only=False,
+                reason="slate_coverage_ok",
+                captured_utc=permission.captured_utc,
+                market_evidence=census,
+            )
+            run.ticket_markets = sorted(permission.ticket_markets)
+        else:
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "probe.slate_census_refused",
+                    "probe sample too thin to measure and this slate's own named-book "
+                    "coverage is below %.0f%% in every market: %s"
+                    % (
+                        100 * PROBE_MIN_COVERAGE,
+                        ", ".join(
+                            "%s %.0f%% (%d/%d)"
+                            % (
+                                market,
+                                100 * float(census[market]["coverage"]),
+                                census[market]["priced"],
+                                census[market]["offered"],
+                            )
+                            for market in sorted(census)
+                        )
+                        or "no fixtures",
+                    ),
+                )
+            )
 
     # Finals: fetch the summary so period evidence and official scores exist.
     for game in scoreboard.games:

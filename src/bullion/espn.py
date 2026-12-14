@@ -45,7 +45,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .models import (
     LEAGUES,
@@ -2217,6 +2217,76 @@ def lane_permission(
     return LanePermission(
         frozenset(markets), False, "probe_covered", captured_utc=captured, market_evidence=evidence
     )
+
+
+def slate_coverage(
+    games: Sequence[Game],
+    quotes: Sequence[BookQuote],
+    *,
+    three_way: bool = False,
+) -> Dict[str, Dict[str, Any]]:
+    """Named-book pre-match coverage of THIS slate, by market. A census.
+
+    The probe measures coverage over a *sample* of fixtures that happen to be
+    unstarted when it runs, which is why it needs a sample floor: one fixture at
+    100% is not a measurement. This is the same question asked of a different
+    population — every fixture discovered for the day — so there is nothing to
+    be under-sampled about. Either the named book priced the slate or it did
+    not, and the denominator is the slate itself.
+
+    ``offered`` counts fixtures; ``priced`` counts fixtures with at least one
+    pre-match named-book quote in that market. A three-way lane's moneyline only
+    counts when the quote carries a draw price, mirroring
+    :func:`lane_permission`, which refuses to ticket a two-way moneyline for a
+    sport that draws.
+    """
+    # A settled fixture cannot be priced again, so counting it in the
+    # denominator would report a slate as half-covered when every priceable
+    # game is priced. Only fixtures still to be decided are offered.
+    offered = [game.game_id for game in games if game.status is not Status.FINAL]
+    if not offered:
+        return {}
+    seen: Dict[str, set] = {market: set() for market in ("moneyline", "spread", "total")}
+    for quote in quotes:
+        if not quote.pre_match or quote.provenance != "named_book":
+            continue
+        if quote.provider != "espn" or quote.market not in seen:
+            continue
+        if not quote.side_prices:
+            continue
+        if three_way and quote.market == "moneyline" and "draw" not in quote.side_prices:
+            continue
+        if quote.game_id in offered:
+            seen[quote.market].add(quote.game_id)
+    total = len(offered)
+    return {
+        market: {
+            "offered": total,
+            "priced": len(priced),
+            "coverage": round(len(priced) / total, 4),
+        }
+        for market, priced in seen.items()
+    }
+
+
+def slate_admission(census: Dict[str, Dict[str, Any]]) -> frozenset:
+    """Which markets a :func:`slate_coverage` census admits, if any.
+
+    Two conditions, both borrowed rather than invented: the same 50% coverage
+    bar the probe applies, and the same floor of three observations. The floor
+    counts (fixture, market) observations rather than fixtures, because a
+    census has no sampling error — "the league had one fixture today" is not the
+    same statement as "we cannot tell whether the book prices this league", and
+    the first must not be read as the second. What the floor still refuses is a
+    single parsed row, which is what a feed glitch looks like.
+    """
+    barred = frozenset(
+        market
+        for market, evidence in census.items()
+        if float(evidence.get("coverage") or 0.0) >= PROBE_MIN_COVERAGE
+    )
+    observations = sum(int(census[market].get("priced") or 0) for market in barred)
+    return barred if observations >= PROBE_MIN_SAMPLE else frozenset()
 
 
 def game_from_summary(
