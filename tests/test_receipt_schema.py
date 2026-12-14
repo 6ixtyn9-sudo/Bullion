@@ -68,6 +68,7 @@ PICK_KEYS_BY_VERSION = {
 PICK_KEYS_BY_VERSION[5] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[6] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[7] = PICK_KEYS_BY_VERSION[4]
+PICK_KEYS_BY_VERSION[8] = PICK_KEYS_BY_VERSION[4]
 
 
 def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
@@ -318,6 +319,23 @@ NESTED_KEYS_BY_VERSION[7] = {
         }
     )
     for field, keys in NESTED_KEYS_BY_VERSION[6].items()
+}
+
+# v8 the stake dial: how much of the bank this leg is worth, and the three
+# inputs that produced it. The number travels with the row so an admission can
+# be audited as arithmetic rather than as policy.
+NESTED_KEYS_BY_VERSION[8] = {
+    field: frozenset(keys) if field != "eligibility" else frozenset(
+        set(keys) | {
+            "admission_stake",
+            "admission_stake_reason",
+            "admission_confidence",
+            "admission_posterior_edge",
+            "admission_claimed_edge",
+            "admission_roi_shrink",
+        }
+    )
+    for field, keys in NESTED_KEYS_BY_VERSION[7].items()
 }
 
 

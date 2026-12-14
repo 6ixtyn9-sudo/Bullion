@@ -3505,3 +3505,127 @@ def test_the_calibration_ledger_cannot_be_starved_by_the_gate(tmp_path):
             assert 0.0 <= book_probability <= 1.0
             assert result in {0, 1}
             assert game, "a clustered interval needs the fixture it came from"
+
+
+# ---------------------------------------------------------------------------
+# The dial: stake proportional to evidence, so "level with the price" has an
+# answer that is neither open nor shut.
+# ---------------------------------------------------------------------------
+
+
+def test_the_dial_prices_a_market_that_trails_the_closing_line_at_zero():
+    """A veto is a veto: the confidence axis decides, whatever the claim says."""
+    from bullion.tickets import admission_stake
+
+    dial = admission_stake(
+        probability=0.58,
+        price=1.95,
+        prior_calibration={"verdict": "trails", "delta": 0.02, "se": 0.01},
+    )
+    assert dial["stake"] == 0.0
+    assert dial["reason"] == "trails_closing_line"
+    assert dial["claimed_edge"] > 0, "a good-looking claim does not survive a veto"
+
+
+def test_the_dial_prices_parity_at_nothing_rather_than_refusing_it():
+    """"Level with the price" is a number, and the number is zero.
+
+    The claimed edge is real to the model and the record says it did not survive
+    settlement; the posterior is the blend, and the blend has nothing left to
+    stake. This is what ncaa_m is: ~200 graded picks of parity, not a coin flip.
+    """
+    from bullion.tickets import admission_stake
+
+    dial = admission_stake(
+        probability=0.545,                     # ~+6% claimed at 1.95
+        price=1.95,
+        prior_roi={"status": "non_positive", "roi": -0.08, "weight": 35.0},
+        prior_calibration={"verdict": "unknown", "delta": 0.006, "se": 0.006},
+    )
+    assert dial["claimed_edge"] > 0.05
+    assert dial["posterior_edge"] < 0, "the record takes the claim below zero"
+    assert dial["stake"] == 0.0
+    assert dial["reason"] == "no_edge_after_record"
+    assert dial["confidence"] < 0.5, "and the confidence axis agrees it is behind"
+
+
+def test_the_dial_sizes_a_market_that_beats_the_price():
+    """The admission branch, canaried: positive, bounded by half-Kelly, printed."""
+    from bullion.tickets import DEFAULT_KELLY_FRAC, admission_stake
+
+    dial = admission_stake(
+        probability=0.56,                     # +9.2% claimed at 1.95
+        price=1.95,
+        prior_roi={"status": "positive", "roi": 0.05, "weight": 30.0},
+        prior_calibration={"verdict": "beats", "delta": -0.03, "se": 0.008},
+    )
+    assert dial["reason"] == "stake"
+    assert dial["confidence"] == 1.0
+    assert 0 < dial["stake"] <= DEFAULT_KELLY_FRAC
+    # Kelly on the posterior, times the fractional multiplier and confidence.
+    assert dial["stake"] == pytest.approx(
+        DEFAULT_KELLY_FRAC * dial["kelly"] * dial["confidence"], abs=2e-6
+    )
+
+
+def test_an_unmeasured_market_is_not_penalised_for_being_unmeasured():
+    """No calibration opinion means no confidence penalty, not a zero."""
+    from bullion.tickets import admission_stake
+
+    dial = admission_stake(
+        probability=0.56,
+        price=1.95,
+        prior_roi={"status": "cold_start", "roi": None, "weight": 0.0},
+        prior_calibration=None,
+    )
+    assert dial["confidence"] == 1.0
+    assert dial["reason"] == "stake"
+    assert dial["stake"] > 0
+
+
+def test_the_dial_never_exceeds_the_fractional_kelly_cap():
+    """Half-Kelly stays half-Kelly: the dial can only scale down."""
+    from bullion.tickets import DEFAULT_KELLY_FRAC, admission_stake
+
+    for probability in (0.52, 0.56, 0.60, 0.70):
+        dial = admission_stake(
+            probability=probability,
+            price=1.95,
+            prior_calibration={"verdict": "beats", "delta": -0.05, "se": 0.01},
+        )
+        assert dial["stake"] <= DEFAULT_KELLY_FRAC
+
+
+def test_the_gate_prints_the_dial_on_every_row(tmp_path):
+    """Admission must be auditable as arithmetic, not as policy."""
+    _, rows = _pool(tmp_path, n=2)
+    assert rows
+    for row in rows:
+        eligibility = row["eligibility"]
+        assert "admission_stake" in eligibility
+        assert eligibility["admission_stake_reason"] in {
+            "stake", "no_edge_after_record", "trails_closing_line", "refused_before_sizing"
+        }
+        # The three inputs travel with the number.
+        for key in (
+            "admission_confidence",
+            "admission_posterior_edge",
+            "admission_claimed_edge",
+            "admission_roi_shrink",
+        ):
+            assert key in eligibility
+
+
+def test_ticket_money_follows_the_dial():
+    """A ticket's share of the day's budget is its legs' mean stake."""
+    from bullion.tickets import _dial_weights
+
+    tickets = [
+        {"legs": [{"eligibility": {"admission_stake": 0.02}}]},
+        {"legs": [{"eligibility": {"admission_stake": 0.06}}]},
+        {"legs": [{"eligibility": {"admission_stake": 0.01}},
+                  {"eligibility": {"admission_stake": 0.03}}]},
+    ]
+    assert _dial_weights(tickets) == pytest.approx([0.02, 0.06, 0.02])
+    # A ticket made of unpriced legs weighs nothing.
+    assert _dial_weights([{"legs": [{"eligibility": {"admission_stake": 0.0}}]}]) == [0.0]
