@@ -1,0 +1,317 @@
+{
+ "instrument": "seed_calibration_trial",
+ "pre_registration": "reports/lane_optimisation_round3_2026-12-14.md \u00a73 (committed d2ace0e)",
+ "warehouse_sha256": "09d82b3e71ae418ce14eb356c90e1f638db4c0c629719a2b793a205d3b4d8488",
+ "seed": 20261214,
+ "bootstrap_draws": 10000,
+ "split": "split_days from scripts/walk_forward_ml_audit.py, holdout_share=0.20, SAST days, never inside a day",
+ "statistic": "paired Brier difference, calibrated minus raw, fixture-clustered",
+ "print_order": "n, MDE80, then point estimate and CI",
+ "positive_control_all_fired": true,
+ "decision": {
+  "qualifying_lanes": [
+   "nhl",
+   "nfl",
+   "cfb",
+   "nba",
+   "ncaa_m",
+   "ncaa_w"
+  ],
+  "ci_excluded_wins": [
+   "ncaa_w"
+  ],
+  "ci_excluded_losses": [],
+  "verdict": "True (fail closed)",
+  "rule_applied": "inconclusive: 1 CI-excluded win lane(s) ['ncaa_w'], 0 CI-excluded loss lane(s) [] among qualifying; inconclusive fails closed to the status quo"
+ },
+ "lanes": [
+  {
+   "lane": "nhl",
+   "source": "nhl_poisson",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 11562,
+   "distinct_days_total": 933,
+   "train_days": 746,
+   "holdout_days": 187,
+   "first_holdout_day": "2026-01-18",
+   "train_rows": 9280,
+   "train_fixtures": 4640,
+   "n_holdout_fixtures": 1141,
+   "n_holdout_rows": 2282,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.240486,
+   "raw_brier_holdout": 0.240728,
+   "fitted_a": 1.047725,
+   "fitted_b": 0.0,
+   "identity_distance": 0.047725,
+   "arm_a": {
+    "point_cal_minus_raw": -0.000119,
+    "ci_lo": -0.000317,
+    "ci_hi": 8.1e-05,
+    "se": 0.00010089,
+    "mde80": 0.000283,
+    "ci_excludes_zero": false,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.032632,
+    "ci_lo": 0.023343,
+    "ci_hi": 0.041917,
+    "se": 0.00473001,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 92,
+    "a": 1.202005,
+    "b": -0.176537,
+    "point": 0.001485,
+    "ci_lo": 0.000703,
+    "ci_hi": 0.002275,
+    "se": 0.0004048,
+    "note": "descriptive only"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  },
+  {
+   "lane": "nfl",
+   "source": "empirical_score",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 1804,
+   "distinct_days_total": 267,
+   "train_days": 213,
+   "holdout_days": 54,
+   "first_holdout_day": "2026-08-24",
+   "train_rows": 1420,
+   "train_fixtures": 710,
+   "n_holdout_fixtures": 192,
+   "n_holdout_rows": 384,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.232963,
+   "raw_brier_holdout": 0.215193,
+   "fitted_a": 0.810625,
+   "fitted_b": 0.0,
+   "identity_distance": 0.189375,
+   "arm_a": {
+    "point_cal_minus_raw": 0.002785,
+    "ci_lo": -0.000407,
+    "ci_hi": 0.005816,
+    "se": 0.00160132,
+    "mde80": 0.004486,
+    "ci_excludes_zero": false,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.098601,
+    "ci_lo": 0.062619,
+    "ci_hi": 0.13405,
+    "se": 0.01831026,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 30,
+    "a": 1.002264,
+    "b": 0.145442,
+    "point": 0.001133,
+    "ci_lo": 0.001079,
+    "ci_hi": 0.001186,
+    "se": 2.725e-05,
+    "note": "descriptive only"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  },
+  {
+   "lane": "cfb",
+   "source": "empirical_score",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 7548,
+   "distinct_days_total": 303,
+   "train_days": 242,
+   "holdout_days": 61,
+   "first_holdout_day": "2026-01-10",
+   "train_rows": 5760,
+   "train_fixtures": 2880,
+   "n_holdout_fixtures": 894,
+   "n_holdout_rows": 1788,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.184069,
+   "raw_brier_holdout": 0.186302,
+   "fitted_a": 0.944993,
+   "fitted_b": 0.0,
+   "identity_distance": 0.055007,
+   "arm_a": {
+    "point_cal_minus_raw": -3.2e-05,
+    "ci_lo": -0.000538,
+    "ci_hi": 0.000463,
+    "se": 0.00025632,
+    "mde80": 0.000718,
+    "ci_excludes_zero": false,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.256415,
+    "ci_lo": 0.22604,
+    "ci_hi": 0.285403,
+    "se": 0.01502591,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 11,
+    "note": "descriptive arm unavailable: below the 30-game floor"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  },
+  {
+   "lane": "nba",
+   "source": "empirical_score",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 3056,
+   "distinct_days_total": 246,
+   "train_days": 196,
+   "holdout_days": 50,
+   "first_holdout_day": "2026-10-08",
+   "train_rows": 2364,
+   "train_fixtures": 1182,
+   "n_holdout_fixtures": 346,
+   "n_holdout_rows": 692,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.212541,
+   "raw_brier_holdout": 0.223621,
+   "fitted_a": 0.979748,
+   "fitted_b": 0.0,
+   "identity_distance": 0.020252,
+   "arm_a": {
+    "point_cal_minus_raw": -4e-05,
+    "ci_lo": -0.000308,
+    "ci_hi": 0.00022,
+    "se": 0.00013448,
+    "mde80": 0.000377,
+    "ci_excludes_zero": false,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.110628,
+    "ci_lo": 0.077019,
+    "ci_hi": 0.144846,
+    "se": 0.01741268,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 79,
+    "a": 0.806193,
+    "b": -0.067775,
+    "point": 0.000578,
+    "ci_lo": -0.002113,
+    "ci_hi": 0.003222,
+    "se": 0.00135219,
+    "note": "descriptive only"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  },
+  {
+   "lane": "ncaa_m",
+   "source": "empirical_score",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 15530,
+   "distinct_days_total": 183,
+   "train_days": 146,
+   "holdout_days": 37,
+   "first_holdout_day": "2026-11-08",
+   "train_rows": 12482,
+   "train_fixtures": 6241,
+   "n_holdout_fixtures": 1524,
+   "n_holdout_rows": 3048,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.188291,
+   "raw_brier_holdout": 0.164143,
+   "fitted_a": 0.935166,
+   "fitted_b": -0.0,
+   "identity_distance": 0.064834,
+   "arm_a": {
+    "point_cal_minus_raw": 0.00011,
+    "ci_lo": -0.000311,
+    "ci_hi": 0.00052,
+    "se": 0.00021407,
+    "mde80": 0.0006,
+    "ci_excludes_zero": false,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.33752,
+    "ci_lo": 0.314263,
+    "ci_hi": 0.360693,
+    "se": 0.01195624,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 371,
+    "a": 0.627449,
+    "b": 0.015071,
+    "point": 0.005307,
+    "ci_lo": 0.00252,
+    "ci_hi": 0.008039,
+    "se": 0.00140411,
+    "note": "descriptive only"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  },
+  {
+   "lane": "ncaa_w",
+   "source": "empirical_score",
+   "stale_source_rows_excluded": 0,
+   "rows_scored": 15602,
+   "distinct_days_total": 183,
+   "train_days": 146,
+   "holdout_days": 37,
+   "first_holdout_day": "2026-11-08",
+   "train_rows": 12004,
+   "train_fixtures": 6002,
+   "n_holdout_fixtures": 1799,
+   "n_holdout_rows": 3598,
+   "holdout_base_rate": 0.5,
+   "raw_brier_train": 0.183371,
+   "raw_brier_holdout": 0.173613,
+   "fitted_a": 1.463348,
+   "fitted_b": -0.0,
+   "identity_distance": 0.463348,
+   "arm_a": {
+    "point_cal_minus_raw": -0.008439,
+    "ci_lo": -0.010408,
+    "ci_hi": -0.006471,
+    "se": 0.00099438,
+    "mde80": 0.002786,
+    "ci_excludes_zero": true,
+    "qualifies_n_ge_100": true
+   },
+   "positive_control": {
+    "point": 0.290974,
+    "ci_lo": 0.27363,
+    "ci_hi": 0.309144,
+    "se": 0.00893319,
+    "fired": true
+   },
+   "arm_b_descriptive": {
+    "n_live_games": 0,
+    "note": "no same-segment live rows in the warehouse"
+   },
+   "devig_arm": {
+    "n_book_rows": 0,
+    "status": "unmeasurable: book_snapshots is empty in this warehouse"
+   }
+  }
+ ]
+}
