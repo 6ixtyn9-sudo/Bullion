@@ -35,6 +35,7 @@ or raise :class:`EspnIdentityError`.
 from __future__ import annotations
 
 import gzip
+import hashlib
 import http.client
 import json
 import math
@@ -839,6 +840,20 @@ def _normalize_main_lines(
             quotes[index].main_line = index == chosen
 
 
+def _payload_sha256(entry: Dict[str, Any]) -> str:
+    """Canonical hash of one raw provider book row.
+
+    ``entry`` is the odds/pickcenter object exactly as the provider published
+    it. Serialising it canonically (sorted keys, tight separators) makes the
+    hash stable across dict ordering and re-parse, so a stored snapshot can be
+    re-derived against the payload that produced it later. One hash per book
+    row: every market quote derived from the same entry shares it.
+    """
+    return hashlib.sha256(
+        json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
 def _book_market_quotes(
     entry: Dict[str, Any],
     common: Dict[str, Any],
@@ -852,6 +867,7 @@ def _book_market_quotes(
     (``None`` when it published none); callers pass it to
     :func:`_normalize_main_lines` once the whole payload is parsed.
     """
+    common = {**common, "payload_sha256": _payload_sha256(entry)}
     quotes: List["BookQuote"] = []
     gaps: List["CoverageGap"] = []
     declared: List[Optional[bool]] = []

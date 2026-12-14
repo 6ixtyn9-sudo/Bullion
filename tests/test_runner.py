@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
@@ -1049,3 +1050,66 @@ def test_policy_carries_the_model_constants_and_election_visibility(tmp_path):
     assert isinstance(policy["surface_election_brier_by_source"], dict)
     assert isinstance(policy["surface_election_spread_brier_by_source"], dict)
     assert isinstance(policy["surface_election_total_brier_by_source"], dict)
+
+
+def test_lane_survives_a_failing_scoreboard_quote_write(tmp_path, monkeypatch):
+    """A store write error is a CoverageGap, never a dead lane (contract A4).
+
+    The scoreboard quote write is persistence-only: on failure the tick records
+    the gap and continues its run (settlement, coverage, card) instead of
+    crashing the lane.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        calls = {"n": 0}
+
+        def boom(quotes, league_key):
+            calls["n"] += 1
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(store, "record_quotes", boom)
+        run = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_probe_report(),
+        )
+        assert calls["n"] >= 1, "the scoreboard quote write was attempted"
+        assert run.status not in {"lane_error", "ingest_failed"}, (
+            f"capture failure killed the lane: {run.status} {run.reason}"
+        )
+        assert any(gap.field == "book_capture" for gap in run.gaps)
+        assert run.games > 0
+
+
+def test_pickcenter_pricing_survives_a_failing_capture_write(tmp_path, monkeypatch):
+    """The pickcenter fallback prices from memory even when persistence fails.
+
+    The quotes are already parsed when the write is attempted, so a failing
+    store must cost evidence, not the fixture: a CoverageGap is logged and the
+    forecasts are still priced from the in-memory quotes.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+
+        def boom(quotes, league_key):
+            if quotes:
+                raise sqlite3.OperationalError("disk I/O error")
+            return 0
+
+        monkeypatch.setattr(store, "record_quotes", boom)
+        run = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=PickcenterOnlyEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_probe_report(),
+        )
+        assert run.status not in {"lane_error", "ingest_failed"}
+        assert any(gap.field == "book_capture" for gap in run.gaps)
+        assert run.forecasts > 0, "a capture failure must not cost the fixture its forecasts"
