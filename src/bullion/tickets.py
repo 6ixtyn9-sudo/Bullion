@@ -242,6 +242,86 @@ def claimed_edge(probability: Optional[float], price: Optional[float]) -> Option
         return None
 
 
+def _position_realised_profit(pos: Dict[str, Any]) -> Optional[float]:
+    """One settled position's realised P&L, recomputed rather than trusted.
+
+    ``profit_units`` is a stored claim; the legs are the evidence. When they
+    disagree the recomputed value wins (H-01), and when they cannot be
+    recomputed at all the position contributes nothing.
+
+    Returns ``None`` for a position that is not settled.
+    """
+    stored = pos.get("profit_units")
+    if stored is None:
+        return None
+    try:
+        stake = float(pos.get("stake_units") or 1.0)
+        eff = pos.get("effective_decimal_odds")
+        outcomes = pos.get("leg_outcomes")
+        if outcomes is None:
+            outcomes = [leg.get("outcome") for leg in pos.get("legs") or []]
+        if any(o == "loss" for o in outcomes or []):
+            expected = -stake
+        elif outcomes and all(o == "push" for o in outcomes):
+            expected = 0.0
+        elif any(o is None for o in outcomes or []):
+            return None
+        elif eff is not None:
+            expected = round(stake * (float(eff) - 1.0), 6)
+        else:
+            expected = float(stored)
+        if abs(float(stored) - expected) > 1e-6:
+            return expected
+        return float(stored)
+    except (TypeError, ValueError):
+        try:
+            return float(stored)
+        except (TypeError, ValueError):
+            return None
+
+
+def settled_ticket_profit_by_market(localdata: Path, lane: str) -> Dict[str, float]:
+    """Realised ticket P&L attributed to each market a lane actually staked.
+
+    A position that carried legs from two markets splits its result evenly
+    between them: the ticket wins or loses as one event, so any creater
+    attribution is a fiction, and even splits cannot hand one market another's
+    record.
+
+    This exists so a market's refusal can only be lifted by *that market's*
+    money. Before it, a lane whose totals were green re-admitted its moneyline
+    on the strength of totals alone — the cross-market back door.
+    """
+    perf = Path(localdata) / lane / "auto_tickets_performance.json"
+    if not perf.exists():
+        return {}
+    try:
+        report = json.loads(perf.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    profit: Dict[str, float] = {}
+    for day in report.get("history") or []:
+        if not isinstance(day, dict):
+            continue
+        for pos in day.get("positions") or []:
+            if not isinstance(pos, dict):
+                continue
+            realised = _position_realised_profit(pos)
+            if realised is None:
+                continue
+            markets = {
+                str(leg.get("market"))
+                for leg in pos.get("legs") or []
+                if isinstance(leg, dict) and leg.get("market")
+            }
+            if not markets:
+                continue
+            share = realised / len(markets)
+            for market in markets:
+                profit[market] = profit.get(market, 0.0) + share
+    return profit
+
+
 def _current_paper_bank(localdata: Path, lane: str) -> float:
     """Settled paper bank for a lane: base + realised P&L, before today's stake.
 
@@ -267,34 +347,9 @@ def _current_paper_bank(localdata: Path, lane: str) -> float:
         for pos in day.get("positions") or []:
             if not isinstance(pos, dict):
                 continue
-            stored = pos.get("profit_units")
-            if stored is None:
-                continue
-            try:
-                stake = float(pos.get("stake_units") or 1.0)
-                eff = pos.get("effective_decimal_odds")
-                outcomes = pos.get("leg_outcomes")
-                if outcomes is None:
-                    outcomes = [leg.get("outcome") for leg in pos.get("legs") or []]
-                if any(o == "loss" for o in outcomes or []):
-                    expected = -stake
-                elif outcomes and all(o == "push" for o in outcomes):
-                    expected = 0.0
-                elif any(o is None for o in outcomes or []):
-                    continue
-                elif eff is not None:
-                    expected = round(stake * (float(eff) - 1.0), 6)
-                else:
-                    expected = float(stored)
-                if abs(float(stored) - expected) > 1e-6:
-                    settled += expected
-                else:
-                    settled += float(stored)
-            except (TypeError, ValueError):
-                try:
-                    settled += float(stored)
-                except (TypeError, ValueError):
-                    continue
+            realised = _position_realised_profit(pos)
+            if realised is not None:
+                settled += realised
     return PAPER_BANK_UNITS + settled
 
 

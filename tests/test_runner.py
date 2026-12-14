@@ -1113,3 +1113,106 @@ def test_pickcenter_pricing_survives_a_failing_capture_write(tmp_path, monkeypat
         assert run.status not in {"lane_error", "ingest_failed"}
         assert any(gap.field == "book_capture" for gap in run.gaps)
         assert run.forecasts > 0, "a capture failure must not cost the fixture its forecasts"
+
+
+# ---------------------------------------------------------------------------
+# The market-profit override must not carry one market's record into another
+# ---------------------------------------------------------------------------
+
+
+def _band(status: str, roi: float) -> dict:
+    return {"status": status, "n": 20, "roi": roi, "weight": 20.0}
+
+
+def test_a_green_market_cannot_reopen_its_losing_neighbour():
+    """The exact question: totals unlocks, moneyline does not — and stays shut.
+
+    ncaa_m totals starts winning, the lane's settled cards go green, and the old
+    rule downgraded EVERY non_positive market in the lane, so moneyline walked
+    back in on totals' money. Both halves are required now.
+    """
+    from bullion.runner import _market_profit_override
+
+    bands = {"total": _band("non_positive", -0.22), "moneyline": _band("non_positive", -0.08)}
+    gaps: list = []
+    out = _market_profit_override(
+        "ncaa_m",
+        bands,
+        lane_profit=12.0,
+        market_profit={"total": 6.5, "moneyline": -4.0},
+        gaps=gaps,
+    )
+    assert out["total"]["status"] == "provisional_lane_profit_override"
+    assert out["total"]["market_profit_units"] == 6.5
+    assert out["moneyline"]["status"] == "non_positive", "moneyline earned nothing"
+    assert len(gaps) == 1
+    assert "total" in gaps[0].reason and "moneyline" not in gaps[0].reason
+
+
+def test_a_green_lane_alone_lifts_nothing():
+    """Lane-level money is not an authority over any single market."""
+    from bullion.runner import _market_profit_override
+
+    bands = {"total": _band("non_positive", -0.22), "moneyline": _band("non_positive", -0.08)}
+    gaps: list = []
+    out = _market_profit_override(
+        "ncaa_m",
+        bands,
+        lane_profit=40.0,
+        market_profit={"total": -3.0, "moneyline": -9.0},
+        gaps=gaps,
+    )
+    assert all(band["status"] == "non_positive" for band in out.values())
+    assert gaps == []
+
+
+def test_a_green_market_in_a_red_lane_lifts_nothing():
+    """A market's own +0.2u inside a lane that is down 26u is not a verdict."""
+    from bullion.runner import _market_profit_override
+
+    bands = {"spread": _band("non_positive", -0.12)}
+    gaps: list = []
+    out = _market_profit_override(
+        "nhl",
+        bands,
+        lane_profit=-26.89,
+        market_profit={"spread": 0.19},
+        gaps=gaps,
+    )
+    assert out["spread"]["status"] == "non_positive"
+    assert gaps == []
+
+
+def test_a_mixed_market_ticket_splits_its_profit_between_its_markets(tmp_path):
+    """A ticket from two markets credits each with half, never all of it."""
+    from bullion.tickets import settled_ticket_profit_by_market
+
+    lane_dir = tmp_path / "ncaa_m"
+    lane_dir.mkdir()
+    report = {
+        "history": [
+            {
+                "date": "2026-12-10",
+                "positions": [
+                    {
+                        "stake_units": 1.0,
+                        "effective_decimal_odds": 3.0,
+                        "profit_units": 2.0,
+                        "leg_outcomes": ["win", "win"],
+                        "legs": [{"market": "total"}, {"market": "moneyline"}],
+                    },
+                    {
+                        "stake_units": 1.0,
+                        "effective_decimal_odds": 1.9,
+                        "profit_units": -1.0,
+                        "leg_outcomes": ["loss"],
+                        "legs": [{"market": "moneyline"}],
+                    },
+                ],
+            }
+        ]
+    }
+    (lane_dir / "auto_tickets_performance.json").write_text(json.dumps(report))
+    profit = settled_ticket_profit_by_market(tmp_path, "ncaa_m")
+    assert profit["total"] == pytest.approx(1.0)
+    assert profit["moneyline"] == pytest.approx(0.0)

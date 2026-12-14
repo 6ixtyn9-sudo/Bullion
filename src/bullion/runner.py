@@ -1010,28 +1010,25 @@ def run_lane(
     # gate records it but does not refuse the leg.
     # Also computed for EV override below — keep it live after this block.
     _lane_profit: float | None = None
+    _market_profit: Dict[str, float] = {}
     try:
-        from bullion.tickets import _current_paper_bank, PAPER_BANK_UNITS
+        from bullion.tickets import (
+            PAPER_BANK_UNITS,
+            _current_paper_bank,
+            settled_ticket_profit_by_market,
+        )
+
         # _current_paper_bank returns settled bank = base + realised P&L
         _lane_bank = _current_paper_bank(localdata, league.lane)
         _lane_profit = _lane_bank - PAPER_BANK_UNITS
-        if _lane_profit > 0:
-            for _m, _band in list(prior_roi_by_market.items()):
-                if _band.get("status") == "non_positive":
-                    # keep the band for diagnostics but mark provisional so
-                    # gate_forecast treats it as audit, not hard refuse
-                    _band = dict(_band)
-                    _band["status"] = "provisional_lane_profit_override"
-                    _band["provisional_due_to_lane_profit"] = round(_lane_profit, 6)
-                    _band["lane_profit_units"] = round(_lane_profit, 6)
-                    prior_roi_by_market[_m] = _band
-                    gaps.append(
-                        CoverageGap(
-                            league.key,
-                            "gate.lane_profit_override",
-                            f"market {_m} non_positive ({_band.get('roi')}) but lane ticket P&L +{_lane_profit:.2f}u → provisional",
-                        )
-                    )
+        _market_profit = settled_ticket_profit_by_market(localdata, league.lane)
+        _market_profit_override(
+            league.key,
+            prior_roi_by_market,
+            lane_profit=_lane_profit,
+            market_profit=_market_profit,
+            gaps=gaps,
+        )
     except Exception:
         pass
     # Shadow channel: a market refused on its own record is judged on the picks
@@ -1538,6 +1535,54 @@ def _prior_band_after_cleaning(
         }
     )
     return payload
+
+
+def _market_profit_override(
+    league_key: str,
+    bands: Dict[str, Dict[str, Any]],
+    *,
+    lane_profit: Optional[float],
+    market_profit: Dict[str, float],
+    gaps: List[CoverageGap],
+) -> Dict[str, Dict[str, Any]]:
+    """Lift a market's ``non_positive`` band only on THAT market's own money.
+
+    The rule used to fire on the lane's settled ticket P&L alone, which meant a
+    green market re-admitted its losing neighbours: totals winning would quietly
+    reopen moneyline, and the market that had proved nothing would come back
+    wearing the label "provisional". Both halves are required now — the lane has
+    to be green overall AND this market's own settled tickets have to be green —
+    so the door can only ever be narrower than it was.
+
+    Attribution comes from :func:`settled_ticket_profit_by_market`, which splits
+    a mixed-market ticket evenly rather than crediting one market with another's
+    result.
+    """
+    if lane_profit is None or lane_profit <= 0:
+        return bands
+    for market, band in list(bands.items()):
+        if band.get("status") != "non_positive":
+            continue
+        own = market_profit.get(market, 0.0)
+        if own <= 0:
+            # Someone else's money is not this market's evidence.
+            continue
+        downgraded = dict(band)
+        downgraded["status"] = "provisional_lane_profit_override"
+        downgraded["provisional_due_to_lane_profit"] = round(lane_profit, 6)
+        downgraded["lane_profit_units"] = round(lane_profit, 6)
+        downgraded["market_profit_units"] = round(own, 6)
+        bands[market] = downgraded
+        gaps.append(
+            CoverageGap(
+                league_key,
+                "gate.lane_profit_override",
+                f"market {market} non_positive ({band.get('roi')}) but its own "
+                f"settled tickets are +{own:.2f}u (lane +{lane_profit:.2f}u) "
+                f"→ provisional",
+            )
+        )
+    return bands
 
 
 def _record_pool_diagnostics(
