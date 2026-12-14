@@ -204,15 +204,61 @@ def test_payload_hash_round_trips_through_the_store(tmp_path):
 
 
 def test_migration_adds_the_column_to_a_pre_existing_warehouse(tmp_path):
-    """A cached warehouse from before the column gets it, idempotently."""
+    """A warehouse built BEFORE the column gets it back, idempotently.
+
+    Simulates the real cached-warehouse case honestly: drop the column from an
+    existing file (SQLite 3.35+ DROP COLUMN), reopen, and the migration must
+    re-add it without touching the stored row.
+    """
     path = tmp_path / "old.sqlite"
     store = Store(path)
+    store.record_quotes([_q(payload_sha256=None)], "nhl")
     store.close()
-    store = Store(path)  # reopen: _migrate must be a no-op the second time
-    store.record_quotes([_q(payload_sha256="cd" * 32)], "nhl")
+    import sqlite3
+
+    raw = sqlite3.connect(path)
+    raw.execute("ALTER TABLE book_snapshots DROP COLUMN payload_sha256")
+    raw.commit()
+    raw.close()
+
+    store = Store(path)  # reopen: _migrate must re-add the dropped column
     stored = store.quotes_for_game("g1")
-    assert stored[0].payload_sha256 == "cd" * 32
+    assert stored[0].payload_sha256 is None, "the pre-capture row stays NULL, truthfully"
+    store.record_quotes([_q(observed_utc="2026-12-14T19:00:00Z", payload_sha256="cd" * 32)], "nhl")
+    assert store.quotes_for_game("g1")[1].payload_sha256 == "cd" * 32
     store.close()
+    reopened = Store(path)  # and reopening again stays a no-op
+    assert len(reopened.quotes_for_game("g1")) == 2
+    reopened.close()
+
+
+def test_the_payload_hash_cannot_change_a_gate_input(tmp_path):
+    """Contract proof: two quotes differing ONLY in payload hash gate identically.
+
+    The fence tests forbid producers from naming the field; this test pins the
+    consequence on the data itself: identity, price access and wager key are
+    invariant under the hash.
+    """
+    import dataclasses
+
+    plain = _q()
+    hashed = dataclasses.replace(plain, payload_sha256="ab" * 32)
+    assert plain != hashed, "the dataclass must see the difference"
+    for field in (
+        "side_prices",
+        "line",
+        "market",
+        "pre_match",
+        "main_line",
+        "observed_utc",
+        "game_id",
+        "book",
+        "provenance",
+    ):
+        assert getattr(plain, field) == getattr(hashed, field)
+    assert plain.price_for("home") == hashed.price_for("home")
+    assert plain.price_for("away") == hashed.price_for("away")
+    assert plain.require_pre_tip() is None and hashed.require_pre_tip() is None
 
 
 # -- close coverage -----------------------------------------------------------
