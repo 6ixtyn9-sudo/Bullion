@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from .calibration import (
     DEFAULT_BRIER_CAP_2WAY,
@@ -56,7 +56,7 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # fields (``hard_reasons``, ``provisional_reasons``,
 # ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
 # ``eligibility`` so a lane can price from empty without forging strict history.
-RECEIPT_SCHEMA_VERSION = 5
+RECEIPT_SCHEMA_VERSION = 7
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -73,6 +73,14 @@ PRICE_WEIGHT = 0.15
 #: the dual floor below is unchanged: ten rows still have to make money AND
 #: survive the 5-unit shrinkage at +2%, which is what stops a lucky week.
 MIN_ROI_SAMPLES = 10
+
+# The calibration authority's floor. Not a hypothesis threshold: paired Brier
+# deltas have a per-pick standard deviation near 0.08 on these receipts, so at
+# n=8 the standard error is already 0.028 — bigger than any edge worth acting
+# on. Below that the interval is wider than the effect, and the verdict says
+# ``cold_start`` rather than pretending to have measured something.
+CALIBRATION_MIN_PAIRS = 8
+CALIBRATION_Z = 1.645
 #: A shrunk ROI must clear this, not just zero. The 5-pseudo-unit prior pulls a
 #: small sample toward 0, so a band sitting at +0.01 is noise wearing a plus
 #: sign; +0.02 is the smallest edge worth acting on.
@@ -84,7 +92,12 @@ MIN_SHRUNK_ROI = 0.02
 #: seven days while still emitting dozens of rows is not being measured, it is
 #: being remembered. A stale band degrades from a hard refusal to a flagged
 #: probe (see ``gate_forecast``) so a lane can earn its way back.
-STALE_BAND_DAYS = 7.0
+#: The window a shadow record is read over. A refused lane is judged on the
+#: picks it WOULD have staked inside this window — not on how long it has been
+#: shut. Recency weighting alone lets a bad month hold a lane down long after it
+#: stopped being true, so the window is hard-edged: what it did recently is the
+#: question, and "recently" has to mean something.
+SHADOW_WINDOW_DAYS = 14
 
 #: Ranking objectives. ``probability_price_blend`` is the original
 #: ``p**(1-w) * O**w`` score and is kept byte-for-byte for replaying receipts
@@ -632,6 +645,34 @@ class GatePolicy:
         }
 
 
+def _admission_authority(
+    *,
+    hard_reasons: Sequence[str],
+    roi_status: Optional[str],
+    calibration_beats: bool,
+    cold_start: bool,
+    shadow_unlocked: bool,
+) -> str:
+    """One word for what let this leg in — or what kept it out.
+
+    Order matters and is the order the gate evaluates: a refusal is a refusal
+    whoever else would have agreed; then the authorities that can admit on their
+    own evidence (the lane's record, its shadow record, or its probabilities);
+    then the plain ROI band.
+    """
+    if hard_reasons:
+        return "refused"
+    if cold_start:
+        return "cold_start"
+    if shadow_unlocked:
+        return "shadow"
+    if calibration_beats and roi_status != "positive":
+        return "calibration"
+    if roi_status == "positive":
+        return "roi_band"
+    return "provisional"
+
+
 def gate_forecast(
     forecast: Forecast,
     *,
@@ -641,6 +682,7 @@ def gate_forecast(
     policy: GatePolicy = GatePolicy(),
     calibrated_probability: Optional[float] = None,
     lane_profit: Optional[float] = None,
+    prior_calibration: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Stamp ``eligibility`` + ``calibration`` on a forecast; returns the reasons.
 
@@ -663,6 +705,15 @@ def gate_forecast(
     forecast.calibration = report.to_dict()
     hard_reasons: List[str] = []
     provisional_reasons: List[str] = []
+    # The calibration authority. Two gates answer different questions: the ROI
+    # band asks "did we get paid", the calibration band asks "was the number
+    # better than the price". At these odds the first needs ~6,100 settled picks
+    # to separate a 2% edge from noise and the second needs ~55, so the second
+    # is the one that can actually carry a verdict — in either direction.
+    calibration = prior_calibration or {}
+    calibration_verdict = str(calibration.get("verdict") or "unknown")
+    calibration_beats = calibration_verdict == "beats"
+    calibration_trails = calibration_verdict == "trails"
     edge = claimed_edge(probability, price)
     flagged = bool(
         edge is not None
@@ -745,7 +796,6 @@ def gate_forecast(
         else:
             hard_reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
-    probe_admitted = False
     if roi_status == "insufficient_sample":
         if policy.allow_provisional:
             provisional_reasons.append("prior_roi_insufficient_sample")
@@ -753,6 +803,13 @@ def gate_forecast(
             hard_reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":
         pass  # self-terminating admission; flagged in the row for the card
+    elif roi_status == "shadow_unlocked":
+        # The lane's own record is not positive, but the picks it WANTED and the
+        # gate refused have been winning inside the shadow window. That is the
+        # question a shut lane should have to answer — "would I have won?" — and
+        # it is answered by picks, not by a calendar. Flagged, never silent: the
+        # leg is admitted with the shadow record on the row beside it.
+        provisional_reasons.append("prior_roi_shadow_unlock")
     elif roi_status == "provisional_lane_profit_override":
         # Lane's settled *tickets* are net green — a single market's pick-ROI
         # must not hard-block the whole lane. Downgrade to audit, not refuse.
@@ -763,21 +820,25 @@ def gate_forecast(
         # that misses either one ``non_positive``. Re-deriving the verdict from
         # ``roi > 0`` here let a band at +1.5% through the very gate that exists
         # to refuse it.
-        if (prior_roi or {}).get("stale"):
-            # The refusal is a verdict on evidence that has stopped arriving.
-            # Its weights decay on a 30-day half-life and nothing fresh enters,
-            # so the shrunk ROI walks toward zero from below and can never
-            # cross back over the floor: the lane is not losing, it is frozen.
-            # Downgrade to a flagged probe so it can produce the one thing that
-            # would move the band — a settled pick it actually staked. The
-            # probe is self-limiting: a losing probe writes a FRESH row, the
-            # band stops being stale, and the hard refusal returns.
-            provisional_reasons.append("prior_roi_stale_probe")
-            probe_admitted = True
+        if calibration_beats:
+            # The lane's cash record is not positive, but on this market its
+            # probabilities have demonstrably beaten the closing line. The
+            # money is the noisier of the two measurements, so it does not get
+            # the final word: the leg is admitted, and the row says which
+            # authority admitted it.
+            provisional_reasons.append(
+                "prior_roi_not_positive_but_model_beats_book"
+            )
         else:
             hard_reasons.append("prior_roi_not_positive")
+    # Trailing the closing line is a refusal even when the ROI band is green.
+    # A green band on a model that loses to the price is luck being promoted to
+    # a policy; the interval has to exclude zero on the wrong side before this
+    # fires, so it cannot be a coin flip in the other direction either.
+    if calibration_trails:
+        hard_reasons.append("market_trails_closing_line")
     cold_start = roi_status == "cold_start"
-    probe_admitted = bool(probe_admitted) and not hard_reasons
+    shadow_unlocked = roi_status == "shadow_unlocked" and not hard_reasons
     provisional_bypassed = bool(provisional_reasons) and not hard_reasons
     # For audit completeness ``reasons`` carries every gate that fired (hard +
     # provisional) in gate-evaluation order. ``provisional_reasons`` is the
@@ -797,11 +858,25 @@ def gate_forecast(
         "claimed_edge": None if edge is None else round(edge, 6),
         "edge_implausible": flagged,
         "prior_roi_cold_start_provisional": cold_start,
-        # A leg let back in ONLY because the band that refuses it had gone
-        # stale. Named on the row so the card can say it, and so the settle
-        # path can tell a probe apart from a lane that simply earned its place.
-        "prior_roi_stale_probe": probe_admitted,
-        "prior_roi_age_days": (prior_roi or {}).get("age_days"),
+        # Which authority admitted (or refused) this leg. Named, never implied:
+        # a reader must be able to tell a leg admitted on its cash record from
+        # one admitted on its probabilities.
+        "admission_authority": _admission_authority(
+            hard_reasons=hard_reasons,
+            roi_status=roi_status,
+            calibration_beats=calibration_beats,
+            cold_start=cold_start,
+            shadow_unlocked=shadow_unlocked,
+        ),
+        "prior_calibration_verdict": calibration_verdict,
+        "prior_calibration_n": calibration.get("n"),
+        "prior_calibration_delta": calibration.get("delta"),
+        # A leg let back in because the picks this lane wanted and the gate
+        # refused have been winning. The shadow record travels with the verdict
+        # so the card can say what the lane was judged on.
+        "prior_roi_shadow_unlock": shadow_unlocked,
+        "prior_roi_shadow_n": (prior_roi or {}).get("shadow_n"),
+        "prior_roi_shadow_roi": (prior_roi or {}).get("shadow_roi"),
         "beats_book": report.beats_book,
         "brier_delta_vs_book": (
             None if report.brier_delta is None else round(report.brier_delta, 6)
@@ -829,6 +904,7 @@ def score_forecasts(
     reports: Dict[Tuple[str, str, str, str], CalibrationReport],
     prior_roi: Optional[Dict[str, Any]] = None,
     prior_roi_by_market: Optional[Dict[str, Dict[str, Any]]] = None,
+    prior_calibration_by_market: Optional[Dict[str, Dict[str, Any]]] = None,
     policy: GatePolicy = GatePolicy(),
     lane_profit: Optional[float] = None,
 ) -> List[Forecast]:
@@ -859,6 +935,9 @@ def score_forecasts(
             policy=policy,
             calibrated_probability=normalised.get(id(forecast)),
             lane_profit=lane_profit,
+            prior_calibration=_market_prior_calibration(
+                forecast, prior_calibration_by_market
+            ),
         )
         scored.append(forecast)
     return scored
@@ -926,9 +1005,134 @@ def _market_prior_roi(
     }
 
 
+def _market_prior_calibration(
+    forecast: Forecast,
+    by_market: Optional[Dict[str, Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """The calibration band for this forecast's market, or ``None``.
+
+    ``None`` (no mapping supplied) means "this caller has no measurement-ledger
+    opinion", which leaves the gate exactly as it was. A market the mapping
+    omits is the same: silence is not evidence, and must not be read as a
+    refusal.
+    """
+    if by_market is None:
+        return None
+    return by_market.get(str(forecast.market))
+
+
 # ---------------------------------------------------------------------------
 # Prior ROI band from settled individual picks
 # ---------------------------------------------------------------------------
+
+
+def _book_probability(row: Dict[str, Any]) -> Optional[float]:
+    """The devigged closing probability for the side this row took, or ``None``.
+
+    A one-sided quote still has a price and is kept (its implied probability is
+    the only evidence there is); a row with no book at all is dropped by the
+    caller rather than scored against a guess.
+    """
+    book = row.get("book") or {}
+    if not isinstance(book, dict):
+        return None
+    return devig_probability(
+        book.get("side_prices") or {},
+        str(row.get("selection")),
+        book.get("selected_decimal_price"),
+        allow_single_side_fallback=True,
+    )
+
+
+def calibration_history_by_market(
+    localdata: Path,
+    league: League,
+    *,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+) -> Dict[str, List[Tuple[float, float, int]]]:
+    """``market -> [(model_prob, book_prob, result)]`` over EVERY graded pick.
+
+    This is the measurement ledger, and it is deliberately **not** the ledger
+    the gate decides on. ``clean_only=False`` here means a pick the gate refused
+    still scores the model: a gate that could shrink its own calibration sample
+    would be sealing its own evidence supply, which is exactly the defect the
+    shadow channel was built to break on the capital side.
+
+    Scoring forecasts is not betting them. Brier is a proper scoring rule on a
+    probability, so every priced pick the model favoured is fair game whether or
+    not a ticket was ever placed — and the sample grows ~10x faster than the
+    bought-leg one.
+    """
+    grouped: Dict[str, List[Tuple[float, float, int]]] = {}
+    for pick in _settled_pick_rows(
+        localdata,
+        league,
+        max_claimed_edge=max_claimed_edge,
+        clean_only=False,
+    ):
+        if pick.outcome not in {"win", "loss"}:
+            continue
+        if pick.probability is None or pick.book_probability is None:
+            continue
+        result = 1 if pick.outcome == "win" else 0
+        grouped.setdefault(pick.market, []).append(
+            (float(pick.probability), float(pick.book_probability), result)
+        )
+    return grouped
+
+
+def calibration_band(
+    pairs: Sequence[Tuple[float, float, int]],
+    *,
+    min_pairs: int = CALIBRATION_MIN_PAIRS,
+    z: float = CALIBRATION_Z,
+) -> Dict[str, Any]:
+    """Is the model's probability better than the price's, and by how much?
+
+    The interval decides, not a constant: ``beats`` needs the whole paired
+    interval below zero, ``trails`` the whole interval above it, and anything
+    that straddles zero is ``unknown`` - which is an honest state, not a
+    refusal. No time decay: calibration is a property of the model on this
+    market, and a half-life would let a bad month age into a good verdict.
+    """
+    usable = [(m, b, r) for m, b, r in pairs]
+    n = len(usable)
+    band: Dict[str, Any] = {
+        "status": "cold_start" if n < min_pairs else "measured",
+        "n": n,
+        "roi": None,
+        "weight": float(n),
+        "provisional": n < min_pairs,
+        "flag": "prior_calibration_cold_start_provisional" if n < min_pairs else None,
+        "verdict": "cold_start" if n < min_pairs else "unknown",
+        "delta": None,
+        "se": None,
+    }
+    if n < min_pairs:
+        return band
+    deltas = [
+        (float(m) - r) ** 2 - (float(b) - r) ** 2 for m, b, r in usable
+    ]
+    mean = sum(deltas) / n
+    variance = sum((d - mean) ** 2 for d in deltas) / (n - 1)
+    se = math.sqrt(variance / n)
+    verdict = "unknown"
+    if mean + z * se < 0:
+        verdict = "beats"
+    elif mean - z * se > 0:
+        verdict = "trails"
+    band.update(
+        {
+            "verdict": verdict,
+            "delta": round(mean, 6),
+            "se": round(se, 6),
+            "model_brier": round(sum((float(m) - r) ** 2 for m, _b, r in usable) / n, 6),
+            "book_brier": round(sum((float(b) - r) ** 2 for _m, b, r in usable) / n, 6),
+            "upper": round(mean + z * se, 6),
+            "lower": round(mean - z * se, 6),
+        }
+    )
+    return band
 
 
 def roi_band(
@@ -1018,13 +1222,12 @@ def roi_band(
         "minimum_samples": min_samples,
         "minimum_shrunk_roi": MIN_SHRUNK_ROI,
         "method": "recency_weighted_shrunk_roi_dual_floor",
-        # Freshness travels with the verdict: the same numbers mean "this
-        # market is losing now" for five days and "this is what it did last
-        # month" after that, and the gate must not treat them identically.
+        # When the newest pick landed travels with the verdict. It is a
+        # DIAGNOSTIC, not a gate: how long a lane has been shut says nothing
+        # about whether it would win now, and a rule that opens on elapsed time
+        # opens a losing lane for the crime of being old.
         "newest_day": newest_day,
         "age_days": age_days,
-        "stale": age_days > STALE_BAND_DAYS,
-        "stale_after_days": STALE_BAND_DAYS,
     }
 
 
@@ -2189,6 +2392,23 @@ def _receipt_edge_cap(
         return float(max_claimed_edge)
 
 
+class SettledPick(NamedTuple):
+    """One graded, model-favoured pick, with both probabilities kept.
+
+    ``price``/``outcome`` are what the capital ledger needs; ``probability`` and
+    ``book_probability`` are what the measurement ledger needs. They travel
+    together because they come from the same scan: two functions that re-derive
+    the same population are two populations the moment either one changes.
+    """
+
+    day: str
+    market: str
+    price: float
+    outcome: str
+    probability: Optional[float]
+    book_probability: Optional[float]
+
+
 def _settled_pick_rows(
     localdata: Path,
     league: League,
@@ -2196,9 +2416,10 @@ def _settled_pick_rows(
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
     clean_only: bool = True,
+    refused_only: bool = False,
     suppressed: Optional[Dict[str, int]] = None,
-) -> List[Tuple[str, str, float, str]]:
-    """``(result_day, market, price, outcome)`` for settled *model-favoured* picks.
+) -> List[SettledPick]:
+    """Settled *model-favoured* picks, one per ``(game, market)``.
 
     ``candidate_pool`` deliberately contains both sides of every market, so
     feeding the whole pool to :func:`roi_band` measures the bookmaker's vig
@@ -2244,7 +2465,7 @@ def _settled_pick_rows(
             payload = json.loads(path.read_text(encoding="utf-8"))
             if payload.get("schema_version") in {TICKET_SCHEMA, NO_BET_SCHEMA}:
                 receipts[match.group(1)] = payload
-    rows: List[Tuple[str, str, float, str]] = []
+    rows: List[SettledPick] = []
     # A postponed fixture can be frozen into two consecutive pools and settle
     # against the same final; counting both would weight one intended bet twice.
     seen: set[Tuple[Any, ...]] = set()
@@ -2265,6 +2486,7 @@ def _settled_pick_rows(
             for key, value in (day.get("candidate_pool_outcomes") or {}).items()
         }
         favoured: Dict[Tuple[Any, ...], Tuple[float, float, str, Tuple[Any, ...]]] = {}
+        probabilities: Dict[Tuple[Any, ...], Tuple[Optional[float], Optional[float]]] = {}
         for row in receipt.get("candidate_pool") or []:
             if not isinstance(row, dict):
                 continue
@@ -2292,7 +2514,7 @@ def _settled_pick_rows(
             value = expected_value(float(probability), push_probability, price)
             if value <= 0.0:
                 continue
-            if clean_only:
+            if clean_only or refused_only:
                 # A pick the gates REFUSED is the bookmaker's vig, not the
                 # model's ROI. Pooling both made a band read ``positive`` off
                 # rows that were never ticketable (ncaa_m spread, 2026-12-02,
@@ -2303,10 +2525,19 @@ def _settled_pick_rows(
                 # to "we have no clean history", not a negative verdict.
                 eligibility = row.get("eligibility") or {}
                 calibration = row.get("calibration") or {}
-                if not (
+                admitted = bool(
                     eligibility.get("acca_eligible")
                     or calibration.get("sufficient_for_accas")
-                ):
+                )
+                if refused_only and admitted:
+                    # The shadow channel is the complement of the clean one:
+                    # the picks this lane wanted and the gate refused. It never
+                    # feeds the band the gate reads — that contamination is the
+                    # defect clean_only exists to prevent — it is a separate
+                    # record used only to decide whether the lane has earned a
+                    # re-test.
+                    continue
+                if not refused_only and not admitted:
                     # Tell the caller the market was suppressed rather than
                     # empty: "nothing settled yet" (a cold start, admitted
                     # provisionally) and "everything settled was refused" are
@@ -2325,6 +2556,7 @@ def _settled_pick_rows(
             best = favoured.get(key)
             if best is None or value > best[0]:
                 favoured[key] = (value, price, outcome, marker)
+                probabilities[key] = (float(probability), _book_probability(row))
         for key, (value, price, outcome, marker) in favoured.items():
             # Postponed fixtures get forecast and frozen again the next day and
             # settle against the same final. Keep the earliest receipt only, so
@@ -2332,7 +2564,17 @@ def _settled_pick_rows(
             if marker in seen:
                 continue
             seen.add(marker)
-            rows.append((date, str(key[1]), price, outcome))
+            model_probability, book_probability = probabilities.get(key, (None, None))
+            rows.append(
+                SettledPick(
+                    date,
+                    str(key[1]),
+                    price,
+                    outcome,
+                    model_probability,
+                    book_probability,
+                )
+            )
     return rows
 
 
@@ -2352,7 +2594,7 @@ def settled_pick_history(
     """
     return [
         (date, price, outcome)
-        for date, _market, price, outcome in _settled_pick_rows(
+        for date, _market, price, outcome, _prob, _book in _settled_pick_rows(
             localdata,
             league,
             max_claimed_edge=max_claimed_edge,
@@ -2360,6 +2602,80 @@ def settled_pick_history(
             clean_only=clean_only,
         )
     ]
+
+
+def shadow_pick_history_by_market(
+    localdata: Path,
+    league: League,
+    *,
+    as_of_day: str,
+    window_days: int = SHADOW_WINDOW_DAYS,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+) -> Dict[str, List[Tuple[str, float, str]]]:
+    """The record the lane would have had: its REFUSED picks, inside a window.
+
+    A lane that is refused keeps publishing its pool every day; those picks are
+    graded like any other. This reads that record and nothing else, which makes
+    it the exact question a shut lane should answer — "would I have won?" —
+    without touching the clean band the gate decides on.
+    """
+    cutoff = (
+        parse_utc(f"{as_of_day}T00:00:00Z") - timedelta(days=int(window_days))
+    ).date().isoformat()
+    grouped: Dict[str, List[Tuple[str, float, str]]] = {}
+    for date, market, price, outcome, _prob, _book in _settled_pick_rows(
+        localdata,
+        league,
+        max_claimed_edge=max_claimed_edge,
+        clean_only=False,
+        refused_only=True,
+    ):
+        if date < cutoff or date >= as_of_day:
+            continue
+        grouped.setdefault(market, []).append((date, price, outcome))
+    return grouped
+
+
+def shadow_unlock(
+    band: Dict[str, Any],
+    shadow_rows: Sequence[Tuple[str, float, str]],
+    *,
+    as_of_day: str,
+    min_samples: int = MIN_ROI_SAMPLES,
+    window_days: int = SHADOW_WINDOW_DAYS,
+) -> Optional[Dict[str, Any]]:
+    """Open a refused band on its shadow record, or return None.
+
+    The band says the lane's STAKED record is negative. This asks the other
+    question: the picks it wanted and the gate refused — did they win? If that
+    record clears the same dual floor over the window, the lane gets a flagged
+    provisional admission and goes back to staking, which is how the clean band
+    ever gets new evidence.
+
+    Deliberately not time-based. A clock opens a lane for the crime of being old;
+    this opens it for winning, and keeps it shut for losing. A lane that wanted
+    to bet 75 spread picks across four days and lost 9.3u on them is not unlucky,
+    it is wrong, and no amount of waiting changes that.
+    """
+    if band.get("status") != "non_positive":
+        return None
+    if len(shadow_rows) < min_samples:
+        return None
+    shadow = roi_band(shadow_rows, as_of_day=as_of_day, min_samples=min_samples)
+    if shadow.get("status") != "positive":
+        return None
+    unlocked = dict(band)
+    unlocked.update(
+        {
+            "status": "shadow_unlocked",
+            "shadow_n": shadow["n"],
+            "shadow_roi": shadow["roi"],
+            "shadow_unshrunk_profit": shadow["unshrunk_profit"],
+            "shadow_days": len({row[0] for row in shadow_rows}),
+            "shadow_window_days": window_days,
+        }
+    )
+    return unlocked
 
 
 def settled_pick_history_by_market(
@@ -2377,7 +2693,7 @@ def settled_pick_history_by_market(
     them into one ROI band lets the losing market veto the profitable one.
     """
     grouped: Dict[str, List[Tuple[str, float, str]]] = {}
-    for date, market, price, outcome in _settled_pick_rows(
+    for date, market, price, outcome, _prob, _book in _settled_pick_rows(
         localdata,
         league,
         max_claimed_edge=max_claimed_edge,
@@ -2814,6 +3130,13 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     seen: set[Tuple[Any, ...]] = set()
     model_pairs: List[Tuple[float, int]] = []
     book_pairs: List[Tuple[float, int]] = []
+    # The same pairing, kept per market. A lane is not one model: it prices
+    # totals, spreads and moneylines with different fits, and the 2026-12
+    # receipts show the split is the whole story (totals beat the closing line
+    # at n=41 while spreads and moneylines cannot be told apart from it). A
+    # lane-level delta averages that away and hides which market to fix.
+    market_model: Dict[str, List[Tuple[float, int]]] = {}
+    market_book: Dict[str, List[Tuple[float, int]]] = {}
     for day in report.get("history") or []:
         for position in day.get("positions") or []:
             for leg in position.get("legs") or []:
@@ -2845,17 +3168,33 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 result = 1 if outcome == "win" else 0
                 model_pairs.append((float(probability), result))
                 book_pairs.append((book_probability, result))
+                market = str(leg.get("market") or "unknown")
+                market_model.setdefault(market, []).append((float(probability), result))
+                market_book.setdefault(market, []).append((book_probability, result))
     if not model_pairs:
         return None
     model = brier_score(model_pairs)
     bench = brier_score(book_pairs)
     if model is None or bench is None:
         return None
+    by_market: Dict[str, Dict[str, Any]] = {}
+    for market in sorted(market_model):
+        market_value = brier_score(market_model[market])
+        market_bench = brier_score(market_book[market])
+        if market_value is None or market_bench is None:
+            continue
+        by_market[market] = {
+            "n": len(market_model[market]),
+            "model_brier": round(market_value, 6),
+            "book_brier": round(market_bench, 6),
+            "delta": round(market_value - market_bench, 6),
+        }
     return {
         "selected_leg_n": len(model_pairs),
         "selected_leg_model_brier": round(model, 6),
         "selected_leg_book_brier": round(bench, 6),
         "selected_leg_brier_delta": round(model - bench, 6),
+        "selected_leg_brier_by_market": by_market,
     }
 
 

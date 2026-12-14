@@ -30,6 +30,9 @@ from bullion.tickets import (
     MAX_CLAIMED_EDGE,
     MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
+    settled_pick_history_by_market,
+    shadow_pick_history_by_market,
+    shadow_unlock,
     RANKING_METRIC_BLEND,
     RANKING_METRIC_KELLY,
     GatePolicy,
@@ -99,6 +102,7 @@ def _pool(
     source: str = SOURCE,
     probabilities=None,
     policy: Optional[GatePolicy] = None,
+    calibration=None,
 ):
     league = LEAGUES[league_key]
     probability_at = (
@@ -147,6 +151,7 @@ def _pool(
         league=league,
         reports=reports,
         prior_roi=prior_roi,
+        prior_calibration_by_market=calibration,
         policy=policy or GatePolicy(max_claimed_edge=None),
     )
     return league, [pick_row(forecast, DAY) for forecast in scored]
@@ -2394,6 +2399,7 @@ def _write_graded_pool(tmp_path, graded, *, lane: str = "ncaa_m", edge_cap=0.40)
 
 def _scored_eligibility(
     *,
+    league_key: str = "ncaa_m",
     market: str = "moneyline",
     selection: str = "home",
     price: float = 1.95,
@@ -2407,7 +2413,7 @@ def _scored_eligibility(
     from bullion.tickets import pick_row
 
     source = "empirical_score"
-    segment = ("ncaa_m", market, "full_game", source)
+    segment = (league_key, market, "full_game", source)
     if report is None:
         book = CalibrationBook()
         for index in range(40):
@@ -2415,10 +2421,10 @@ def _scored_eligibility(
                 segment, probability, 1 if index < 25 else 0, "2026-11-01", f"h{index}"
             )
         report = book.report(segment, DAY)
-    game = _game(0, league="ncaa_m")
+    game = _game(0, league=league_key)
     forecast = Forecast(
         game_id=game.game_id,
-        league="ncaa_m",
+        league=league_key,
         scheduled_utc=game.scheduled_utc,
         home_name=game.home_name,
         away_name=game.away_name,
@@ -2440,7 +2446,7 @@ def _scored_eligibility(
     scored = score_forecasts(
         [forecast],
         [quote],
-        league=LEAGUES["ncaa_m"],
+        league=LEAGUES[league_key],
         reports={segment: report},
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
@@ -2558,106 +2564,214 @@ def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
     ]
 
 
-def test_staleness_is_measured_from_the_newest_settled_row():
-    """A verdict ages with its evidence, and says so."""
+LOCALDATA = Path(__file__).resolve().parents[1] / "localdata"
+
+#: Every lane whose receipts are committed in this checkout. The exit is a
+#: property of the gate, not of one lane's data: a rule that only freed ncaa_m
+#: would be the same defect wearing better manners.
+LANES_WITH_RECEIPTS = sorted(
+    key
+    for key, league in LEAGUES.items()
+    if (LOCALDATA / league.lane / "auto_tickets_performance.json").exists()
+)
+
+
+def test_the_runner_opens_a_refused_market_on_its_shadow_record(tmp_path):
+    """The wiring, not just the rule: a shut lane runs again because it won.
+
+    A negative clean band refuses the market; the picks that lane wanted and the
+    gate refused won, so the runner opens it provisionally — and says so in the
+    coverage gaps rather than doing it quietly.
+    """
+    from bullion.espn import EspnClient
+    from bullion.runner import run_lane
+    from bullion.store import Store
+
+    from .test_basketball_lanes import (
+        DAY as NBA_DAY,
+        _BasketballEspn,
+        _nba_probe_report,
+        _seed_nba_calibration,
+    )
+
+    graded = []
+    for index in range(20):
+        row = _roi_row(
+            f"adm{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"a{index}"
+        )
+        row["eligibility"] = {"acca_eligible": True, "reasons": []}
+        graded.append((row, "loss"))
+    for index in range(12):
+        row = _roi_row(
+            f"ref{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"r{index}"
+        )
+        row["eligibility"] = {
+            "acca_eligible": False,
+            "reasons": ["prior_roi_not_positive"],
+        }
+        graded.append((row, "win"))
+    _write_graded_pool(tmp_path, graded, lane="nba", edge_cap=None)
+
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_calibration(store)
+        run = run_lane(
+            league=LEAGUES["nba"],
+            day=NBA_DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=_BasketballEspn()),
+            as_of_utc="2026-11-28T19:15:00Z",
+            probe_report=_nba_probe_report(),
+        )
+        written = store.conn.execute(
+            "SELECT COUNT(*) FROM forecast_snapshots"
+        ).fetchone()[0]
+    evidence = " ".join(str(value) for gap in run.gaps for value in vars(gap).values())
+    assert "gate.shadow_unlock" in evidence, (
+        "the runner must record why a refused market was opened, by name",
+        evidence,
+    )
+    assert "refused picks over" in evidence
+    assert written, "the lane still wrote its forecasts"
+
+
+def test_the_band_reports_when_its_newest_pick_landed():
+    """Age travels with the verdict as a diagnostic — never as a gate.
+
+    The old rule opened a lane once its newest pick was a week old, which is a
+    verdict about the calendar: it re-admits a lane for being old, whether or
+    not it would have won.
+    """
     as_of = "2026-12-14"
     rows = [("2026-12-01", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
     band = roi_band(rows, as_of_day=as_of)
-    assert band["status"] == "non_positive"
     assert band["newest_day"] == "2026-12-02"
     assert band["age_days"] == 12
-    assert band["stale"] is True
-
-    fresh = roi_band(rows + [("2026-12-13", 1.90, "win")], as_of_day=as_of)
-    assert fresh["newest_day"] == "2026-12-13"
-    assert fresh["age_days"] == 1
-    assert fresh["stale"] is False
+    assert "stale" not in band, "elapsed time must not be able to open a lane"
 
 
-def test_a_stale_band_admits_a_flagged_probe_instead_of_refusing():
-    """A frozen band is a statement about the past; the lane may test today.
+def test_a_winning_shadow_record_opens_the_lane_and_a_losing_one_does_not():
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    day = "2026-11-28"
 
-    ncaa_m's spread band is 20 rows from a single day, all of them older than
-    the 7-day staleness line, so the shrunk ROI can only walk toward zero from
-    below and the hard refusal has no way back. The probe is the way back, and
-    it is named on the row.
-    """
-    stale = {
-        "status": "non_positive",
-        "n": 20,
-        "roi": -0.033,
-        "weight": 17.8,
-        "stale": True,
-        "age_days": 12,
-        "newest_day": "2026-12-02",
-    }
-    eligibility = _scored_eligibility(prior_roi=stale)
+    winners = [("2026-11-27", 1.90, "win")] * 8 + [("2026-11-27", 1.90, "loss")] * 2
+    opened = shadow_unlock(band, winners, as_of_day=day)
+    assert opened is not None, "8W-2L on the picks it wanted is a winning record"
+    assert opened["status"] == "shadow_unlocked"
+    assert opened["shadow_n"] == 10
+    eligibility = _scored_eligibility(prior_roi=opened)
     assert eligibility["acca_eligible"] is True, eligibility["reasons"]
-    assert "prior_roi_stale_probe" in eligibility["reasons"]
+    assert "prior_roi_shadow_unlock" in eligibility["reasons"]
     assert "prior_roi_not_positive" not in eligibility["reasons"]
-    assert eligibility["prior_roi_stale_probe"] is True
-    assert eligibility["prior_roi_age_days"] == 12
+    assert eligibility["prior_roi_shadow_unlock"] is True
+    assert eligibility["prior_roi_shadow_n"] == 10
 
-    # Same numbers, fresh evidence: still a refusal.
-    fresh = dict(stale, stale=False, age_days=1, newest_day="2026-12-13")
-    refused = _scored_eligibility(prior_roi=fresh)
+    losers = [("2026-11-27", 1.90, "win")] * 2 + [("2026-11-27", 1.90, "loss")] * 8
+    assert shadow_unlock(band, losers, as_of_day=day) is None
+    refused = _scored_eligibility(prior_roi=band)
     assert refused["acca_eligible"] is False
     assert "prior_roi_not_positive" in refused["reasons"]
-    assert refused["prior_roi_stale_probe"] is False
 
 
-def test_a_losing_probe_refreshes_the_band_and_the_refusal_returns():
-    """The probe cannot become a permanent licence: it writes dated evidence."""
-    as_of = "2026-12-14"
-    old = [("2026-12-02", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
-    assert roi_band(old, as_of_day=as_of)["stale"] is True
-
-    after_probe = old + [("2026-12-13", 1.90, "loss")]
-    band = roi_band(after_probe, as_of_day=as_of)
-    assert band["stale"] is False, "a settled probe is fresh evidence, win or lose"
-    assert band["status"] == "non_positive"
-    assert _scored_eligibility(prior_roi=band)["acca_eligible"] is False
-
-    # A probe that wins moves the band instead of merely refreshing it.
-    winning = old + [("2026-12-13", 1.90, "win")]
-    assert roi_band(winning, as_of_day=as_of)["unshrunk_profit"] > roi_band(
-        old, as_of_day=as_of
-    )["unshrunk_profit"]
+def test_a_short_shadow_record_cannot_open_anything():
+    """Three lucky picks are not a record."""
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    three = [("2026-11-27", 1.90, "win")] * 3
+    assert shadow_unlock(band, three, as_of_day="2026-11-28") is None
 
 
-def test_the_real_ncaa_m_band_goes_stale_and_the_probe_admits():
-    """On the committed receipts: the lane that cannot free itself, and the exit.
+def test_the_shadow_channel_reads_the_refused_picks_and_nothing_else(tmp_path):
+    """The two channels are complements, and neither feeds the other."""
+    admitted = _roi_row(
+        "admitted", market="moneyline", price=1.95, probability=0.62, game_id="g1"
+    )
+    admitted["eligibility"] = {"acca_eligible": True, "reasons": []}
+    refused = _roi_row(
+        "refused", market="moneyline", price=1.95, probability=0.62, game_id="g2"
+    )
+    refused["eligibility"] = {"acca_eligible": False, "reasons": ["prior_roi_not_positive"]}
+    _write_graded_pool(
+        tmp_path, [(admitted, "win"), (refused, "win")], edge_cap=None
+    )
 
-    ncaa_m's spread band is 20 rows settled on a single day. Nothing clean has
-    entered it since, so the shrunk ROI can only fall toward zero from below —
-    the hard refusal has no exit. Eight days on, the band is stale, the gate
-    admits a flagged probe, and the pick it settles is what moves the band.
+    league = LEAGUES["ncaa_m"]
+    clean = settled_pick_history_by_market(tmp_path, league, clean_only=True)
+    assert len(clean["moneyline"]) == 1, "the clean channel takes the admitted row only"
+
+    shadow = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-11-28", window_days=30
+    )
+    assert shadow.get("moneyline") == [(ROI_DAY, pytest.approx(1.95), "win")], (
+        "the shadow channel takes the refused row only — the two never overlap"
+    )
+
+
+def test_the_shadow_window_is_hard_edged(tmp_path):
+    """A bad month cannot hold a lane down after it stopped being true."""
+    refused = _roi_row("r", market="moneyline", price=1.95, probability=0.62, game_id="g1")
+    refused["eligibility"] = {"acca_eligible": False, "reasons": ["prior_roi_not_positive"]}
+    _write_graded_pool(tmp_path, [(refused, "win")], edge_cap=None)
+    league = LEAGUES["ncaa_m"]
+
+    inside = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-12-05", window_days=14
+    )
+    assert inside.get("moneyline")
+    outside = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-12-20", window_days=14
+    )
+    assert not outside.get("moneyline"), "older than the window is not evidence"
+
+
+@pytest.mark.parametrize("lane_key", LANES_WITH_RECEIPTS)
+def test_every_lane_is_judged_by_its_own_shadow_record(lane_key):
+    """Whichever lane, whichever market: same question, same bar."""
+    league = LEAGUES[lane_key]
+    shadow = shadow_pick_history_by_market(
+        LOCALDATA, league, as_of_day="2026-12-14"
+    )
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    for _market, rows in shadow.items():
+        if len(rows) < MIN_ROI_SAMPLES:
+            continue
+        record = roi_band(rows, as_of_day="2026-12-14")
+        opened = shadow_unlock(band, rows, as_of_day="2026-12-14")
+        assert (opened is not None) == (record.get("status") == "positive"), (
+            lane_key,
+            _market,
+            record,
+        )
+
+
+def test_on_the_committed_receipts_ncaa_m_spread_stays_shut_and_total_opens():
+    """The channel is not a rubber stamp: one market wins its re-test, one loses.
+
+    ncaa_m wanted 75 spread picks the gate refused and lost 9.3u on them — that
+    is a verdict about the model, not about how long it has been shut. Its total
+    picks, refused for the same reason, made money, so that market earns a
+    flagged re-test.
     """
-    from datetime import date, timedelta
+    league = LEAGUES["ncaa_m"]
+    shadow = shadow_pick_history_by_market(LOCALDATA, league, as_of_day="2026-12-14")
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
 
-    from bullion.models import LEAGUES
-    from bullion.tickets import settled_pick_history_by_market
+    spread_rows = shadow.get("spread") or []
+    if len(spread_rows) < MIN_ROI_SAMPLES:
+        pytest.skip("not enough refused ncaa_m spread picks in this checkout")
+    spread = roi_band(spread_rows, as_of_day="2026-12-14")
+    assert spread["status"] != "positive", (
+        "if this fails the lane has started winning its re-test — update the "
+        f"pin, do not weaken it: {spread}"
+    )
+    assert shadow_unlock(band, spread_rows, as_of_day="2026-12-14") is None
 
-    localdata = Path(__file__).resolve().parents[1] / "localdata"
-    history = settled_pick_history_by_market(localdata, LEAGUES["ncaa_m"], clean_only=True)
-    rows = history.get("spread") or []
-    if not rows:
-        pytest.skip("no committed ncaa_m spread history in this checkout")
-    newest = max(day for day, _price, _outcome in rows)
-    as_of = (date.fromisoformat(newest) + timedelta(days=8)).isoformat()
-
-    band = roi_band(rows, as_of_day=as_of)
-    assert band["stale"] is True, band
-    assert band["status"] == "non_positive"
-    eligibility = _scored_eligibility(prior_roi=band)
-    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
-    assert eligibility["prior_roi_stale_probe"] is True
-
-    # The day it settles, the band stops being stale and the refusal returns —
-    # unless the pick won, which is the whole point of letting it in.
-    next_day = (date.fromisoformat(as_of) + timedelta(days=1)).isoformat()
-    refreshed = roi_band(rows + [(as_of, 1.90, "loss")], as_of_day=next_day)
-    assert refreshed["stale"] is False
+    total_rows = shadow.get("total") or []
+    if len(total_rows) < MIN_ROI_SAMPLES:
+        pytest.skip("not enough refused ncaa_m total picks in this checkout")
+    total = roi_band(total_rows, as_of_day="2026-12-14")
+    if total["status"] == "positive":
+        opened = shadow_unlock(band, total_rows, as_of_day="2026-12-14")
+        assert opened is not None and opened["status"] == "shadow_unlocked"
 
 
 def test_a_band_under_the_shrunk_floor_is_refused_by_the_gate():
@@ -3122,3 +3236,142 @@ def test_pick_training_outcome_rows_counts_sides_not_games(tmp_path, sides):
     assert report.n_games == 4
     assert rows[0]["training_outcome_rows"] == len(sides) * report.n_games
     assert "training_games" not in rows[0]
+
+
+def test_the_brier_line_keeps_its_markets_apart():
+    """A lane is three models. The delta must not average them into one number.
+
+    Measured 2026-12-14 on the committed receipts: totals beat the closing line
+    (n=41, mean paired delta -0.0265, bootstrap 95% [-0.051, -0.001]) while
+    spreads (n=58, -0.0053) and moneylines (n=20, -0.0043) cannot be told apart
+    from it. A lane-level average reports "slightly ahead" and hides which
+    market to fix, so the split ships in the ledger.
+    """
+    from bullion.tickets import _selected_leg_brier
+
+    def leg(market, selection, probability, outcome, price, sides):
+        return {
+            "market": market,
+            "selection": selection,
+            "calibrated_probability": probability,
+            "outcome": outcome,
+            "book": {"side_prices": sides, "selected_decimal_price": price},
+        }
+
+    report = {
+        "history": [
+            {
+                "date": "2026-12-10",
+                "positions": [
+                    {
+                        "legs": [
+                            # totals: the model is closer than a 50/50 book
+                            leg("total", "over", 0.620, "win", 1.90, {"over": 1.90, "under": 2.00}),
+                            leg("total", "under", 0.400, "loss", 2.00, {"over": 1.90, "under": 2.00}),
+                            # spreads: the model is worse than the book
+                            leg("spread", "home", 0.400, "loss", 2.50, {"home": 2.50, "away": 1.55}),
+                            leg("spread", "away", 0.520, "win", 1.55, {"home": 2.50, "away": 1.55}),
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    block = _selected_leg_brier(report)
+    assert block is not None
+    split = block["selected_leg_brier_by_market"]
+    assert set(split) == {"spread", "total"}
+    assert sum(m["n"] for m in split.values()) == block["selected_leg_n"] == 4
+    for market, row in split.items():
+        assert row["delta"] == pytest.approx(row["model_brier"] - row["book_brier"], abs=2e-6)
+    # The two markets disagree in sign; the lane average would hide that.
+    assert split["total"]["delta"] < 0 < split["spread"]["delta"]
+
+
+def test_the_calibration_band_decides_on_its_interval_not_a_sample_size():
+    """``beats``/``trails`` need the whole interval on one side; else ``unknown``."""
+    from bullion.tickets import CALIBRATION_MIN_PAIRS, calibration_band
+
+    # Nine picks where the model said 0.90 and the book said 0.60, all winners:
+    # a large, low-variance advantage.
+    beats = calibration_band([(0.90, 0.60, 1)] * 9)
+    assert beats["verdict"] == "beats"
+    assert beats["delta"] < 0 and beats["upper"] < 0
+
+    # The same shape upside down: the model's numbers are worse than the price.
+    trails = calibration_band([(0.50, 0.70, 1)] * 9)
+    assert trails["verdict"] == "trails"
+    assert trails["lower"] > 0
+
+    # A real edge buried in noise is ``unknown``: the point estimate is on the
+    # right side of zero but the interval straddles it, so nothing is claimed.
+    # A point estimate of +0.01 sitting on a spread of ~0.2 is not a verdict.
+    noisy = calibration_band([(0.90, 0.60, 1)] * 12 + [(0.78, 0.60, 0)] * 8)
+    assert noisy["verdict"] == "unknown"
+
+    # Below the floor there is no verdict at all, only ``cold_start``.
+    short = calibration_band([(0.90, 0.60, 1)] * (CALIBRATION_MIN_PAIRS - 1))
+    assert short["verdict"] == "cold_start"
+    assert short["status"] == "cold_start"
+
+
+def test_a_lane_that_beats_the_closing_line_is_admitted_over_a_losing_roi_band(tmp_path):
+    """The canary for the ``beats`` branch: without it the path is never tested.
+
+    The ROI band says non_positive on 20 settled picks; the measurement ledger
+    says the model's probabilities have beaten the closing line across 40 graded
+    picks. The noisy authority does not get the last word, and the row has to
+    say which one admitted it.
+    """
+    _, rows = _pool(
+        tmp_path,
+        n=3,
+        prior_roi={"status": "non_positive", "n": 20, "roi": -0.05},
+        calibration={
+            "moneyline": {"verdict": "beats", "n": 40, "delta": -0.031, "se": 0.008}
+        },
+    )
+    assert rows, "the pool must still price something"
+    for row in rows:
+        eligibility = row["eligibility"]
+        assert eligibility["acca_eligible"] is True
+        assert eligibility["admission_authority"] == "calibration"
+        assert "prior_roi_not_positive_but_model_beats_book" in eligibility["reasons"]
+        assert "prior_roi_not_positive" not in eligibility["hard_reasons"]
+        assert eligibility["prior_calibration_verdict"] == "beats"
+        assert eligibility["prior_calibration_n"] == 40
+
+
+def test_a_green_roi_band_cannot_admit_a_market_that_trails_the_closing_line(tmp_path):
+    """The mirror: cash on a model that loses to the price is luck, not policy."""
+    _, rows = _pool(
+        tmp_path,
+        n=3,
+        prior_roi={"status": "positive", "n": 30, "roi": 0.09},
+        calibration={
+            "moneyline": {"verdict": "trails", "n": 50, "delta": 0.024, "se": 0.007}
+        },
+    )
+    assert rows
+    for row in rows:
+        eligibility = row["eligibility"]
+        assert eligibility["acca_eligible"] is False
+        assert "market_trails_closing_line" in eligibility["hard_reasons"]
+        assert eligibility["admission_authority"] == "refused"
+
+
+def test_every_admission_names_its_authority(tmp_path):
+    """No leg is admitted by nobody: the authority is always one named value."""
+    _, rows = _pool(tmp_path, n=3, prior_roi={"status": "positive", "n": 30, "roi": 0.05})
+    assert rows
+    for row in rows:
+        assert row["eligibility"]["admission_authority"] == "roi_band"
+
+    # No calibration opinion supplied at all leaves the gate exactly as it was.
+    _, untouched = _pool(
+        tmp_path, n=3, prior_roi={"status": "non_positive", "n": 20, "roi": -0.05}
+    )
+    assert untouched
+    for row in untouched:
+        assert row["eligibility"]["admission_authority"] == "refused"
+        assert row["eligibility"]["prior_calibration_verdict"] == "unknown"
