@@ -409,3 +409,102 @@ def test_the_script_captures_when_the_report_belongs_to_another_day(
     with pytest.raises(SystemExit):
         probe.main(["--out", str(report), "--refresh-if-stale", "30"])
     assert calls["n"] == 1, "a report from another day must trigger a capture"
+
+
+# ---------------------------------------------------------------------------
+# A short census is re-asked, not held against the lane all day (2026-12-14)
+# ---------------------------------------------------------------------------
+
+
+def _report_with_coverage(tmp_path, markets, *, sast_day="2026-12-14", captured="2026-12-14T05:00:00Z"):
+    report = tmp_path / "probe.json"
+    report.write_text(
+        json.dumps(
+            {
+                "captured_utc": captured,
+                "sast_day": sast_day,
+                "leagues": {"esp.1": {"coverage": {"named_book_pre_tip": markets}}},
+            }
+        )
+    )
+    return report
+
+
+def test_a_short_census_is_asked_again_on_the_next_tick(tmp_path, probe):
+    """Today's report, still young, but the board was not ready when it was read.
+
+    On 2026-12-14 the committed census came back insufficient and the verdict was
+    then held as a standing refusal while prices appeared underneath it: esp.1 and
+    eng.1 stayed ``research_only`` from 11:15Z until 19:51Z. Coverage is an answer
+    about a moment, so a short one has to be re-asked rather than banked.
+    """
+    report = _report_with_coverage(
+        tmp_path,
+        {
+            "moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
+            "spread": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
+            "total": {"event_coverage": 0.4, "events": 2, "sample_size": 6},
+        },
+    )
+    needed, detail = probe.refresh_needed(
+        report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
+    )
+    assert needed is True
+    assert "coverage short" in detail and "esp.1" in detail
+
+
+def test_an_empty_board_is_not_short_and_is_not_reprobed(tmp_path, probe):
+    """No fixtures is an answer. Re-asking an off-season lane burns a capture."""
+    report = _report_with_coverage(
+        tmp_path,
+        {"moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 0}},
+    )
+    assert (
+        probe.refresh_needed(
+            report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
+        )[0]
+        is False
+    )
+
+
+def test_one_usable_market_is_enough_to_stop_reprobing(tmp_path, probe):
+    report = _report_with_coverage(
+        tmp_path,
+        {
+            "moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
+            "total": {"event_coverage": 0.83, "events": 5, "sample_size": 6},
+        },
+    )
+    assert (
+        probe.refresh_needed(
+            report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
+        )[0]
+        is False
+    )
+
+
+def test_unresolved_coverage_names_only_the_lanes_that_fell_short(probe):
+    short = probe.unresolved_coverage(
+        {
+            "leagues": {
+                "esp.1": {
+                    "coverage": {
+                        "named_book_pre_tip": {
+                            "total": {"event_coverage": 0.2, "events": 1, "sample_size": 5}
+                        }
+                    }
+                },
+                "eng.1": {
+                    "coverage": {
+                        "named_book_pre_tip": {
+                            "total": {"event_coverage": 1.0, "events": 6, "sample_size": 6}
+                        }
+                    }
+                },
+                "nfl": {"coverage": {"named_book_pre_tip": {}}},
+            }
+        },
+        min_coverage=0.5,
+        min_sample=3,
+    )
+    assert short == ["esp.1"]
