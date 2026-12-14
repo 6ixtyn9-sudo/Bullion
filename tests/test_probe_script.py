@@ -416,95 +416,116 @@ def test_the_script_captures_when_the_report_belongs_to_another_day(
 # ---------------------------------------------------------------------------
 
 
-def _report_with_coverage(tmp_path, markets, *, sast_day="2026-12-14", captured="2026-12-14T05:00:00Z"):
+def _report_with_coverage(
+    tmp_path,
+    markets,
+    *,
+    lane="esp.1",
+    sast_day="2026-12-14",
+    captured="2026-12-14T05:00:00Z",
+):
     report = tmp_path / "probe.json"
     report.write_text(
         json.dumps(
             {
+                "schema_version": "bullion.espn_probe",
+                "mode": "live",
                 "captured_utc": captured,
                 "sast_day": sast_day,
-                "leagues": {"esp.1": {"coverage": {"named_book_pre_tip": markets}}},
+                "probed_lanes": [lane],
+                "leagues": {lane: {"coverage": {"named_book_pre_tip": markets}}},
             }
         )
     )
     return report
 
 
-def test_a_short_census_is_asked_again_on_the_next_tick(tmp_path, probe):
-    """Today's report, still young, but the board was not ready when it was read.
+NOW = datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
+AS_OF = "2026-12-14T11:15:00Z"
 
-    On 2026-12-14 the committed census came back insufficient and the verdict was
-    then held as a standing refusal while prices appeared underneath it: esp.1 and
-    eng.1 stayed ``research_only`` from 11:15Z until 19:51Z. Coverage is an answer
-    about a moment, so a short one has to be re-asked rather than banked.
+
+def test_a_census_that_was_never_taken_is_asked_again(tmp_path, probe):
+    """Sample too small to measure, so the refusal is provisional by construction.
+
+    On 2026-12-14 that verdict was held all day: esp.1 and eng.1 stayed
+    ``research_only`` from 11:15Z until 19:51Z, over a census read before the
+    prices existed.
     """
     report = _report_with_coverage(
         tmp_path,
-        {
-            "moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
-            "spread": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
-            "total": {"event_coverage": 0.4, "events": 2, "sample_size": 6},
-        },
+        {"moneyline": {"status": "insufficient_sample", "sample_size": 1}},
     )
-    needed, detail = probe.refresh_needed(
-        report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
-    )
+    needed, detail = probe.refresh_needed(report, 30.0, now=NOW)
     assert needed is True
     assert "coverage short" in detail and "esp.1" in detail
 
 
-def test_an_empty_board_is_not_short_and_is_not_reprobed(tmp_path, probe):
-    """No fixtures is an answer. Re-asking an off-season lane burns a capture."""
+def test_a_board_measured_below_the_bar_is_asked_again(tmp_path, probe):
+    """Books post late; a 40% board at 11:15Z is often a full one by kickoff."""
     report = _report_with_coverage(
         tmp_path,
-        {"moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 0}},
+        {"total": {"status": "ok", "event_coverage": 0.4, "sample_size": 6}},
     )
-    assert (
-        probe.refresh_needed(
-            report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
-        )[0]
-        is False
+    payload = json.loads(report.read_text())
+    assert lane_permission(payload, LEAGUES["esp.1"], as_of_utc=AS_OF).reason == (
+        "named_book_coverage_below_50pct"
     )
+    assert probe.refresh_needed(report, 30.0, now=NOW)[0] is True
+
+
+def test_an_empty_board_is_not_short_and_is_not_reprobed(tmp_path, probe):
+    """An empty board is an answer, not a missing measurement."""
+    report = _report_with_coverage(
+        tmp_path,
+        {
+            "moneyline": {"status": "no_pre_match_events", "sample_size": 0},
+            "total": {"status": "no_pre_match_events", "sample_size": 0},
+        },
+    )
+    payload = json.loads(report.read_text())
+    assert lane_permission(payload, LEAGUES["esp.1"], as_of_utc=AS_OF).reason == (
+        "espn_probe_no_pre_match_events"
+    )
+    assert probe.refresh_needed(report, 30.0, now=NOW)[0] is False
 
 
 def test_one_usable_market_is_enough_to_stop_reprobing(tmp_path, probe):
     report = _report_with_coverage(
         tmp_path,
         {
-            "moneyline": {"event_coverage": 0.0, "events": 0, "sample_size": 6},
-            "total": {"event_coverage": 0.83, "events": 5, "sample_size": 6},
+            "moneyline": {"status": "insufficient_sample", "sample_size": 1},
+            "total": {"status": "ok", "event_coverage": 0.83, "sample_size": 6},
         },
     )
-    assert (
-        probe.refresh_needed(
-            report, 30.0, now=datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
-        )[0]
-        is False
+    assert probe.refresh_needed(report, 30.0, now=NOW)[0] is False
+
+
+def test_the_reask_trigger_is_the_permission_gate_not_a_second_copy_of_it(tmp_path, probe):
+    """The lanes named here are exactly the lanes ``lane_permission`` refuses.
+
+    Two implementations of "is this lane priced" can disagree, and the one that
+    decides whether to re-probe must not lose that argument to the one that
+    decides whether to bet.
+    """
+    short = _report_with_coverage(
+        tmp_path,
+        {"total": {"status": "ok", "event_coverage": 0.2, "sample_size": 5}},
     )
+    payload = json.loads(short.read_text())
+    permission = lane_permission(payload, LEAGUES["esp.1"], as_of_utc=AS_OF)
+    assert permission.research_only
+    assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF) == ["esp.1"]
 
-
-def test_unresolved_coverage_names_only_the_lanes_that_fell_short(probe):
-    short = probe.unresolved_coverage(
+    empty = _report_with_coverage(
+        tmp_path,
         {
-            "leagues": {
-                "esp.1": {
-                    "coverage": {
-                        "named_book_pre_tip": {
-                            "total": {"event_coverage": 0.2, "events": 1, "sample_size": 5}
-                        }
-                    }
-                },
-                "eng.1": {
-                    "coverage": {
-                        "named_book_pre_tip": {
-                            "total": {"event_coverage": 1.0, "events": 6, "sample_size": 6}
-                        }
-                    }
-                },
-                "nfl": {"coverage": {"named_book_pre_tip": {}}},
-            }
+            "moneyline": {"status": "no_pre_match_events", "sample_size": 0},
+            "total": {"status": "no_pre_match_events", "sample_size": 0},
         },
-        min_coverage=0.5,
-        min_sample=3,
+        lane="eng.1",
     )
-    assert short == ["esp.1"]
+    payload = json.loads(empty.read_text())
+    assert lane_permission(payload, LEAGUES["eng.1"], as_of_utc=AS_OF).reason == (
+        "espn_probe_no_pre_match_events"
+    )
+    assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF) == []

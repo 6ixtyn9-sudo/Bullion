@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.espn import (  # noqa: E402
-    PROBE_MIN_COVERAGE,
     PROBE_MIN_SAMPLE,
+    lane_permission,
     PROBE_SCHEMA,
     EspnClient,
     et_days_for_sast_day,
@@ -122,42 +122,39 @@ def report_captured_day(path: Path, *, today: Optional[str] = None) -> Optional[
         return None
 
 
-def unresolved_coverage(
-    report: dict,
-    *,
-    min_coverage: float,
-    min_sample: int,
-) -> list:
-    """Lanes whose boards had fixtures but whose census came back short.
+#: Reasons a second capture can change, taken from ``lane_permission`` itself.
+AWAITING_COVERAGE_REASONS = frozenset(
+    {"espn_probe_coverage_insufficient_sample", "named_book_coverage_below_50pct"}
+)
 
-    The census used to be answered once a day and never revisited, so a board
-    that was empty or thin at the first capture stayed "insufficient" until the
-    next midnight even after prices appeared. On 2026-12-14 that is what closed
-    esp.1 and eng.1 from 11:15Z to 19:51Z: a verdict about the evidence, held as
-    a standing refusal while the evidence changed underneath it.
 
-    A lane with no fixtures at all is not short — there is nothing to re-ask.
-    A lane with fixtures where no market reaches the floor is exactly the case a
-    second capture can fix, so it is named here and captured again.
+def lanes_awaiting_coverage(report: dict, *, as_of_utc: Optional[str] = None) -> list:
+    """Lanes the permission gate refused for want of coverage, not of fixtures.
+
+    The gate already answers this question, and answering it a second time here
+    was a mistake: two implementations of "is this lane priced" can disagree, and
+    the one that decides whether to re-probe would have lost every argument with
+    the one that decides whether to bet.
+
+    So the trigger asks ``lane_permission`` itself and reads its reason. Two of
+    them say "ask again": ``espn_probe_coverage_insufficient_sample`` (the
+    measurement was never taken — too few sampled fixtures) and
+    ``named_book_coverage_below_50pct`` (measured, but the books had not posted
+    yet, which they routinely do a few hours before kickoff). One says "nothing
+    to ask": ``espn_probe_no_pre_match_events`` — an empty board is an answer, and
+    a second capture of no fixtures is a wasted one.
+
+    On 2026-12-14 the first case held esp.1 and eng.1 shut from 11:15Z to 19:51Z
+    on a census taken before the prices existed.
     """
     short = []
-    for lane, entry in (report.get("leagues") or {}).items():
-        if not isinstance(entry, dict):
+    for key in report.get("probed_lanes") or sorted(report.get("leagues") or {}):
+        league = LEAGUES.get(key)
+        if league is None:
             continue
-        block = (entry.get("coverage") or {}).get("named_book_pre_tip") or {}
-        markets = [v for v in block.values() if isinstance(v, dict)]
-        if not markets:
-            continue
-        sample = max(int(v.get("sample_size") or 0) for v in markets)
-        if sample == 0:
-            continue
-        usable = any(
-            float(v.get("event_coverage") or 0.0) >= min_coverage
-            and int(v.get("events") or 0) >= min_sample
-            for v in markets
-        )
-        if not usable:
-            short.append(lane)
+        permission = lane_permission(report, league, as_of_utc=as_of_utc)
+        if permission.reason in AWAITING_COVERAGE_REASONS:
+            short.append(key)
     return short
 
 
@@ -202,10 +199,9 @@ def refresh_needed(
         report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True, "unreadable report"
-    short = unresolved_coverage(
+    short = lanes_awaiting_coverage(
         report if isinstance(report, dict) else {},
-        min_coverage=PROBE_MIN_COVERAGE,
-        min_sample=PROBE_MIN_SAMPLE,
+        as_of_utc=to_utc_z(instant),
     )
     if short:
         return True, "coverage short on %s while those boards had fixtures" % (
