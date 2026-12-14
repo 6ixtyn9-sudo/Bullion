@@ -7,8 +7,8 @@ Like Magolide, it is paper, stdlib-only, and recomputed from committed
 evidence on every run — no state file.
 
 Pool:
-  Every frozen candidate_pool row of the date whose eligibility passed the
-  live gates (acca_eligible or sufficient_for_accas) with a two-sided
+  Every frozen candidate_pool row of the date the lane's own ticket gate
+  admitted (``acca_eligible``: no hard reason of any kind) with a two-sided
   named-book price >= --min-leg-odds and claimed value p*price-1 <=
   lane's max_claimed_ev (0.15). Uses calibrated_probability if present
   else raw_probability. Market probability p_market is devigged from
@@ -228,20 +228,28 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
     # Group outcomes per date already in evidence, but pool is per-row grade
     for day in evidence:
         for row in day.candidate_pool:
-            # Eligibility: live gate passed? Use eligibilityacca_eligible or sufficient_for_accas, or at least not hard-blocked
+            # Admitted means the lane's gate said yes. Rows with no eligibility
+            # block are legacy receipts frozen before the gate existed; they keep
+            # flowing so an old day still reproduces, but nothing new takes that
+            # path.
             elig = row.get("eligibility") or {}
-            # Allow rows that are not outright ineligible due to price/brier? Keep permissive but drop price band violators already filtered
-            # For autobet we want ELIGIBLE_CLEAN equivalent: acca_eligible true or sufficient_for_accas true
-            # If eligibility missing (legacy), keep it if price in band
-            if elig:
-                if not (elig.get("acca_eligible") or (row.get("calibration") or {}).get("sufficient_for_accas")):
-                    # Keep only if the only blocker is insufficient_sample cold-start? For autobet, allow provisional legs like Magolide does
-                    # Magolide allows provisional when only insufficient_sample blocks. Here we allow if not hard-blocked by price/edge
-                    reasons = elig.get("reasons") or []
-                    # Hard blockers that should drop leg for autobet
-                    hard = {"price_outside_ticket_band", "non_positive_expected_value", "edge_above_sanity_cap", "price_provenance_not_named_book"}
-                    if any(r in hard for r in reasons):
-                        continue
+            if elig and not elig.get("acca_eligible"):
+                # The lane's own ticket gate is the only admission with
+                # authority here: the card is a betting card, not a second
+                # opinion. A refused leg was refused on evidence this file does
+                # not re-check (the ROI band, Brier against the named book, the
+                # sign of EV), and re-admitting it on a shorter list of "hard"
+                # reasons made the card stake exactly what the lanes declined.
+                # Measured on 2026-12-09..14: 22 of 22 legs on the last day came
+                # from a lane whose own receipt said no bet, and ncaa_m — no bet
+                # on 5 of the 6 days — supplied 26 of MODEL's 85 legs and
+                # appeared in 26 of its 39 tickets. Dropping refused legs moves
+                # MODEL from -14.74u to +6.47u over the same 6 days (39 -> 28
+                # tickets) and BANKER from -4.35u to +3.86u.
+                # ``sufficient_for_accas`` is not a substitute: it reports that
+                # a calibration segment is wide enough, and stays true on legs
+                # the gate refused for everything else.
+                continue
             book = row.get("book") or {}
             price = book.get("selected_decimal_price")
             if not isinstance(price, (int, float)) or price < rule.min_leg_odds:
