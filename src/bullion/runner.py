@@ -1528,7 +1528,11 @@ def run_lane(
         selection_policy["sigma_model"] = "anchored_orthogonal"
     # A position must be able to pay for the siblings it would share the day
     # with, or it is not a bet at this stake: see ``_enforce_day_coverage``.
-    tickets, singles, coverage_dropped = _enforce_day_coverage(tickets, singles)
+    tickets, singles, coverage_dropped = _enforce_day_coverage(
+        tickets,
+        singles,
+        limit=int(selection_policy.get("limit") or 3),
+    )
     if coverage_dropped:
         # The counters were set when the card was built; the card is smaller now,
         # and the day's own record has to say so rather than reporting positions
@@ -1843,26 +1847,30 @@ def _await_cutoff(
 def _enforce_day_coverage(
     tickets: Sequence[dict],
     singles: Sequence[dict],
+    *,
+    limit: int,
 ) -> tuple[list[dict], list[dict], list[dict]]:
-    """Drop positions that cannot pay for the siblings they would share the day with.
+    """Keep the largest card on which every position can pay for its siblings.
 
-    The day's 25% is divided across the card. For one winner to cover the others
-    it must return ``n - 1`` times a single stake, i.e. ``odds - 1 >= n - 1``.
-    Two-leg accas clear that comfortably: 1.7 x 1.8 is 3.1, break-even at a 30%
-    strike rate where the model claims 35-40%. A one-leg ticket at 1.5-2.3 can
-    never clear it at three positions, and the leg band tops out at 3.0, so the
-    one-leg fallback is not a thinner version of the same bet — it is a different
-    bet that needs a 56% strike rate to break even.
+    The day's 25% is divided across the card, so one winner covers the others only
+    if ``odds - 1 >= n - 1``. The largest admissible card is therefore the biggest
+    ``n`` for which at least ``n`` positions are priced at ``n`` or better: a
+    three-position day needs 3.0 each, a two-position day 2.0 each.
 
-    Measured over 2026-12-11..14 across the six soccer lanes: twelve 2-leg cards
+    A one-leg position stands in for an acca, so it is also held to the card's
+    ``limit``: it has to be able to cover a full card, not just whichever siblings
+    happen to appear. That is what retires the three-single card and the
+    thin-card fallback without naming soccer, a contest, or a constant — the
+    arithmetic does it, and a lone 1.50 single is refused for the same reason.
+
+    Measured over 2026-12-09..14 across the six soccer lanes: twelve 2-leg cards
     needed a 21-35% strike rate (model EV +8% to +27%), five 1-leg cards needed
-    43-60% (model EV -29% to +1.5%). One further card, uefa 2026-12-09, carried a
-    2.53 acca beside two siblings it could not have covered.
+    43-60% (model EV -29% to +1.5%). uefa 2026-12-09 carried a 2.53 acca beside
+    two siblings it could not have covered.
 
-    The rule is about the company a position keeps, not about its shape: a lone
-    single has no siblings to cover and passes, while three singles cannot, since
-    a 1.5-2.3 winner pays less than the two stakes beside it. That is what retires
-    the three-single card without naming soccer, or any lane, or any constant.
+    The card shrinks by exactly as much as the rule requires. An earlier version
+    dropped every failing position in one pass, which collapsed 2.9 / 2.95 / 4.2 —
+    a perfectly good two-position day — into a single 4.2.
     """
     def _price(ticket: dict) -> float:
         try:
@@ -1870,26 +1878,31 @@ def _enforce_day_coverage(
         except (TypeError, ValueError):
             return 0.0
 
-    kept: list[tuple[str, dict]] = [
-        ("acca", t) for t in (tickets or [])
-    ] + [("single", t) for t in (singles or [])]
-    dropped: list[dict] = []
-    while kept:
-        n = len(kept)
-        survivors: list[tuple[str, dict]] = []
-        for kind, ticket in kept:
-            price = _price(ticket)
-            if price < n:
-                dropped.append(ticket)
-                continue
-            survivors.append((kind, ticket))
-        if len(survivors) == len(kept):
-            kept = survivors
+    def _is_single(ticket: dict) -> bool:
+        return int(ticket.get("leg_count") or len(ticket.get("legs") or []) or 1) <= 1
+
+    positions: list[tuple[int, str, dict]] = [
+        (i, "acca", t) for i, t in enumerate(tickets or [])
+    ] + [(i, "single", t) for i, t in enumerate(singles or [])]
+    eligible = [
+        entry
+        for entry in positions
+        if not _is_single(entry[2]) or _price(entry[2]) >= int(limit)
+    ]
+    keep: list[tuple[int, str, dict]] = []
+    for n in range(len(eligible), 0, -1):
+        qualified = [e for e in eligible if _price(e[2]) >= n]
+        if len(qualified) >= n:
+            # The biggest price buys the most headroom, then the card is put back
+            # in the order it was built so ranking is still visible on the receipt.
+            chosen = sorted(qualified, key=lambda e: _price(e[2]), reverse=True)[:n]
+            keep = sorted(chosen, key=lambda e: (e[1] != "acca", e[0]))
             break
-        kept = survivors
+    kept_ids = {id(e[2]) for e in keep}
+    dropped = [entry[2] for entry in positions if id(entry[2]) not in kept_ids]
     return (
-        [t for kind, t in kept if kind == "acca"],
-        [t for kind, t in kept if kind == "single"],
+        [t for _, kind, t in keep if kind == "acca"],
+        [t for _, kind, t in keep if kind == "single"],
         dropped,
     )
 
