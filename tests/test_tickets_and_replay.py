@@ -3662,50 +3662,73 @@ def test_a_card_the_dial_declined_gets_no_money():
     ]
 
 
-def test_the_dial_size_is_the_stake_not_a_share_of_the_budget():
-    """A weight of 0.93% of bank means 0.93% of bank, not the whole day.
+def test_the_day_is_split_equally_over_slots_and_a_refused_slot_stays_unspent():
+    """A dial weight is a veto. The money is the day's, divided over the card's slots.
 
-    Live case, 2026-12-14: the Espanyol card carried three singles, the dial
-    priced one at 0.009297 of bank and the other two at zero. The allocator read
-    those as relative weights and handed the single non-zero position the entire
-    day's budget — 63.58 units, a quarter of a 254-unit bank, on one leg of one
-    match. The dial had answered the size question; the allocator overruled it by
-    treating the budget as a target that must be spent.
+    Live case, Espanyol vs Celta Vigo 2026-12-14: three singles, the dial staked
+    the spread and priced both totals at zero. Two earlier readings of that card
+    were both wrong. Paying each position its dial fraction (0.0093 of bank) put
+    2.36 units behind a 25%-of-bank day. Paying each position a share of the
+    budget put 63.58 units — the whole day — on one leg of one match, because the
+    other two positions had priced themselves at zero and a share of a budget
+    only one ticket can claim is always 100%.
+
+    Equal slots: the day is divided by how many positions the card may carry, a
+    priced position claims one slot, a zero-priced position claims none, and an
+    unclaimed slot is not redistributed.
     """
     from bullion.tickets import _allocate_live_stakes
 
     bank = 254.321
-    one_leg = [{"legs": [{"eligibility": {"admission_stake": 0.009297}}]}]
-    (stake,) = _allocate_live_stakes(one_leg, bank, "daily_pct", 0.25, 0.25, [0.009297], 0.0)
-    assert stake == pytest.approx(bank * 0.009297), "the dial's fraction is the size"
-    assert stake == pytest.approx(2.3644, abs=1e-3)
-    assert stake < bank * 0.25 / 10, "the day budget must not become one leg's stake"
-
-    # Two free positions and one priced one: the priced one keeps its own size,
-    # the declined ones get nothing, and the rest of the budget stays unspent.
     card = [
         {"legs": [{"eligibility": {"admission_stake": 0.009297}}]},
         {"legs": [{"eligibility": {"admission_stake": 0.0}}]},
         {"legs": [{"eligibility": {"admission_stake": 0.0}}]},
     ]
-    stakes = _allocate_live_stakes(card, bank, "daily_pct", 0.25, 0.25, [0.009297, 0.0, 0.0], 0.0)
-    assert stakes[0] == pytest.approx(2.3644, abs=1e-3)
-    assert stakes[1] == stakes[2] == 0.0
-    assert sum(stakes) < bank * 0.25, "unspent headroom is not a failure to deploy"
+    stakes = _allocate_live_stakes(
+        card, bank, "daily_pct", 0.25, 0.25, [0.009297, 0.0, 0.0], 0.0, slots=3
+    )
+    assert stakes[0] == pytest.approx(bank * 0.25 / 3)
+    assert stakes[1] == stakes[2] == 0.0, (
+        "a zero-priced leg stakes nothing: on this card those two were the under "
+        "and the over of the same 2.5 line, so paying both is a guaranteed loss"
+    )
+    assert sum(stakes) == pytest.approx(bank * 0.25 / 3), "one slot of three"
+    assert sum(stakes) < bank * 0.25
 
 
-def test_the_day_budget_caps_the_dial_and_never_scales_it_up():
-    """The budget is a ceiling. Over it, positions are prorated; under it, nothing moves."""
+def test_three_staked_slots_deploy_the_whole_day_equally():
+    """A full card spends the day's fraction, evenly, whatever the dial's sizes are."""
     from bullion.tickets import _allocate_live_stakes
 
-    three = [{"legs": [{"eligibility": {"admission_stake": 0.2}}]}] * 3
-    capped = _allocate_live_stakes(three, 100.0, "daily_pct", 0.25, 0.25, [0.2] * 3, 0.0)
-    assert sum(capped) == pytest.approx(25.0), "0.6 of bank cannot be deployed on a 25% day"
-    assert capped == pytest.approx([25.0 / 3] * 3), "the cap prorates, it does not pick a winner"
+    bank = 254.321
+    card = [{"legs": [{"eligibility": {"admission_stake": s}}]} for s in (0.01, 0.02, 0.03)]
+    # Sizes differ by 3x; stakes do not. The ranking still uses the dial.
+    stakes = _allocate_live_stakes(
+        card, bank, "daily_pct", 0.25, 0.25, [0.01, 0.02, 0.03], 0.0, slots=3
+    )
+    assert stakes == pytest.approx([bank * 0.25 / 3] * 3)
+    assert sum(stakes) == pytest.approx(bank * 0.25), "a full card deploys the day"
 
-    # Under the ceiling, the dial's sizes pass through untouched.
-    under = _allocate_live_stakes(three, 100.0, "daily_pct", 0.25, 0.25, [0.02] * 3, 0.0)
-    assert under == pytest.approx([2.0, 2.0, 2.0])
+
+def test_a_slot_nothing_claims_is_not_redistributed():
+    """Two priced positions on a three-slot card deploy two thirds, not all of it."""
+    from bullion.tickets import _allocate_live_stakes
+
+    card = [{"legs": [{"eligibility": {"admission_stake": v}}]} for v in (0.01, 0.0, 0.03)]
+    stakes = _allocate_live_stakes(
+        card, 100.0, "daily_pct", 0.25, 0.25, [0.01, 0.0, 0.03], 0.0, slots=3
+    )
+    assert stakes == pytest.approx([25.0 / 3, 0.0, 25.0 / 3])
+    assert sum(stakes) == pytest.approx(50.0 / 3), "the third slot stays available, unspent"
+
+    # Without a slot count the allocator falls back to the priced positions, so a
+    # caller that has no card limit still cannot over-deploy the day.
+    fallback = _allocate_live_stakes(
+        card, 100.0, "daily_pct", 0.25, 0.25, [0.01, 0.0, 0.03], 0.0
+    )
+    assert fallback == pytest.approx([12.5, 0.0, 12.5])
+
 
 
 def test_the_stake_does_not_decide_eligibility(monkeypatch, tmp_path):
