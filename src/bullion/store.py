@@ -30,26 +30,47 @@ from .models import (
 #: early (e.g. an abandoned/rescheduled event).
 RESULT_AVAILABLE_AFTER_HOURS = 3
 
-#: Phase-B gate-leak fix (round 2, pre-registered 2026-12-14 in
-#: reports/lane_optimisation_round2_2026-12-14.md §4/§5): ``scripts/backfill.py``
-#: seeds thousands of ``provenance='walk_forward_seed'`` replay rows into
-#: ``forecast_snapshots``. Those rows are fit-training evidence, not settled
-#: live observations, but with no provenance filter here they entered the
-#: per-lane calibration and moved Brier and sufficiency enough to flip EV
-#: gating and change ticket supply with zero engine edits (measured: nfl
-#: eligible legs 51→66 (+29.4%), cfb 2→3 (+50%, [LOW SAMPLE] n=6 pool)).
-#: Default: seeded rows are excluded from calibration. FLIPPING THIS CONSTANT
-#: IS A DELIBERATE, PRE-REGISTERED EXPERIMENT — never a side effect of running
-#: a backfill. Unseeded warehouses are unaffected either way (nothing to
-#: filter).
-CALIBRATION_INCLUDES_SEEDED_ROWS = False
+#: Calibration population (round-3 governance section — read this first).
+#:
+#: Live ticks calibrate on EVERY settled row the query below returns: live
+#: receipt restores (``provenance='live'`` or NULL) AND the backfill seeder's
+#: replay rows (``provenance='walk_forward_seed'``). The seeder's own contract
+#: is the leak firewall: for each historical matchday it fits on finals with
+#: SAST day strictly before that day, so its rows are out-of-sample forecasts
+#: of the same engine source, not look-ahead ``scripts/backfill.py:662,805``.
+#: Why this population and not live-only: the round-3 pre-registered holdout
+#: trial (``reports/lane_optimisation_round3_2026-12-14.md`` §3) found live-only
+#: calibration costs lanes nearly all their evidence (nfl 919 -> 17 games) and
+#: ``runner.py``'s cold-start fallback (``allow_provisional``) then widens the
+#: card on weaker evidence (nfl eligible legs +29.4%); the trial could not show
+#: the seeded rows help (1 of 6 lanes CI-excluded) or hurt (0 lanes), which is
+#: INCONCLUSIVE — and inconclusive fails closed to the status quo ``True``.
+#: The burden of proof is on the change, not on the status quo.
+#: The protection against "a backfill quietly changed the gates" is NOT this
+#: constant anymore — it is the per-freeze sidecar
+#: (``auto_tickets_<day>_calibration.json``) plus
+#: ``tests/test_calibration_backfill_canary.py``, which make any population
+#: change visible and attributable at every freeze.
+#:
+#: FLIPPING EITHER CONSTANT BELOW IS A PRE-REGISTERED EXPERIMENT with a
+#: forward-only effective date, never a side effect of running a backfill:
+#: write the pre-registration (population, split, statistic, decision table)
+#: into a committed report BEFORE the first measurement, apply the table
+#: mechanically, and let the fade-date mechanism (or a new one) preserve every
+#: committed receipt byte-for-byte.
+CALIBRATION_INCLUDES_SEEDED_ROWS = True
 
-#: Forward-only effective date for the exclusion above (``MODEL_FADE_FROM``
-#: style): calibration as of days BEFORE this date keeps the old behaviour
-#: (seeded rows included) so every committed receipt still reproduces
-#: byte-for-byte; days on/after it exclude seeded rows. Newest receipt day at
-#: fix time was 2026-12-13, so no existing receipt is re-decided. No receipt is
-#: ever rewritten.
+#: Forward-only effective date shipped by round 2 for its ``False`` exclusion
+#: (``MODEL_FADE_FROM`` style). INERT since the round-3 verdict: with
+#: ``CALIBRATION_INCLUDES_SEEDED_ROWS = True`` the exclusion it gated can never
+#: fire, so this date now only records decision history. Kept — not deleted —
+#: so the round-2 -> round-3 sequence stays readable in the code: round 2 set
+#: ``False`` from this date after measuring a material, unannounced gate leak
+#: (nfl eligible legs 51->66, +29.4%); round 3's pre-registered trial then
+#: returned inconclusive and failed closed back to ``True``, retiring the
+#: experiment. A future experiment that flips ``False`` again must re-register
+#: (report §3 pattern) and would reactivate this date's mechanism by setting a
+#: new forward-only fade date.
 CALIBRATION_SEEDED_ROWS_FADE_FROM = "2026-12-14"
 
 SCHEMA = """
@@ -885,10 +906,23 @@ class Store:
     ) -> List[Dict[str, Any]]:
         """Settled forecast rows visible at ``as_of`` (result delay respected).
 
-        Seeded replay rows (``provenance='walk_forward_seed'``) are excluded
-        from ``CALIBRATION_SEEDED_ROWS_FADE_FROM`` onward — see the constant's
-        docstring. Before that date the historical behaviour stands so committed
-        receipts replay byte-for-byte.
+        The provenance filter is driven by the two constants at the top of this
+        file (see the calibration-population paragraph there):
+        ``CALIBRATION_INCLUDES_SEEDED_ROWS = True`` returns live and
+        ``walk_forward_seed`` rows alike — the round-3 pre-registered trial was
+        inconclusive and failed closed to the status quo. The
+        ``CALIBRATION_SEEDED_ROWS_FADE_FROM`` date and the exclusion it gated
+        are inert under ``True`` but still function: a future pre-registered
+        experiment that sets ``False`` excludes seeded rows from its fade date
+        onward, and days before the fade date keep the historical behaviour so
+        committed receipts replay byte-for-byte.
+
+        Every freeze writes a sidecar next to its receipt
+        (``auto_tickets_<day>_calibration.json``) recording this population —
+        total rows read, rows by provenance / source / (market, period) and the
+        sha256 of the sorted ``(forecast_id, outcome)`` pairs the per-segment
+        fits actually consumed — so a backfill can never again change gate
+        behaviour without a record (round-3 governance fix).
         """
         cutoff = utc_minus_hours(as_of_utc, RESULT_AVAILABLE_AFTER_HOURS)
         include_seeded = CALIBRATION_INCLUDES_SEEDED_ROWS or str(

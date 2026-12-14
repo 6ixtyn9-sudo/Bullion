@@ -341,8 +341,14 @@ def test_frozen_receipt_is_not_rotated_by_a_later_scan(tmp_path):
             as_of_utc="2026-11-28T17:15:00Z",
             probe_report=_probe_report(),
         )
-        locks = sorted((tmp_path / "nhl").glob(f"auto_tickets_{DAY}_*.json"))
+        locks = sorted(
+            p for p in (tmp_path / "nhl").glob(f"auto_tickets_{DAY}_*.json")
+            if p.name.endswith("_decision.json") or p.name.endswith("_no_bet.json")
+        )
         assert len(locks) == 1, "the first scan froze exactly one lock"
+        assert (tmp_path / "nhl" / f"auto_tickets_{DAY}_calibration.json").exists(), (
+            "the freeze also wrote the round-3 calibration sidecar"
+        )
         before = locks[0].read_bytes()
         expected = (
             "already_frozen_no_bet"

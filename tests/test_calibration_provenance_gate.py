@@ -1,9 +1,13 @@
-"""Phase-B gate-leak fix: seeded rows leave live calibration, forward-only.
+"""Calibration provenance gate: the population switch, both directions.
 
-Round-2 charter §5 requires a test that seeds two rows — one ``live`` and one
-``walk_forward_seed`` — and asserts exactly which ones
-``Store.calibration_observations()`` returns under each setting, plus the
-default-preserving proof on an all-live warehouse.
+Round 2 shipped ``CALIBRATION_INCLUDES_SEEDED_ROWS = False`` after measuring a
+material, unannounced gate leak. Round 3's pre-registered holdout trial
+(``reports/lane_optimisation_round3_2026-12-14.md`` §3) returned INCONCLUSIVE
+— 1 CI-excluded improvement lane of 6, 0 harms, positive control firing — and
+the mechanical decision table fails closed to the status quo ``True``. These
+tests assert the round-3 default AND that the round-2 exclusion still
+functions when a future pre-registered experiment flips the constant, so the
+machinery stays tested in both directions.
 """
 
 from __future__ import annotations
@@ -21,10 +25,10 @@ from bullion import store as store_module  # noqa: E402
 from bullion.store import Store  # noqa: E402
 
 LANE = "nhl"
-#: Fixed as_of after the fade date: the result delay (3h) keeps the final
-#: visible, the fade gate applies.
+#: Fixed as_of after the (now inert) fade date: the result delay (3h) keeps
+#: the final visible.
 AS_OF_LATE = "2026-12-15T12:00:00Z"
-#: Fixed as_of before the fade date: the historical behaviour (rows included).
+#: Fixed as_of before the fade date: the historical behaviour.
 AS_OF_EARLY = "2026-12-13T12:00:00Z"
 
 
@@ -72,19 +76,22 @@ def _seeded_store(tmp_path: Path) -> Store:
 
 
 def test_default_constants_are_preregistered() -> None:
-    assert store_module.CALIBRATION_INCLUDES_SEEDED_ROWS is False
+    """Round-3 verdict: True (fail closed); the fade date records history."""
+    assert store_module.CALIBRATION_INCLUDES_SEEDED_ROWS is True
     assert store_module.CALIBRATION_SEEDED_ROWS_FADE_FROM == "2026-12-14"
 
 
-def test_seeded_row_excluded_after_fade_date(tmp_path: Path) -> None:
+def test_seeded_rows_in_calibration_is_the_default(tmp_path: Path) -> None:
+    """Status-quo population: live and seeded rows calibrate together."""
     store = _seeded_store(tmp_path)
     rows = store.calibration_observations(LANE, AS_OF_LATE)
     ids = {row["forecast_id"] for row in rows}
-    assert ids == {"live-row"}, ids
+    assert ids == {"live-row", "seeded-row"}, ids
     store.close()
 
 
 def test_before_fade_date_both_rows_returned(tmp_path: Path) -> None:
+    """Historical behaviour stands for pre-fade as_of days."""
     store = _seeded_store(tmp_path)
     rows = store.calibration_observations(LANE, AS_OF_EARLY)
     ids = {row["forecast_id"] for row in rows}
@@ -92,15 +99,15 @@ def test_before_fade_date_both_rows_returned(tmp_path: Path) -> None:
     store.close()
 
 
-def test_flip_to_include_is_explicit_and_complete(tmp_path: Path) -> None:
-    """Changing the constant returns both rows even after the fade date."""
+def test_flip_to_false_still_excludes_after_the_fade_date(tmp_path: Path) -> None:
+    """The round-2 exclusion still functions for a future pre-registered flip."""
     store = _seeded_store(tmp_path)
     original = store_module.CALIBRATION_INCLUDES_SEEDED_ROWS
     try:
-        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = True
+        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = False
         rows = store.calibration_observations(LANE, AS_OF_LATE)
         ids = {row["forecast_id"] for row in rows}
-        assert ids == {"live-row", "seeded-row"}, ids
+        assert ids == {"live-row"}, ids
     finally:
         store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = original
     store.close()
@@ -114,7 +121,7 @@ def test_unseeded_warehouse_is_untouched_by_the_switch(tmp_path: Path) -> None:
     baseline = store.calibration_observations(LANE, AS_OF_LATE)
     original = store_module.CALIBRATION_INCLUDES_SEEDED_ROWS
     try:
-        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = True
+        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = False
         flipped = store.calibration_observations(LANE, AS_OF_LATE)
     finally:
         store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = original
@@ -123,17 +130,24 @@ def test_unseeded_warehouse_is_untouched_by_the_switch(tmp_path: Path) -> None:
     store.close()
 
 
-def test_before_fade_matches_after_fade_when_constant_flipped(tmp_path: Path) -> None:
-    """The fade date, not the row set, decides: old date == old behaviour."""
+def test_fade_date_mechanism_still_decides_under_a_false_flip(tmp_path: Path) -> None:
+    """With the exclusion flipped on, the fade date gates it day by day.
+
+    The date mechanism is what keeps committed receipts byte-stable during any
+    future pre-registered experiment: post-fade as_of days exclude seeded rows,
+    pre-fade as_of days keep the historical behaviour — regardless of the
+    default constant's value.
+    """
     store = _seeded_store(tmp_path)
     original = store_module.CALIBRATION_INCLUDES_SEEDED_ROWS
     try:
-        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = True
+        store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = False
         late = store.calibration_observations(LANE, AS_OF_LATE)
+        early = store.calibration_observations(LANE, AS_OF_EARLY)
     finally:
         store_module.CALIBRATION_INCLUDES_SEEDED_ROWS = original
-    early = store.calibration_observations(LANE, AS_OF_EARLY)
-    assert {row["forecast_id"] for row in late} == {row["forecast_id"] for row in early}
+    assert {row["forecast_id"] for row in late} == {"live-row"}
+    assert {row["forecast_id"] for row in early} == {"live-row", "seeded-row"}
     store.close()
 
 

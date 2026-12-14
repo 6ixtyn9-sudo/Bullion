@@ -8,10 +8,11 @@ on its own result. Nothing here estimates a market edge from in-sample data.
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 CALIBRATION_VERSION = "platt-walkforward"
 DEFAULT_MIN_SAMPLES = 30
@@ -295,6 +296,14 @@ class Observation:
     #: is its close has no measurable movement, and must not be silently
     #: credited with one by copying the close.
     book_probability_open: Optional[float] = None
+    #: Warehouse identity of the forecast row this observation came from, and
+    #: that row's provenance (``'live'`` / ``'walk_forward_seed'``). Both exist
+    #: for the round-3 governance sidecar: the per-freeze
+    #: ``calibration_inputs_hash`` is taken over exactly these ids, and the
+    #: provenance breakdown is what makes a backfill-induced population change
+    #: visible at every freeze.
+    forecast_id: str = ""
+    provenance: str = ""
 
 
 def _class_frequency_baseline(
@@ -780,16 +789,30 @@ class CalibrationBook:
 
     def __init__(self, *, track_inputs: bool = False) -> None:
         self._rows: Dict[Tuple[str, str, str, str], List[Observation]] = {}
-        self._inputs: Optional[List[Tuple[Tuple[str, str, str, str], str, str, str]]] = (
+        self._inputs: Optional[List[Tuple[Tuple[str, str, str, str], str, str, str, str, Optional[int], str]]] = (
             [] if track_inputs else None
         )
 
     def record_input(
-        self, segment: Tuple[str, str, str, str], result_day: str, game_id: str, status: str
+        self,
+        segment: Tuple[str, str, str, str],
+        result_day: str,
+        game_id: str,
+        status: str,
+        forecast_id: str = "",
+        outcome: Optional[int] = None,
+        provenance: str = "",
     ) -> None:
-        """Track each warehouse row once; the audit never affects calibration."""
+        """Track each warehouse row once; the audit never affects calibration.
+
+        The trailing identity fields (forecast_id, outcome, provenance) feed the
+        round-3 governance sidecar only: they change what is RECORDED about the
+        calibration population, never what is IN it.
+        """
         if self._inputs is not None:
-            self._inputs.append((tuple(segment), result_day, game_id, status))
+            self._inputs.append(
+                (tuple(segment), result_day, game_id, status, forecast_id, outcome, provenance)
+            )
 
     def calibration_inputs(
         self, as_of_day: str, segment: Optional[Tuple[str, str, str, str]] = None
@@ -804,9 +827,9 @@ class CalibrationBook:
             return None
         selected = [item for item in self._inputs
                     if item[1] < as_of_day and (segment is None or item[0] == segment)]
-        missing_ids = sum(not game_id for _, _, game_id, _ in selected)
+        missing_ids = sum(not game_id for _, _, game_id, _, *_ in selected)
         by_game: Dict[str, set[str]] = {}
-        for _, _, game_id, status in selected:
+        for _, _, game_id, status, *_ in selected:
             if game_id:
                 by_game.setdefault(game_id, set()).add(status)
         groups = Counter()
@@ -830,10 +853,63 @@ class CalibrationBook:
             ),
             "rows_missing_game_id": missing_ids,
             "rows_seen": len(selected),
-            "rows_offered": sum(status == "scored" for _, _, _, status in selected),
-            "rows_no_regulation": sum(status == "no_regulation" for _, _, _, status in selected),
-            "rows_unresolved": sum(status == "unresolved" for _, _, _, status in selected),
-            "rows_push": sum(status == "push" for _, _, _, status in selected),
+            "rows_offered": sum(status == "scored" for _, _, _, status, *_ in selected),
+            "rows_no_regulation": sum(status == "no_regulation" for _, _, _, status, *_ in selected),
+            "rows_unresolved": sum(status == "unresolved" for _, _, _, status, *_ in selected),
+            "rows_push": sum(status == "push" for _, _, _, status, *_ in selected),
+        }
+
+    def calibration_sidecar(
+        self,
+        as_of_day: str,
+        segments: Optional[Iterable[Tuple[str, str, str, str]]] = None,
+    ) -> Dict[str, Any]:
+        """The round-3 governance payload for one freeze — stamp-free.
+
+        Records the calibration population the way the charter requires: total
+        rows read, rows by provenance, rows by source, rows by (market,
+        period), and a ``calibration_inputs_hash`` — sha256 over the sorted
+        ``(forecast_id, outcome)`` pairs the per-segment fits actually consumed
+        (scored rows, result day strictly before ``as_of_day``, restricted to
+        ``segments`` when given — the segments this freeze reported). No
+        wall-clock field goes in: the sidecar must be byte-identical across two
+        runs on the same warehouse or ``verify_lane_hash_isolation`` would
+        flag it like any other stamp file.
+        """
+        if self._inputs is None:
+            return {"tracked": False}
+        reported = set(segments) if segments is not None else None
+        by_provenance: Counter = Counter()
+        by_source: Counter = Counter()
+        by_market_period: Counter = Counter()
+        pairs: List[Tuple[str, int]] = []
+        pairs_by_segment: Counter = Counter()
+        missing_forecast_id = 0
+        for seg, result_day, _game_id, status, forecast_id, outcome, provenance in self._inputs:
+            by_provenance[provenance or "unknown"] += 1
+            by_source[seg[3]] += 1
+            by_market_period[f"{seg[1]}|{seg[2]}"] += 1
+            if status != "scored" or outcome is None or result_day >= as_of_day:
+                continue
+            if reported is not None and tuple(seg) not in reported:
+                continue
+            if not forecast_id:
+                missing_forecast_id += 1
+            pairs.append((forecast_id, int(outcome)))
+            pairs_by_segment["|".join(seg)] += 1
+        digest = hashlib.sha256()
+        for forecast_id, outcome in sorted(pairs):
+            digest.update(f"{forecast_id}\x1f{outcome}".encode("utf-8"))
+        return {
+            "schema_version": "bullion.calibration_sidecar",
+            "total_rows_read": len(self._inputs),
+            "rows_by_provenance": dict(sorted(by_provenance.items())),
+            "rows_by_source": dict(sorted(by_source.items())),
+            "rows_by_market_period": dict(sorted(by_market_period.items())),
+            "rows_missing_forecast_id": missing_forecast_id,
+            "pairs_used_by_segment": dict(sorted(pairs_by_segment.items())),
+            "pairs_used": len(pairs),
+            "calibration_inputs_hash": digest.hexdigest(),
         }
 
     def add(
@@ -846,6 +922,8 @@ class CalibrationBook:
         selection: str = "",
         book_probability: Optional[float] = None,
         book_probability_open: Optional[float] = None,
+        forecast_id: str = "",
+        provenance: str = "",
     ) -> None:
         book = None if book_probability is None else float(book_probability)
         opening = None if book_probability_open is None else float(book_probability_open)
@@ -853,6 +931,7 @@ class CalibrationBook:
             Observation(
                 tuple(segment), float(probability), outcome, str(result_day),
                 str(game_id or ""), str(selection or ""), book, opening,
+                str(forecast_id or ""), str(provenance or ""),
             )
         )
 
@@ -867,6 +946,8 @@ class CalibrationBook:
                 observation.selection,
                 observation.book_probability,
                 observation.book_probability_open,
+                observation.forecast_id,
+                observation.provenance,
             )
 
     def settled(self, segment: Tuple[str, str, str, str], as_of_day: str) -> List[Observation]:

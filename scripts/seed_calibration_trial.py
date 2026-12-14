@@ -22,7 +22,6 @@ import hashlib
 import json
 import math
 import random
-import shutil
 import sqlite3
 import statistics
 import sys
@@ -226,7 +225,6 @@ def trial_lane(conn: sqlite3.Connection, lane: str, rng_seed: int) -> dict:
                     if sample else "no same-segment live rows in the warehouse",
         }
 
-    raw_holdout = [r["p"] for r in holdout]
     ys = [r["y"] for r in holdout]
     return {
         "lane": lane,
