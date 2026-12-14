@@ -1,14 +1,15 @@
 {
   "decision": {
-    "card_name": null,
-    "card_present": false,
-    "post_freeze": false
+    "card_name": "auto_tickets_2026-12-14_no_bet.json",
+    "card_present": true,
+    "post_freeze": true
   },
   "gate": {
     "allow_provisional": false,
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
+    "kelly_fraction": 0.25,
     "max_claimed_edge": 0.15,
     "max_leg_odds": 3.0,
     "min_book_brier_games": 30,
@@ -18,7 +19,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-14T17:16:21Z",
+  "generated_utc": "2026-12-14T19:15:56Z",
   "run": {
     "candidate_pool": 0,
     "cutoff_utc": "2026-12-14T19:15:00Z",
@@ -39,6 +40,7 @@
         "rows_seen": 4697,
         "rows_unresolved": 0
       },
+      "cutoff_margin_minutes": 0.92,
       "first_blocker_counts": {},
       "forecast_arrival": {
         "earliest_created_utc": "2026-12-13T22:15:24Z",
@@ -89,10 +91,10 @@
       }
     ],
     "lane": "eng.1",
-    "reason": "decision cutoff 2026-12-14T19:15:00Z not reached; scan only",
+    "reason": "research_only: espn_probe_coverage_insufficient_sample",
     "receipt_path": null,
     "refreshed_finals": 0,
-    "status": "pre_cutoff_scan",
+    "status": "frozen_no_bet",
     "ticket_markets": [],
     "tickets": 0
   },

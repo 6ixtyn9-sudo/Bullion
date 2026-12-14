@@ -9,6 +9,7 @@
     "brier_cap": 0.25,
     "brier_cap_three_way": 0.22,
     "edge_flag_threshold": 0.1,
+    "kelly_fraction": 0.25,
     "max_claimed_edge": 0.15,
     "max_leg_odds": 3.0,
     "min_book_brier_games": 30,
@@ -18,7 +19,7 @@
     "require_model_beats_book_brier": true,
     "require_named_book": true
   },
-  "generated_utc": "2026-12-14T17:16:20Z",
+  "generated_utc": "2026-12-14T19:15:54Z",
   "run": {
     "candidate_pool": 6,
     "cutoff_utc": "2026-12-14T23:15:00Z",
@@ -31,7 +32,7 @@
         "non_positive_expected_value_but_model_uncertain": 3,
         "price_outside_ticket_band": 1,
         "prior_roi_insufficient_sample": 4,
-        "prior_roi_not_positive_but_lane_profit_positive": 2,
+        "prior_roi_not_positive": 2,
         "worse_than_book": 6
       },
       "calibration_inputs": {
@@ -48,7 +49,7 @@
         "rows_seen": 3492,
         "rows_unresolved": 0
       },
-      "earliest_quote_observed_utc": "2026-12-14T17:16:17Z",
+      "earliest_quote_observed_utc": "2026-12-14T19:15:51Z",
       "first_blocker_counts": {
         "calibration_not_sufficient_for_accas": 4,
         "price_outside_ticket_band": 1,
@@ -60,21 +61,33 @@
         "n": 10,
         "observed_day": "2026-12-14"
       },
-      "latest_quote_observed_utc": "2026-12-14T17:16:17Z",
+      "latest_quote_observed_utc": "2026-12-14T19:15:51Z",
       "prior_roi_bands": {
         "moneyline": {
+          "age_days": null,
           "minimum_samples": 10,
           "n": 5,
+          "shadow_days": null,
+          "shadow_n": null,
+          "shadow_roi": null,
           "status": "insufficient_sample"
         },
         "spread": {
+          "age_days": 1,
           "minimum_samples": 10,
           "n": 10,
-          "status": "provisional_lane_profit_override"
+          "shadow_days": null,
+          "shadow_n": null,
+          "shadow_roi": null,
+          "status": "non_positive"
         },
         "total": {
+          "age_days": null,
           "minimum_samples": 10,
           "n": 6,
+          "shadow_days": null,
+          "shadow_n": null,
+          "shadow_roi": null,
           "status": "insufficient_sample"
         }
       }
@@ -179,12 +192,6 @@
         "game_id": "",
         "league": "nfl",
         "reason": "espn_fpi cannot price permitted markets ['total']; demoted to empirical_score"
-      },
-      {
-        "field": "gate.lane_profit_override",
-        "game_id": "",
-        "league": "nfl",
-        "reason": "market spread non_positive (-0.036327) but lane ticket P&L +21.31u \u2192 provisional"
       }
     ],
     "lane": "nfl",
