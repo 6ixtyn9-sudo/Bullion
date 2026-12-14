@@ -1,0 +1,196 @@
+{
+  "decision": {
+    "card_name": null,
+    "card_present": false,
+    "post_freeze": false
+  },
+  "gate": {
+    "allow_provisional": false,
+    "brier_cap": 0.25,
+    "brier_cap_three_way": 0.22,
+    "edge_flag_threshold": 0.1,
+    "max_claimed_edge": 0.15,
+    "max_leg_odds": 3.0,
+    "min_book_brier_games": 30,
+    "min_leg_odds": 1.2,
+    "min_roi_samples": 10,
+    "require_disjoint_games": true,
+    "require_model_beats_book_brier": true,
+    "require_named_book": true
+  },
+  "generated_utc": "2026-12-14T05:07:44Z",
+  "run": {
+    "candidate_pool": 6,
+    "cutoff_utc": "2026-12-14T23:15:00Z",
+    "day": "2026-12-14",
+    "diagnostics": {
+      "any_blocker_counts": {
+        "brier_above_lane_cap": 4,
+        "calibration_not_sufficient_for_accas": 4,
+        "edge_above_sanity_cap": 1,
+        "non_positive_expected_value_but_model_uncertain": 3,
+        "price_outside_ticket_band": 1,
+        "prior_roi_insufficient_sample": 6,
+        "worse_than_book": 6
+      },
+      "calibration_inputs": {
+        "games_excluded_no_regulation": 0,
+        "games_excluded_push_only": 8,
+        "games_excluded_unresolved": 0,
+        "games_included": 763,
+        "games_offered": 771,
+        "games_with_unresolved_rows": 0,
+        "rows_missing_game_id": 0,
+        "rows_no_regulation": 0,
+        "rows_offered": 3462,
+        "rows_push": 32,
+        "rows_seen": 3494,
+        "rows_unresolved": 0
+      },
+      "earliest_quote_observed_utc": "2026-12-14T05:07:42Z",
+      "first_blocker_counts": {
+        "calibration_not_sufficient_for_accas": 4,
+        "price_outside_ticket_band": 1,
+        "worse_than_book": 1
+      },
+      "forecast_arrival": {
+        "earliest_created_utc": "2026-12-14T05:07:43Z",
+        "latest_created_utc": "2026-12-14T05:07:43Z",
+        "n": 10,
+        "observed_day": "2026-12-14"
+      },
+      "latest_quote_observed_utc": "2026-12-14T05:07:42Z",
+      "prior_roi_bands": {
+        "moneyline": {
+          "minimum_samples": 10,
+          "n": 4,
+          "status": "insufficient_sample"
+        },
+        "spread": {
+          "minimum_samples": 10,
+          "n": 9,
+          "status": "insufficient_sample"
+        },
+        "total": {
+          "minimum_samples": 10,
+          "n": 5,
+          "status": "insufficient_sample"
+        }
+      }
+    },
+    "eligible_legs": 0,
+    "forecasts": 10,
+    "games": 14,
+    "gaps": [
+      {
+        "field": "pickcenter",
+        "game_id": "401873119",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873110",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873117",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873111",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873112",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873114",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873113",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873115",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873116",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873118",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873120",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873121",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "pickcenter",
+        "game_id": "401873122",
+        "league": "nfl",
+        "reason": "no odds offers on event",
+        "state": "final"
+      },
+      {
+        "field": "surface.market_coverage",
+        "game_id": "",
+        "league": "nfl",
+        "reason": "espn_fpi cannot price permitted markets ['total']; demoted to empirical_score"
+      }
+    ],
+    "lane": "nfl",
+    "reason": "decision cutoff 2026-12-14T23:15:00Z not reached; scan only",
+    "receipt_path": null,
+    "refreshed_finals": 0,
+    "status": "pre_cutoff_scan",
+    "ticket_markets": [
+      "moneyline",
+      "spread",
+      "total"
+    ],
+    "tickets": 0
+  },
+  "schema_version": "bullion.lane_run"
+}
