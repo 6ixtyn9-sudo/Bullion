@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -204,6 +205,21 @@ class Store:
                 # scripts/backfill.py). Additive; the calibration reader
                 # ignores it, the audit reporting groups by it.
                 "provenance": "TEXT NOT NULL DEFAULT 'live'",
+                # Engine generation fingerprint (see
+                # bullion.source_version.lane_fingerprint): stamped on rows the
+                # walk-forward seeder writes, NULL on live rows and legacy seed
+                # rows. A model change moves the fingerprint, which is what
+                # makes the stale-seed defect (f0f1bec) visible and re-seedable
+                # without touching the forecast identity or the gates.
+                "source_version": "TEXT",
+            },
+            "book_snapshots": {
+                # sha256 of the raw provider book row (canonical JSON) each
+                # snapshot was parsed from, computed at ingest by
+                # espn._payload_sha256. Additive and nullable: rows written
+                # before the field existed keep NULL, meaning "not derivable",
+                # which is the truthful value rather than a fake hash.
+                "payload_sha256": "TEXT",
             },
         }
         for table, columns in additions.items():
@@ -494,32 +510,153 @@ class Store:
 
     # -- quotes ------------------------------------------------------------
     def record_quotes(self, quotes: Iterable[BookQuote], league: str) -> int:
+        """Persist arriving book quotes. Append-only, idempotent, never partial.
+
+        Idempotence lives on the natural key ``(game_id, book, market, line,
+        observed_utc)`` — ``observed_utc`` is the fetch timestamp, so a re-run
+        of the same tick cannot duplicate a row. One hole needed closing
+        explicitly: SQLite treats NULLs as DISTINCT inside a UNIQUE index, so
+        ``INSERT OR IGNORE`` alone does not dedupe NULL-line moneyline rows
+        (verified before shipping: two identical calls stored two rows). For
+        ``line IS NULL`` quotes an existence check on the same key precedes the
+        insert; non-NULL lines keep the plain ``INSERT OR IGNORE``.
+
+        A failure rolls back so the shared connection is never left holding a
+        half-written batch, then re-raises: the callers (``runner.py``) convert
+        that into a ``CoverageGap`` and keep the tick alive, which is the
+        contract — a store write error must never cost the run its lanes.
+        """
         written = 0
-        for quote in quotes:
-            cursor = self.conn.execute(
-                """
-                INSERT OR IGNORE INTO book_snapshots
-                    (game_id, league, market, line, book, provider, prices_json,
-                     observed_utc, pre_match, main_line, provenance)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """,
-                (
-                    quote.game_id,
-                    league,
-                    quote.market,
-                    quote.line,
-                    quote.book,
-                    quote.provider,
-                    json.dumps({k: v for k, v in sorted(quote.side_prices.items())}),
-                    quote.observed_utc,
-                    int(quote.pre_match),
-                    int(quote.main_line),
-                    quote.provenance,
-                ),
+        try:
+            for quote in quotes:
+                if quote.line is None:
+                    exists = self.conn.execute(
+                        """
+                        SELECT 1 FROM book_snapshots
+                        WHERE game_id=? AND book=? AND market=?
+                          AND line IS NULL AND observed_utc=?
+                        """,
+                        (quote.game_id, quote.book, quote.market, quote.observed_utc),
+                    ).fetchone()
+                    if exists:
+                        continue
+                cursor = self.conn.execute(
+                    """
+                    INSERT OR IGNORE INTO book_snapshots
+                        (game_id, league, market, line, book, provider, prices_json,
+                         observed_utc, pre_match, main_line, provenance, payload_sha256)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        quote.game_id,
+                        league,
+                        quote.market,
+                        quote.line,
+                        quote.book,
+                        quote.provider,
+                        json.dumps({k: v for k, v in sorted(quote.side_prices.items())}),
+                        quote.observed_utc,
+                        int(quote.pre_match),
+                        int(quote.main_line),
+                        quote.provenance,
+                        quote.payload_sha256,
+                    ),
+                )
+                written += cursor.rowcount
+            self.conn.commit()
+            return written
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def quote_close_coverage(
+        self,
+        close_window_minutes: float = 0.0,
+        league: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Per (league, book): fixtures with a quote, fixtures with a usable close.
+
+        READ ONLY. "Usable close" is the READ-TIME definition and never a
+        column: a fixture has one iff that book published at least one
+        ``pre_match`` snapshot with >= 2 finite prices > 1.0 (the same
+        usability rule :meth:`pre_tip_side_prices` applies), observed STRICTLY
+        BEFORE the fixture's kick-off minus ``close_window_minutes``. A
+        snapshot observed exactly AT the bound is excluded — "strictly before"
+        is the contract, and a post-tip fetch can never become a close no
+        matter how the fixture's history looks.
+
+        A fixture with no ``games`` row has no kick-off to bound against and
+        CANNOT be judged: it is reported separately as ``unjudged`` rather than
+        silently counted as covered or uncovered. Zero coverage is a real
+        answer here: an empty warehouse returns no rows at all, and the caller
+        (``scripts/price_coverage.py``) prints explicit zeros for every lane it
+        was asked about.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT bs.league AS league, bs.book AS book, bs.game_id AS game_id,
+                   bs.pre_match AS pre_match, bs.observed_utc AS observed_utc,
+                   bs.prices_json AS prices_json, g.scheduled_utc AS scheduled_utc
+            FROM book_snapshots bs
+            LEFT JOIN games g
+              ON g.game_id = bs.game_id AND g.league = bs.league
+            {where}
+            ORDER BY bs.league, bs.book, bs.game_id, bs.observed_utc
+            """.format(
+                where="WHERE bs.league = ?" if league is not None else ""
+            ),
+            (league,) if league is not None else (),
+        ).fetchall()
+        from .models import parse_utc
+
+        window = timedelta(minutes=float(close_window_minutes))
+        per_book: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for row in rows:
+            slot = per_book.setdefault(
+                (row["league"], row["book"]),
+                {
+                    "league": row["league"],
+                    "book": row["book"],
+                    "fixtures_with_quote": set(),
+                    "fixtures_with_usable_close": set(),
+                    "fixtures_unjudged": set(),
+                    "snapshots": 0,
+                },
             )
-            written += cursor.rowcount
-        self.conn.commit()
-        return written
+            slot["snapshots"] += 1
+            slot["fixtures_with_quote"].add(row["game_id"])
+            if not row["scheduled_utc"]:
+                slot["fixtures_unjudged"].add(row["game_id"])
+                continue
+            if not row["pre_match"]:
+                continue
+            bound = parse_utc(row["scheduled_utc"]) - window
+            if parse_utc(row["observed_utc"]) >= bound:
+                continue
+            try:
+                prices = json.loads(row["prices_json"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            usable = [
+                value
+                for value in prices.values()
+                if isinstance(value, (int, float)) and math.isfinite(value) and value > 1.0
+            ]
+            if len(usable) >= 2:
+                slot["fixtures_with_usable_close"].add(row["game_id"])
+        out = []
+        for (lg, book), slot in sorted(per_book.items()):
+            out.append(
+                {
+                    "league": lg,
+                    "book": book,
+                    "fixtures_with_quote": len(slot["fixtures_with_quote"]),
+                    "fixtures_with_usable_close": len(slot["fixtures_with_usable_close"]),
+                    "fixtures_unjudged": len(slot["fixtures_unjudged"]),
+                    "snapshots": slot["snapshots"],
+                }
+            )
+        return out
 
     def book_snapshot_census(self, league: Optional[str] = None) -> List[Dict[str, Any]]:
         """Row counts for the pre-tip quote store, per league. READ ONLY.
@@ -854,6 +991,44 @@ class Store:
             "latest_created_utc": row[2],
         }
 
+    def retire_superseded_seed_generations(
+        self, league: str, family: str, current_version: str
+    ) -> Dict[str, Any]:
+        """Delete the lane's seed rows from superseded engine generations.
+
+        Same-family generations must not coexist: the family IS the calibration
+        segment key, so two generations in one segment would calibrate on a
+        patchwork neither measured (the f0f1bec defect shape). This retires
+        every ``provenance='walk_forward_seed'`` row of the family whose
+        ``source_version`` differs from ``current_version`` — including NULL
+        (legacy) rows — and reports what it removed. Different FAMILY names
+        coexist untouched (the pinned ``test_source_bump_reseeds`` behaviour);
+        live rows of any kind are never touched.
+
+        Callers re-seed immediately after, so the lane never loses its
+        evidence: the retirement is one step of an explicit, recorded
+        migration, not a standalone delete.
+        """
+        cursor = self.conn.execute(
+            """
+            DELETE FROM forecast_snapshots
+            WHERE league = ? AND source = ? AND provenance = 'walk_forward_seed'
+              AND (source_version IS NULL OR source_version != ?)
+            """,
+            (league, family, current_version),
+        )
+        removed = max(cursor.rowcount, 0)
+        self.conn.commit()
+        versions = [
+            row["v"]
+            for row in self.conn.execute(
+                "SELECT DISTINCT source_version AS v FROM forecast_snapshots"
+                " WHERE league=? AND source=? AND provenance='walk_forward_seed'",
+                (league, family),
+            ).fetchall()
+        ]
+        return {"retired": removed, "surviving_versions": sorted(v or "(legacy)" for v in versions)}
+
     def restore_forecasts(
         self, rows: Iterable[Dict[str, Any]], *, provenance: str = "live"
     ) -> int:
@@ -869,7 +1044,10 @@ class Store:
         for an observation the cache already held. ``INSERT OR IGNORE`` keeps
         this idempotent next to live recording. ``provenance`` is ``'live'``
         for receipt restores; the walk-forward seeder passes
-        ``'walk_forward_seed'`` so replayed history stays auditable.
+        ``'walk_forward_seed'`` so replayed history stays auditable. An
+        optional ``source_version`` key stamps the engine generation on seeder
+        rows; receipt restores pass no key and keep NULL (they are not
+        generated by any engine generation).
         """
         restored = 0
         for row in rows:
@@ -878,8 +1056,8 @@ class Store:
                 INSERT OR IGNORE INTO forecast_snapshots
                     (forecast_id, game_id, league, market, period, source, selection,
                      line, raw_probability, push_probability, observed_day, created_utc,
-                     provenance)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     provenance, source_version)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     row["forecast_id"],
@@ -895,6 +1073,7 @@ class Store:
                     row["observed_day"],
                     row["created_utc"],
                     provenance,
+                    row.get("source_version"),
                 ),
             )
             restored += cursor.rowcount
@@ -1016,4 +1195,5 @@ def _quote_from_row(row: sqlite3.Row) -> BookQuote:
         pre_match=bool(row["pre_match"]),
         main_line=bool(row["main_line"]),
         provenance=row["provenance"],
+        payload_sha256=row["payload_sha256"],
     )

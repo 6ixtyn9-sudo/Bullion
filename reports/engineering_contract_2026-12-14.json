@@ -1,0 +1,91 @@
+{
+  "contract": "bullion-engineering-round-stage-1",
+  "round_date": "2026-12-14",
+  "base_commit": "2c568f3 (origin/main HEAD at clone; tree verified by suite run below)",
+  "environment_case": {
+    "clone": "https://github.com/6ixtyn9-sudo/Bullion.git -> /home/z/my-project/Bullion, rc=0",
+    "warehouse": "ABSENT: localdata/bullion.db gitignored, file does not exist in fresh clone",
+    "suite": "759 collected, 26 skipped -> 733 passed, rc=0 (matches the expected ~733/26)",
+    "ruff_baseline": "exactly 14 errors (the stated bound)",
+    "parity_baseline": "scripts/replay_harness.py --parity -> checked=37 matched=37 mismatched=0 vacuous=False (receipts grew 36->37 from the 2026-12-14 daily commits)",
+    "sqlite": "3.54.1, python 3.12.16"
+  },
+  "what_this_round_is": "Engineering only. No warehouse, so nothing is measured; every claim is correct-by-construction with a test that fails when the code is wrong. No lane adoption, no gate or threshold change, no forecast change, no receipt rewrite.",
+
+  "chosen_build": {
+    "A_price_capture_hardening": {
+      "why": "Time-critical: book_snapshots exists with a natural key and INSERT OR IGNORE, but (1) the raw payload row is discarded, so a stored price cannot be re-derived or audited later; (2) the idempotence contract is BROKEN for NULL-line quotes (verified experimentally before this contract: a moneyline quote recorded twice at the same observed_utc writes 2 rows, because SQLite UNIQUE treats NULLs as distinct — spread rows dedupe correctly); (3) the two record_quotes call sites in runner.py are unprotected, so a store write error kills the lane's whole forecast pass; (4) there is no per-book coverage command and no close-availability measure.",
+      "pieces": {
+        "A1_payload_hash": "BookQuote gains payload_sha256 (additive field, default None), computed canonically (json.dumps sort_keys, separators) from the raw ESPN book entry at _book_market_quotes — one hash per raw book row, shared by every quote derived from it. No producer reads it (firewall-tested).",
+        "A2_store_column": "book_snapshots.payload_sha256 via the established _migrate() additions dict (additive, nullable); record_quotes persists it; _quote_from_row round-trips it.",
+        "A3_idempotence_fix": "record_quotes dedupes NULL-line rows: for line IS NULL quotes, an existence check on the natural key (line IS NULL) precedes the insert; non-NULL lines keep INSERT OR IGNORE. Reproduction test proves 1+1->2 today and 1+1->1 after.",
+        "A4_never_fail": "Both runner record_quotes call sites wrapped: a store write error logs a CoverageGap(field='book_capture') and the tick continues (scoreboard path) / the fixture is still priced (pickcenter path). record_quotes itself rolls back on failure so the shared connection is never left mid-transaction.",
+        "A5_coverage_command": "scripts/price_coverage.py + Store.quote_close_coverage(close_window_minutes): per (lane, book): fixtures_with_quote, fixtures_with_usable_close, fixtures_unjudged (no games row), snapshots. Usable close = newest pre_match snapshot from that book with >=2 finite prices > 1.0, observed_utc STRICTLY BEFORE kickoff minus the window. Zero coverage prints zero. JSON output option.",
+        "A6_firewall_test": "tests/test_price_firewall.py: (a) the string book_snapshots appears in NO src/bullion module except store.py; (b) payload_sha256 is referenced only by models.py (field), espn.py (computed at ingest), store.py (persisted) — ZERO mentions in engines/, calibration.py, tickets.py, replay.py, runner.py; (c) the price coverage script imports no producer module. Enforced by test, not promise."
+      },
+      "acceptance_tests": [
+        "moneyline NULL-line double-record dedupes (regression for the verified defect)",
+        "non-NULL line still dedupes via INSERT OR IGNORE (no behaviour change)",
+        "payload hash stable across reparse of the same payload, differs when the payload changes",
+        "payload hash round-trips through record_quotes/_quote_from_row",
+        "record_quotes with a failing connection rolls back and raises (and the runner call sites convert to CoverageGap and continue)",
+        "run_lane completes and prices fixtures when the scoreboard quote write fails (gap recorded, forecasts unaffected)",
+        "coverage: fixture with one usable close counts 1; a fixture whose only quote is post-tip or single-side counts 0 usable; boundary snapshot AT kickoff-window is excluded (strictly before); no games row -> unjudged, not usable",
+        "coverage on an empty warehouse prints zeros without raising",
+        "firewall tests a/b/c as above"
+      ]
+    },
+    "B_source_versioning": {
+      "why": "The seeder's idempotence check is per (game_id, source) where source is a HAND-SET family constant; commit f0f1bec changed engines/basketball.py without changing the tag, so the seeder saw the history as covered and 3,254 stale-engine rows persisted invisibly. The missing piece is derivation, not mechanism: tests/test_walk_forward_seed.py::test_source_bump_reseeds pins that a tag change re-seeds, but nothing forces the tag to change when the code does.",
+      "design_decision": "The fingerprint goes into a NEW ADDITIVE COLUMN (forecast_snapshots.source_version), NOT into Forecast.source / forecast_id. A fingerprinted source tag would change forecast_id (source is hashed into it), break replay parity on the current receipts, cold-start every calibration segment, and alter gate behaviour as a side effect — the exact things rule 4 and mandate B forbid. The column keeps identity, receipts, segments and parity byte-identical while making every seeded row's generation explicit.",
+      "pieces": {
+        "B1_fingerprint": "src/bullion/source_version.py: lane_fingerprint(league) = sha256 over the lane's engine module file bytes + its declared feature-module bytes (basketball_features/football_features) in fixed order, plus the lane's family source constant. Derived from the engine module's own code and constants, as specified.",
+        "B2_seeder_reseed": "seed_walk_forward_ml stamps source_version on every row it writes; its existence check becomes (game_id) covered by the CURRENT generation for the lane's family. When stored seed rows for the family carry a DIFFERENT (or NULL/legacy) source_version, they are retired (DELETE, provenance='walk_forward_seed' only — live rows untouched, mirroring the _drop_superseded_seed_rows precedent for same-family relabels) and the day is re-seeded under the current fingerprint. Different FAMILY names (empirical_score vs empirical_score_v0) still coexist per the pinned test — the retire-and-replay applies to generations of the SAME family.",
+        "B3_explicit_record": "Every retirement+reseed writes an explicit record (localdata/<lane>/seed_reseed_record.json, appended, with old/new fingerprints, rows retired, rows seeded, utc) and is reported in the seeder summary that daily.py already commits in daily_<day>.json. The next freeze's existing calibration sidecar then records the new population. No gate constant is read or modified.",
+        "B4_certifier": "source_version.certify_lane_sources(store, lane): per family — generations present with row counts, live rows, verdict 'single' iff the seeded rows carry exactly one generation equal to the current fingerprint (engines importable), else 'mixed'/'stale'. Exposed as scripts/verify_source_generations.py for whoever has a warehouse."
+      },
+      "acceptance_tests": [
+        "fingerprint is stable across repeated calls and changes when the engine module bytes change (temp module mutation)",
+        "fingerprint differs between basketball and football lanes despite the shared 'empirical_score' family name",
+        "seeder stamps source_version on seeded rows; live rows keep NULL",
+        "engine code change (simulated by monkeypatching the fingerprint source) -> next seed pass retires the old generation, re-seeds the day, live rows untouched, record written",
+        "re-running after the re-seed retires 0 and inserts 0 (idempotent)",
+        "a different family name coexists (test_source_bump_reseeds stays green, unchanged)",
+        "certifier verdicts: single / mixed / stale on synthetic populations",
+        "existing seed tests pass unchanged (provenance, leak firewall, determinism)"
+      ]
+    },
+    "supply_consequence": "Neither piece changes which legs are admitted: no gate or threshold input is touched, no forecast changes, receipts untouched. Proof: full parity green at the final tree (37/37 vacuous=False), the firewall tests, and a gate-path test asserting a forecast's gate inputs are byte-identical with and without payload_sha256 present."
+  },
+  "rejected_alternative": "Deliverable C (schema/harness generalities: more migrations, harness plumbing). Rejected on evidence: the two defect classes the mandate names are both concrete, verified in this clone (NULL-line duplication reproduced; hand-set tag = the f0f1bec mechanism), and both are shippable today with negative tests. C's candidates fail the 'what breaks without it' test: migrations tooling for a schema that has needed exactly two additive columns in its life, and a measurement harness whose consumer (the warehouse) does not exist here. Building C would be scaffolding for its own sake.",
+  "plan_level_kills_pre_registered": {
+    "K1_no_fingerprinted_forecast_source": "Refused: putting the fingerprint into Forecast.source/forecast_id. Breaks parity on committed receipts and cold-starts gates — a migration that alters gate behaviour as a side effect.",
+    "K2_no_close_column_or_retro_fill": "Refused: any persisted 'close' column, or any retro-fill of book_snapshots from the decision sidecars/receipts (the 633 declared rows stay unrecovered this round). The close is read-time only; retro-loading would silently change the calibration book-benchmark population (pre_tip_side_prices reads book_snapshots) and therefore gate behaviour.",
+    "K3_no_gate_or_threshold_change": "Refused: tickets.py, bullion_autobet.py thresholds, and any calibration constant are frozen; this round changes no admitted leg.",
+    "K4_no_invented_apis": "Every function called was read in this clone first (store.py, calibration.py fit_platt, runner.py, tickets.py GatePolicy, daily.py, backfill.py seeder, espn.py parsers, replay_harness --parity)."
+  },
+  "what_correct_means_without_a_warehouse": "A behaviour claim ships only with a test that FAILS when the behaviour is broken (including negative tests: producer cannot read prices, re-seed cannot duplicate rows, failed store write cannot stop the tick, a close cannot come from at/after kickoff-minus-window). No number that needs localdata/bullion.db appears in this report. The mutation check (RT-2) demonstrates tests fail on deliberately broken code.",
+  "red_team_RT1": {
+    "moment": "written with this contract, BEFORE the first line of implementation",
+    "attacks": [
+      {"id": "RT1-1", "attack": "Cheapest way this code produces a confident-looking result that means nothing: coverage counting unusable rows (post-tip, single-side, price<=1.0) as coverage.", "verdict": "cleared_by_design", "detail": "Usable close requires pre_match=1, >=2 finite prices >1.0 (the store's own usability rule), and the strict window bound; each exclusion gets its own test."},
+      {"id": "RT1-2", "attack": "NULL-line UNIQUE hole: SQLite treats NULLs as distinct, so moneyline re-writes duplicate.", "verdict": "found_and_fixed_before_implementation", "detail": "Verified experimentally on the real schema before this contract was committed (first write 1, second write 1, rows 2; spread control second write 0). Fix = A3 with a regression test."},
+      {"id": "RT1-3", "attack": "Empty warehouse / missing table / partially-migrated schema: coverage command and _migrate on a fresh or old db.", "verdict": "cleared_by_design", "detail": "Coverage reads through Store (SCHEMA always creates tables; _migrate adds the column idempotently); empty-db zero-output is an acceptance test; a legacy db without payload_sha256 gets the column via the established additions dict."},
+      {"id": "RT1-4", "attack": "Duplicate row with different payload at the same instant: natural key includes observed_utc, so two genuinely different payloads at one timestamp collapse — is dropping one acceptable?", "verdict": "found_accepted_with_bound", "detail": "Bound: observed_utc is the fetch timestamp at second resolution; a re-parse of the SAME payload dedupes (desired). Two DIFFERENT payloads at the same second from one book is a provider anomaly; the stored row keeps the first-write's payload hash and the gap is not detectable post-hoc — documented, not silently ignored."},
+      {"id": "RT1-5", "attack": "Can the write path block, slow or crash the daily run? Mid-transaction failure poisons the shared connection.", "verdict": "found_and_fixed_in_design", "detail": "record_quotes gains rollback-on-failure before re-raising; call sites convert to CoverageGap. The scoreboard write is once per lane, the pickcenter write once per game only on the no-quotes fallback — no per-quote commit storms."},
+      {"id": "RT1-6", "attack": "Does anything added make it possible for a price to reach a forecast now or after a future edit?", "verdict": "cleared_by_fence", "detail": "payload_sha256 is ingest metadata on BookQuote; producers never read it (firewall test (b)). The table name stays inside store.py (test (a)). The coverage script lives in scripts/ and imports no producer (test (c)). A future edit that leaks must either re-point a producer at the price store — caught by test (a) — or read the hash field — caught by test (b)."},
+      {"id": "RT1-7", "attack": "Fingerprint blind spot: features modules also drive probabilities; fingerprinting only engines/*.py misses them.", "verdict": "found_and_fixed_in_design", "detail": "B1 hashes engine + declared feature modules in fixed order; test asserts a features change moves the fingerprint."},
+      {"id": "RT1-8", "attack": "Retire-and-replay deletes evidence: which rows may die?", "verdict": "cleared_by_design", "detail": "DELETE filters provenance='walk_forward_seed' AND the lane AND the family AND superseded generations. Live pre-tip snapshots are untouchable (tested). Different families never deleted (pinned test stays green)."},
+      {"id": "RT1-9", "attack": "Tests that only restate the implementation.", "verdict": "cleared_by_rule", "detail": "Every acceptance test above constrains observable behaviour (row counts before/after, verdict strings, zero-output shapes), not internal calls; RT-2's mutation check will demonstrate failure on broken code with one example pasted."},
+      {"id": "RT1-10", "attack": "Cross-call dedupe for NULL lines costs a query per moneyline quote — does it slow the tick?", "verdict": "cleared_with_bound", "detail": "The existence check hits the UNIQUE index (game_id, book, market, line, observed_utc); moneyline rows are the majority but the scoreboard write is one bulk call per lane. Bound: measured in the lane timing already committed by daily.py; no additional commit per quote."}
+    ]
+  },
+  "commit_plan": [
+    "stage 1: this contract",
+    "stage 2: A (espn hash, store column + idempotence fix, never-fail runner, coverage command) + tests + firewall",
+    "stage 3: B (source_version module, store column, seeder re-seed, certifier script) + tests",
+    "stage 4: RT-2 record + mutation evidence + verification artifacts",
+    "stage 5: the report (assembled by script)"
+  ],
+  "context_discipline": "Commit at every phase boundary; JSON artifacts under localdata/_runs or tests; no long stdout tables; the report is assembled by a script from committed artifacts."
+}

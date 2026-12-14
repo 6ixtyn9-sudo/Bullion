@@ -369,6 +369,12 @@ class BookQuote:
     pre_match: bool = False
     main_line: bool = True
     provenance: str = "named_book"
+    #: sha256 of the raw provider book row this quote was parsed from (canonical
+    #: JSON, computed at ingest). Ingest metadata, never a price: a stored
+    #: snapshot can be re-derived against the payload that produced it, and
+    #: every quote derived from one book entry carries the same hash. The
+    #: forecast path never reads this (tests/test_price_firewall.py pins that).
+    payload_sha256: Optional[str] = None
 
     def price_for(self, selection: str) -> Optional[float]:
         price = self.side_prices.get(selection)

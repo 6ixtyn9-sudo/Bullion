@@ -620,7 +620,20 @@ def _forecasts_for_game(
             parsed_pickcenter = parse_pickcenter(payload, game, observed_utc)
             gaps.extend(parsed_pickcenter.gaps)
             if parsed_pickcenter.quotes:
-                store.record_quotes(parsed_pickcenter.quotes, league.key)
+                # Capture must never cost the tick its pricing: the quotes are
+                # already parsed in memory, so a persistence failure is a
+                # CoverageGap and the fixture is still priced from them.
+                try:
+                    store.record_quotes(parsed_pickcenter.quotes, league.key)
+                except Exception as exc:  # noqa: BLE001 - capture never fails a tick
+                    gaps.append(
+                        CoverageGap(
+                            league.key,
+                            "book_capture",
+                            f"{type(exc).__name__}: {exc}",
+                            game.game_id,
+                        )
+                    )
                 quotes = [quote for quote in parsed_pickcenter.quotes if quote.pre_match]
     if not quotes:
         gaps.append(
@@ -759,7 +772,12 @@ def run_lane(
     gaps.extend(scoreboard.gaps)
     for game in scoreboard.games:
         store.upsert_game(game)
-    store.record_quotes(scoreboard.quotes, league.key)
+    try:
+        store.record_quotes(scoreboard.quotes, league.key)
+    except Exception as exc:  # noqa: BLE001 - capture never fails a tick
+        gaps.append(
+            CoverageGap(league.key, "book_capture", f"{type(exc).__name__}: {exc}")
+        )
     run.games = len(scoreboard.games)
 
     # Finals: fetch the summary so period evidence and official scores exist.

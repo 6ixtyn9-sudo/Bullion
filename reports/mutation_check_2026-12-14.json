@@ -1,0 +1,44 @@
+{
+  "schema_version": "bullion.mutation_check",
+  "round": "engineering 2026-12-14",
+  "mutations": [
+    {
+      "mutation": "record_quotes NULL-line existence check disabled (mutation 1)",
+      "file": "src/bullion/store.py",
+      "test": "tests/test_price_capture.py::test_moneyline_null_line_double_record_dedupes",
+      "suite_rc": 1,
+      "caught": true,
+      "tail": [
+        "tests/test_price_capture.py:73: AssertionError",
+        "=========================== short test summary info ============================",
+        "FAILED tests/test_price_capture.py::test_moneyline_null_line_double_record_dedupes"
+      ]
+    },
+    {
+      "mutation": "engine module references the price table (mutation 2)",
+      "file": "src/bullion/engines/nhl.py",
+      "test": "tests/test_price_firewall.py::test_no_producer_module_names_the_price_table",
+      "suite_rc": 1,
+      "caught": true,
+      "tail": [
+        "tests/test_price_firewall.py:71: AssertionError",
+        "=========================== short test summary info ============================",
+        "FAILED tests/test_price_firewall.py::test_no_producer_module_names_the_price_table"
+      ]
+    },
+    {
+      "mutation": "seeder generation retirement disabled (mutation 3)",
+      "file": "scripts/backfill.py",
+      "test": "tests/test_source_version.py::test_generation_change_retires_replays_and_records",
+      "suite_rc": 1,
+      "caught": true,
+      "tail": [
+        "tests/test_source_version.py:185: KeyError",
+        "=========================== short test summary info ============================",
+        "FAILED tests/test_source_version.py::test_generation_change_retires_replays_and_records"
+      ]
+    }
+  ],
+  "all_caught": true,
+  "note": "each mutation was applied to the working tree, tested, and restored from git; none was committed"
+}

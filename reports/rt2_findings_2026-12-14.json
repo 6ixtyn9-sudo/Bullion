@@ -1,0 +1,73 @@
+{
+  "pass": "RT-2",
+  "lens": "shipped code, adversarial reviewer + production engineering",
+  "moment": "after implementation, before the patch series and report",
+  "attacks": [
+    {
+      "id": "RT2-1",
+      "attack": "Re-read the diff as a reviewer who wants to reject it. What breaks first?",
+      "verdict": "found_accepted_with_bound",
+      "detail": "The seeder's retirement fires on the FIRST post-upgrade tick against a populated warehouse: every legacy seed row (source_version NULL) is retired and re-seeded. Bound: the re-seed recomputes probabilities with the current engine and the suite pins determinism across caches (test_seed_is_deterministic_across_caches), so when the engine has not changed the population is identical row-for-row and gate behaviour is unchanged; when it HAS changed, the old rows were stale and replacing them is the fix, recorded via seed_reseed_record.json and the seeder summary. The first tick pays the re-fit cost (basketball's cadence dominates); the seeder's wall-clock deadline mechanism already handles partial progress and resume."
+    },
+    {
+      "id": "RT2-2",
+      "attack": "Do the tests fail when the code is deliberately broken?",
+      "verdict": "found_and_evidenced",
+      "detail": "Three mutations applied to the working tree and restored (never committed): (1) record_quotes loses the NULL-line existence check -> regression test fails with duplicated rows; (2) an engine module names the price table -> firewall test fails; (3) the seeder skips the retirement -> the re-seed test fails, re-manifesting the f0f1bec defect shape (old rows block the re-seed because forecast_id is identical). All three caught; evidence in reports/mutation_check_2026-12-14.json."
+    },
+    {
+      "id": "RT2-3",
+      "attack": "Is the migration idempotent, backwards-compatible, and safe on a warehouse with existing rows?",
+      "verdict": "cleared_because_checked",
+      "detail": "Both columns ride the established _migrate additions dict (idempotent by PRAGMA table_info check). Backwards compatibility is tested against a genuinely old schema: the column is DROPped from an existing file and the reopen must re-add it without touching stored rows (test_migration_adds_the_column_to_a_pre_existing_warehouse). Existing rows keep NULL, which reads as 'not derivable' rather than a fake value."
+    },
+    {
+      "id": "RT2-4",
+      "attack": "Does anything added alter a decision, a price, a probability, or a receipt?",
+      "verdict": "cleared_because_checked",
+      "detail": "Proven by construction and by test: the fence tests forbid any producer (engines, calibration, tickets, replay, runner) from naming the price table or reading the payload hash; test_the_payload_hash_cannot_change_a_gate_input pins that identity, price access and wager key are invariant under the hash; forecast_id never includes the fingerprint (the family tag does not move, so the calibration segment and receipt ids are unchanged); parity is green on the committed receipts (37/37, vacuous=False) after all changes."
+    },
+    {
+      "id": "RT2-5",
+      "attack": "What does a 3am failure look like? Crash between retire and re-seed; crash mid-re-seed; store write error at the quote boundary.",
+      "verdict": "cleared_because_checked",
+      "detail": "Crash between retire and re-seed: the lane's seed rows are absent, have is empty next tick, the seeder re-scores and re-inserts (INSERT OR IGNORE resume) - self-healing, no stale rows. Crash mid-re-seed: partial rows are idempotent on the wager identity. Quote-store write error: rollback inside record_quotes (no half-batch, tested), CoverageGap at the call site, tick continues (tested both paths). Seeder exception: daily.py already isolates it per tick. Recording failure: _record_reseed never raises (printed warning only)."
+    },
+    {
+      "id": "RT2-6",
+      "attack": "Concurrency: two writers racing on NULL-line quotes; two ticks racing on the record file.",
+      "verdict": "found_accepted_with_bound",
+      "detail": "The NULL-line SELECT-then-INSERT can interleave across processes and duplicate one row (the existence check is not a lock); the record file is read-modify-write and can lose an event under a racing pair. Bound: the daily tick is a single serialized cron process and runner.py is the only quote writer; the upsert key makes a racing pair harmless for non-NULL lines; documented rather than silently ignored."
+    },
+    {
+      "id": "RT2-7",
+      "attack": "Cost: NULL-line existence check per moneyline quote; fingerprint hashing per lane per tick; coverage scan with JSON parsing.",
+      "verdict": "cleared_with_bound",
+      "detail": "The existence check hits the natural-key index and replaces a duplicate row forever; the fingerprint hashes ~5 small module files per lane; quote_close_coverage is a reporting command over the quote store (thousands of rows at documented census scale), never a tick path. All bounded and none on the forecast hot path."
+    },
+    {
+      "id": "RT2-8",
+      "attack": "Does the patch series apply to a clean clone of origin/main with matching tree hashes?",
+      "verdict": "cleared_because_checked",
+      "detail": "Executed for real: fresh clone of the public origin/main, checkout of the base commit, git am of the series, git rev-parse HEAD^{tree} on both sides - both hashes pasted in the report's section 11 (see the reproduction artifact)."
+    },
+    {
+      "id": "RT2-9",
+      "attack": "Do any tests merely restate the implementation?",
+      "verdict": "found_and_fixed",
+      "detail": "Two tests I first wrote were restating scaffolding and were rewritten BEFORE commit: the rollback test originally wrapped a nonsense pytest.raises(ValueError) block around code that could not raise it, and its malformed quote was well-formed enough to never fail; the migration test reopened a new-schema file instead of a genuinely old one (now DROPs the column for real). The coverage-script test also asserted JSON on a human-readable invocation - fixed to pass --json."
+    },
+    {
+      "id": "RT2-10",
+      "attack": "Does the coverage command lie on partial data (fixture quoted by book A only, close judged for book B)?",
+      "verdict": "cleared_because_checked",
+      "detail": "Coverage is per (league, book): each book's close is judged from that book's own snapshots only (test with DraftKings usable and FanDuel single-side on the same fixture asserts exactly that). Unjudged fixtures (no games row) are a separate counter, never folded into either coverage number."
+    }
+  ],
+  "plan_level_kills_reaffirmed": [
+    "No fingerprint in Forecast.source/forecast_id (K1): parity and gate behaviour would change as a side effect.",
+    "No close column, no retro-fill of the 633 historical prices (K2): the close stays read-time; retro-loading would change the calibration book-benchmark population silently.",
+    "No gate or threshold change (K3): tickets.py and bullion_autobet.py untouched; parity green proves it.",
+    "No invented APIs (K4): every symbol called was read in this clone before use."
+  ]
+}

@@ -278,7 +278,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # indexed queries and zero engine fits; a seeder failure must not cost
         # the run its lanes, so it is isolated like a lane error.
         try:
-            seeded = seed_walk_forward_ml(store, deadline=deadline)
+            seeded = seed_walk_forward_ml(store, deadline=deadline, localdata=localdata)
         except Exception as exc:  # noqa: BLE001 - isolation is the point
             seeded = {"error": f"{type(exc).__name__}: {exc}"}
         for league in select_leagues(args.league):
