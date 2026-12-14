@@ -2897,6 +2897,13 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     seen: set[Tuple[Any, ...]] = set()
     model_pairs: List[Tuple[float, int]] = []
     book_pairs: List[Tuple[float, int]] = []
+    # The same pairing, kept per market. A lane is not one model: it prices
+    # totals, spreads and moneylines with different fits, and the 2026-12
+    # receipts show the split is the whole story (totals beat the closing line
+    # at n=41 while spreads and moneylines cannot be told apart from it). A
+    # lane-level delta averages that away and hides which market to fix.
+    market_model: Dict[str, List[Tuple[float, int]]] = {}
+    market_book: Dict[str, List[Tuple[float, int]]] = {}
     for day in report.get("history") or []:
         for position in day.get("positions") or []:
             for leg in position.get("legs") or []:
@@ -2928,17 +2935,33 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 result = 1 if outcome == "win" else 0
                 model_pairs.append((float(probability), result))
                 book_pairs.append((book_probability, result))
+                market = str(leg.get("market") or "unknown")
+                market_model.setdefault(market, []).append((float(probability), result))
+                market_book.setdefault(market, []).append((book_probability, result))
     if not model_pairs:
         return None
     model = brier_score(model_pairs)
     bench = brier_score(book_pairs)
     if model is None or bench is None:
         return None
+    by_market: Dict[str, Dict[str, Any]] = {}
+    for market in sorted(market_model):
+        market_value = brier_score(market_model[market])
+        market_bench = brier_score(market_book[market])
+        if market_value is None or market_bench is None:
+            continue
+        by_market[market] = {
+            "n": len(market_model[market]),
+            "model_brier": round(market_value, 6),
+            "book_brier": round(market_bench, 6),
+            "delta": round(market_value - market_bench, 6),
+        }
     return {
         "selected_leg_n": len(model_pairs),
         "selected_leg_model_brier": round(model, 6),
         "selected_leg_book_brier": round(bench, 6),
         "selected_leg_brier_delta": round(model - bench, 6),
+        "selected_leg_brier_by_market": by_market,
     }
 
 

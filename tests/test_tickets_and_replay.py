@@ -3234,3 +3234,53 @@ def test_pick_training_outcome_rows_counts_sides_not_games(tmp_path, sides):
     assert report.n_games == 4
     assert rows[0]["training_outcome_rows"] == len(sides) * report.n_games
     assert "training_games" not in rows[0]
+
+
+def test_the_brier_line_keeps_its_markets_apart():
+    """A lane is three models. The delta must not average them into one number.
+
+    Measured 2026-12-14 on the committed receipts: totals beat the closing line
+    (n=41, mean paired delta -0.0265, bootstrap 95% [-0.051, -0.001]) while
+    spreads (n=58, -0.0053) and moneylines (n=20, -0.0043) cannot be told apart
+    from it. A lane-level average reports "slightly ahead" and hides which
+    market to fix, so the split ships in the ledger.
+    """
+    from bullion.tickets import _selected_leg_brier
+
+    def leg(market, selection, probability, outcome, price, sides):
+        return {
+            "market": market,
+            "selection": selection,
+            "calibrated_probability": probability,
+            "outcome": outcome,
+            "book": {"side_prices": sides, "selected_decimal_price": price},
+        }
+
+    report = {
+        "history": [
+            {
+                "date": "2026-12-10",
+                "positions": [
+                    {
+                        "legs": [
+                            # totals: the model is closer than a 50/50 book
+                            leg("total", "over", 0.620, "win", 1.90, {"over": 1.90, "under": 2.00}),
+                            leg("total", "under", 0.400, "loss", 2.00, {"over": 1.90, "under": 2.00}),
+                            # spreads: the model is worse than the book
+                            leg("spread", "home", 0.400, "loss", 2.50, {"home": 2.50, "away": 1.55}),
+                            leg("spread", "away", 0.520, "win", 1.55, {"home": 2.50, "away": 1.55}),
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    block = _selected_leg_brier(report)
+    assert block is not None
+    split = block["selected_leg_brier_by_market"]
+    assert set(split) == {"spread", "total"}
+    assert sum(m["n"] for m in split.values()) == block["selected_leg_n"] == 4
+    for market, row in split.items():
+        assert row["delta"] == pytest.approx(row["model_brier"] - row["book_brier"], abs=2e-6)
+    # The two markets disagree in sign; the lane average would hide that.
+    assert split["total"]["delta"] < 0 < split["spread"]["delta"]
