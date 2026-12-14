@@ -3660,3 +3660,42 @@ def test_a_card_the_dial_declined_gets_no_money():
         12.5,
         12.5,
     ]
+
+
+def test_the_stake_does_not_decide_eligibility(monkeypatch, tmp_path):
+    """Composition is closed, and this is the assertion that says so.
+
+    The decided state: the dial prices, the gate admits, and a zero stake never
+    moves a leg off a card. Prose alone would let that drift in either
+    direction — someone "fixing" the dial into a third refusal, or opening
+    composition to make a card look fuller. So force the dial to decline
+    everything and require the card to come out identical.
+    """
+    import bullion.tickets as tickets_module
+
+    _, baseline = _pool(tmp_path, n=4)
+    before = [(row["eligibility"]["acca_eligible"]) for row in baseline]
+    assert any(before), "fixture must admit something or this proves nothing"
+
+    real_dial = tickets_module.admission_stake
+
+    def always_declines(**kwargs):
+        return {**real_dial(**kwargs), "stake": 0.0, "reason": "no_edge_after_record"}
+
+    monkeypatch.setattr(tickets_module, "admission_stake", always_declines)
+    _, declined = _pool(tmp_path, n=4)
+
+    after = [row["eligibility"]["acca_eligible"] for row in declined]
+    assert after == before, "a zero stake changed who is eligible"
+    assert all(row["eligibility"]["admission_stake"] == 0.0 for row in declined)
+    assert all(
+        row["eligibility"]["admission_stake_reason"] == "no_edge_after_record"
+        for row in declined
+    )
+    # And the money still respects it: an all-declined card stakes nothing.
+    from bullion.tickets import _allocate_live_stakes, _dial_weights
+
+    card = [{"legs": [row]} for row in declined[:2]]
+    weights = _dial_weights(card)
+    assert weights == [0.0, 0.0]
+    assert _allocate_live_stakes(card, 100.0, "daily_pct", 0.25, 0.25, weights, 0.0) == [0.0, 0.0]

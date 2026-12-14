@@ -406,8 +406,17 @@ def _dial_weights(tickets: Sequence[Dict[str, Any]]) -> Optional[List[float]]:
     Note what this does NOT do: a zero-stake leg can still be eligible and can
     still ride a ticket (the rescue paths — shadow unlock, lane-profit override,
     model-beats-book — admit legs whose market record is negative). It rides at
-    zero money. Whether such a leg belongs on a ticket at all is a composition
-    question, not a staking one, and it is deliberately still open.
+    zero money.
+
+    That is the DECIDED state, not an oversight, and it is pinned by
+    ``test_the_stake_does_not_decide_eligibility`` so it cannot drift quietly in
+    either direction. Composition stays closed because a zero-stake leg buys no
+    measurement the system lacks: the calibration ledger reads scans, not
+    tickets, so ticketing a leg the dial declined adds no graded row — only
+    signalling and pool growth. The one thing that would reopen it is a market
+    whose calibration needs ticket-graded volume the scans do not cover. None
+    does today. Revisit if that changes; do not reopen it to make a card look
+    fuller.
     """
     measured = False
     weights: List[float] = []
@@ -830,11 +839,14 @@ def admission_stake(
     """
     price = float(price)
     # ``claimed_edge`` is one leg's ``p*O - 1``. Any table that reports it must
-    # say how it aggregated (mean or median) and over which population — the
-    # model-favoured settled picks, not both sides of the pool. Two honest
-    # aggregations of the same receipts differ by threefold on ncaa_m moneyline
-    # (+5.0% mean vs +15.6% median), and neither flips a verdict, but a reader
-    # reconciling two tables deserves to be told which they are holding.
+    # say how it aggregated (mean or median) and over which population, because
+    # on ncaa_m moneyline the two populations differ threefold while the two
+    # aggregations do not: the picks the gate can act on (``max_claimed_edge``
+    # applied, n=37) average +5.0% with a median of +3.4%, while the unfiltered
+    # pool (n=76) averages +17.8% with a median of +15.6%. The gap is the edge
+    # cap, not the aggregation — and the uncapped tail is exactly what
+    # ``edge_implausible`` refuses. Quoting +15.6% as "the model's claim" quotes
+    # picks the system would never have bet.
     claimed = float(probability) * price - 1.0
     realised: Optional[float] = None
     weight = 0.0
