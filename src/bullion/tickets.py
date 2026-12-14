@@ -2257,10 +2257,21 @@ def freeze_receipt(
     selection_policy: Optional[Dict[str, Any]] = None,
     decision_state: Optional[Dict[str, Any]] = None,
     reason: Optional[str] = None,
+    supersede_no_bet: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Write the day's immutable receipt once; return it (existing or new).
 
     Returns ``None`` when a terminal no-bet lock already exists for the day.
+
+    ``supersede_no_bet`` distinguishes a PLACEMENT from a PASS. A decision
+    receipt is a bet that has been struck: it is never rewritten, and no later
+    tick may touch it. A no-bet receipt is a verdict the model reached with the
+    evidence it had — and if that evidence was a probe sample too thin to
+    measure, or prices that had not arrived, the verdict is about the evidence,
+    not about the day. While fixtures remain to tip, a later tick that CAN price
+    a ticket is allowed to publish the day's first placement: the old no-bet is
+    renamed aside (never deleted, never rewritten), so the audit trail keeps
+    both verdicts and their order.
     """
     lane_dir = localdata / league.lane
     lane_dir.mkdir(parents=True, exist_ok=True)
@@ -2269,7 +2280,12 @@ def freeze_receipt(
         return json.loads(receipt_path.read_text(encoding="utf-8"))
     no_bet_path = lane_dir / f"auto_tickets_{day}_no_bet.json"
     if no_bet_path.exists():
-        return None
+        if not (supersede_no_bet and (accas or singles)):
+            return None
+        superseded = lane_dir / (
+            f"auto_tickets_{day}_no_bet.superseded-{captured_utc.replace(':', '')}.json"
+        )
+        no_bet_path.replace(superseded)
     decision_id = hashlib.sha256(
         f"{league.lane}|{day}|{captured_utc}".encode()
     ).hexdigest()[:20]

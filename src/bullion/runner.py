@@ -1370,7 +1370,13 @@ def run_lane(
     # ``pre_cutoff_scan`` when its lock already exists. Check the lock here, after
     # ingest and the finals refresh (so settlement still sees fresh scores) and
     # before the cutoff is even evaluated.
-    locked = _existing_lock(localdata, league, day)
+    # A pass is revisable while the day still has fixtures to tip; a placement
+    # never is. On 2026-12-14 an 11:15Z tick froze eng.1 and esp.1 as no-bet
+    # under a probe sample taken the previous evening, and every later tick was
+    # refused the day by a file that had only ever said "not yet".
+    locked = _existing_lock(
+        localdata, league, day, pre_tip_remaining=bool(scheduled)
+    )
     if locked is not None:
         run.status = locked
         run.reason = f"{day} already frozen under a write-once receipt"
@@ -1530,6 +1536,19 @@ def run_lane(
         "probe_captured_utc": permission.captured_utc,
     }
     no_bet_reason = _no_bet_reason(permission_markets, permission.reason)
+    prior_pass = (
+        localdata / league.lane / f"auto_tickets_{day}_no_bet.json"
+    ).exists()
+    if prior_pass and (tickets or singles):
+        decision_state["supersedes_no_bet"] = True
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "slate.pass_superseded",
+                f"an earlier tick passed on {day}; this tick prices a ticket with "
+                f"fixtures still to tip, so the pass is kept beside the placement",
+            )
+        )
     receipt = freeze_receipt(
         localdata,
         league=league,
@@ -1541,6 +1560,7 @@ def run_lane(
         selection_policy=selection_policy,
         decision_state=decision_state,
         reason=no_bet_reason,
+        supersede_no_bet=prior_pass,
     )
     run.status = "frozen_ticket" if receipt else "frozen_no_bet"
     _write_calibration_sidecar(localdata, league, day, book, reports)
@@ -1555,18 +1575,26 @@ def run_lane(
     return finish()
 
 
-def _existing_lock(localdata: Path, league: League, day: str) -> Optional[str]:
+def _existing_lock(
+    localdata: Path, league: League, day: str, *, pre_tip_remaining: bool = False
+) -> Optional[str]:
     """``already_frozen`` / ``already_frozen_no_bet`` when the day is published.
 
-    ``None`` means nothing has been frozen for this ``(league, day)`` yet. The
-    receipts are write-once, so a present file IS the lock: it is read only to
-    name the status, never rewritten.
+    ``None`` means nothing has been frozen for this ``(league, day)`` yet. A
+    decision receipt is a placement and locks the day for good: it is read only
+    to name the status, never rewritten.
+
+    A no-bet receipt locks the day only while the day can no longer change —
+    that is, once every fixture has tipped. Until then it is the answer to a
+    question that has not closed yet, and ``pre_tip_remaining`` lets a later
+    tick ask again. The old verdict is not lost: :func:`freeze_receipt` renames
+    it aside if a placement follows, so both remain on disk in order.
     """
     lane_dir = localdata / league.lane
-    if (lane_dir / f"auto_tickets_{day}_no_bet.json").exists():
-        return "already_frozen_no_bet"
     if (lane_dir / f"auto_tickets_{day}_decision.json").exists():
         return "already_frozen"
+    if (lane_dir / f"auto_tickets_{day}_no_bet.json").exists() and not pre_tip_remaining:
+        return "already_frozen_no_bet"
     return None
 
 

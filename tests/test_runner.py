@@ -479,6 +479,69 @@ def test_one_priced_fixture_is_not_a_measurement_until_three_markets_agree(tmp_p
     assert sum(m["priced"] for m in run.slate_coverage.values()) == 12
 
 
+def test_a_pass_is_superseded_by_a_placement_once_the_prices_arrive(tmp_path):
+    """The 2026-12-14 shape: pass early on bad evidence, price later on good.
+
+    eng.1 and esp.1 were passed at 19:15Z under a probe sample taken the
+    previous evening. A fresh probe at 19:43Z showed six and five pre-match
+    events at 100% coverage — and every later tick was still refused by the
+    no-bet file. A pass is not a placement: while fixtures remain to tip, the
+    day may still be priced, and the old verdict is kept beside the new one.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        # 17:15Z: past the cutoff, with no prices on the board at all.
+        first = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=BareOddsEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_thin_probe(),
+        )
+        assert first.status == "frozen_no_bet"
+        passed = tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json"
+        assert passed.exists()
+        passed_bytes = passed.read_bytes()
+
+        # 17:30Z: still before the 18:00Z first tip, and the prices are there.
+        second = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:30:00Z",
+            probe_report=_thin_probe(),
+        )
+
+    assert second.status == "frozen_ticket", "a pass must not outlive its evidence"
+    decision = tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json"
+    assert decision.exists()
+    assert json.loads(decision.read_text())["ticket_decision"]["supersedes_no_bet"] is True
+    assert "slate.pass_superseded" in [gap.field for gap in second.gaps]
+
+    # The pass is not deleted and not rewritten: it is kept, dated, beside it.
+    superseded = sorted((tmp_path / "nhl").glob(f"auto_tickets_{DAY}_no_bet.superseded-*.json"))
+    assert len(superseded) == 1
+    assert superseded[0].read_bytes() == passed_bytes
+    assert not passed.exists(), "one active receipt per day"
+
+    # And a third tick cannot touch the placement.
+    with Store(tmp_path / "db.sqlite") as store:
+        third = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:45:00Z",
+            probe_report=_thin_probe(),
+        )
+    assert third.status == "already_frozen"
+
+
 def test_a_thin_probe_sample_does_not_dark_a_priced_slate(tmp_path):
     """A sample of one cannot speak for a slate that is fully priced.
 
