@@ -1,5 +1,15 @@
 # Lane optimisation round 3 — the landing round: export, re-verify, settle the seed question, ship the governance fix
 
+> **Provenance note (2026-12-08).** Kept as the historical record of the round it describes. The
+> one-off measurement scripts it cites (`walk_forward_ml_audit.py`, `walk_forward_counterfactual.py`,
+> `anchor_weight_counterfactual.py`, `box_counterfactual.py`, `nhl_ot_audit.py`,
+> `nhl_ot_support_audit.py`, `seasonal_home_counterfactual.py`, `lane_ledger_breakdown.py`,
+> `d8_margin_slope.py`, `home_edge_acceptance.py`, `discrimination_audit.py`,
+> `discrimination_delta.py`, `round2_repro_pack.py`, `mutation_check.py`, `price_arrival.py`) were
+> retired after the 2026-12-08 warehouse read-out; the surviving instruments are
+> `price_coverage.py`, `verify_source_generations.py` and `prior_strength_sweep.py`. Row-level
+> numbers below are not reproducible without the retired files.
+
 > **Stage-1 commitment.** This report was committed **before R2's first measurement command**.
 > Everything in §3 (design), §6 (Stage-1 red team), §9 (pre-measured census facts) and §12 (export
 > steps 1–4, already executed) is fixed; result sections are marked **PENDING MEASUREMENT** and are

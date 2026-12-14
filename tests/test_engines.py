@@ -1307,8 +1307,8 @@ def test_margin_bound_constants_are_wired_into_every_engine():
 def test_ncaa_m_prior_weight_follows_the_cfb_precedent():
     """The lane table itself is the pin: ncaa_m at 2.0, ncaa_w untouched.
 
-    The receipt-measured slope (scripts/d8_margin_slope.py over the 189
-    settled 2026-12 ncaa_m games) has the model margin moving at ~0.36x the
+    The receipt-measured slope (over the 189 settled 2026-12 ncaa_m games)
+    has the model margin moving at ~0.36x the
     market line, and the shrinkage algebra n_eff/(n_eff+pw) puts pw=6 at an
     effective sample of ~3.4 games. ncaa_w has no lane evidence of its own
     and stays at 6.0; nba/wnba keep the default.

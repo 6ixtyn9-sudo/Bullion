@@ -36,7 +36,7 @@ for path in (str(ROOT / "src"), str(ROOT / "scripts")):
 from bullion.calibration import fit_platt, logit, sigmoid  # noqa: E402
 from bullion.models import LEAGUES, sast_day  # noqa: E402
 from bullion.tickets import resolve_outcome  # noqa: E402
-from walk_forward_ml_audit import split_days  # noqa: E402
+from bullion.splits import split_days  # noqa: E402
 
 SEED = 20261214
 DRAWS = 10_000
@@ -313,7 +313,7 @@ def main(argv=None) -> int:
         "warehouse_sha256": warehouse_sha,
         "seed": SEED,
         "bootstrap_draws": DRAWS,
-        "split": "split_days from scripts/walk_forward_ml_audit.py, holdout_share=0.20, "
+        "split": "bullion.splits.split_days, holdout_share=0.20, "
                  "SAST days, never inside a day",
         "statistic": "paired Brier difference, calibrated minus raw, fixture-clustered",
         "print_order": "n, MDE80, then point estimate and CI",

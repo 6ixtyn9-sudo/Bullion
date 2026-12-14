@@ -2,6 +2,17 @@
 
 Date: 2026-12-14 · Repo: `6ixtyn9-sudo/Bullion` · Base commit `5cbb14b` (origin/main) → head `f0526ab` (branch `arena/lane-opt-20261214`) · Paper only · Zero runtime dependencies, stdlib only.
 
+> **Provenance note (2026-12-08).** This report is kept as the historical record of the round it
+> describes. The one-off measurement scripts it cites (`walk_forward_ml_audit.py`,
+> `walk_forward_counterfactual.py`, `anchor_weight_counterfactual.py`, `box_counterfactual.py`,
+> `nhl_ot_audit.py`, `nhl_ot_support_audit.py`, `seasonal_home_counterfactual.py`,
+> `lane_ledger_breakdown.py`, `d8_margin_slope.py`, `home_edge_acceptance.py`,
+> `discrimination_audit.py`, `discrimination_delta.py`, `round2_repro_pack.py`, `mutation_check.py`,
+> `price_arrival.py`) were retired after the 2026-12-08 warehouse read-out: their conclusions are
+> carried in the engine docstrings and in the constants they justified, and the row-level numbers
+> above are not reproducible without them. The instruments that remain load-bearing are
+> `price_coverage.py`, `verify_source_generations.py` and `prior_strength_sweep.py`.
+
 ## 0. TL;DR
 
 - Backfill delivered settled finals for every underperformer: nhl 5,892, cfb 3,802, ncaa_m 8,169, ncaa_w 7,864 (plus nba 1,623, nfl 956). No historical prices exist — history buys probability-quality work only, never EV/ROI.

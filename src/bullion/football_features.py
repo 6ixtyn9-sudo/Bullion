@@ -6,8 +6,11 @@ fixtures only. A missing input propagates as ``None`` — never 0.0 — because 
 missing term biases a rate in a KNOWN direction and a biased rate is worse
 than no rate.
 
-Pre-registered 2026-12-08, before any run (see scripts/discrimination_audit.py
-for the gate that decides whether the feature survives):
+Pre-registered 2026-12-08, before any run. The gate is a seeded paired
+bootstrap on per-fixture discrimination over the same fixtures; that comparator
+was retired on 2026-12-08 with the other one-off measurement scripts, so the
+pilot is OFF in production (``runner.box_features`` defaults False) until the
+gate is rebuilt:
 
 * ``MIN_PRIOR_GAMES = 3`` — below this, priors are ``None`` and the model
   change is inert for that fixture (cold-start behaviour unchanged).
