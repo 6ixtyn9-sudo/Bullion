@@ -3629,3 +3629,34 @@ def test_ticket_money_follows_the_dial():
     assert _dial_weights(tickets) == pytest.approx([0.02, 0.06, 0.02])
     # A ticket made of unpriced legs weighs nothing.
     assert _dial_weights([{"legs": [{"eligibility": {"admission_stake": 0.0}}]}]) == [0.0]
+
+
+def test_a_card_the_dial_declined_gets_no_money():
+    """"No opinion" and "no stake" are different answers, and only one splits.
+
+    A ticket whose legs never met the dial keeps the legacy equal split. A ticket
+    whose legs all priced at zero must get nothing: falling back to equal stakes
+    there stakes money the dial refused, which is the failure it exists to
+    prevent — and it is reachable, because the rescue paths admit legs whose
+    market record is negative.
+    """
+    from bullion.tickets import _allocate_live_stakes, _dial_weights
+
+    declined = [
+        {"legs": [{"eligibility": {"admission_stake": 0.0}}]},
+        {"legs": [{"eligibility": {"admission_stake": 0.0}}]},
+    ]
+    weights = _dial_weights(declined)
+    assert weights == [0.0, 0.0], "zero is an opinion, not an absence"
+    assert _allocate_live_stakes(declined, 100.0, "daily_pct", 0.25, 0.25, weights, 0.0) == [
+        0.0,
+        0.0,
+    ]
+
+    # Legacy receipts carry no field at all, and keep the equal split.
+    legacy = [{"legs": [{"eligibility": {"acca_eligible": True}}]}] * 2
+    assert _dial_weights(legacy) is None
+    assert _allocate_live_stakes(legacy, 100.0, "daily_pct", 0.25, 0.25, None, 0.0) == [
+        12.5,
+        12.5,
+    ]
