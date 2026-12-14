@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from datetime import date, timedelta
 import math
 import random
 import re
@@ -30,6 +31,8 @@ from bullion.tickets import (
     MAX_CLAIMED_EDGE,
     MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
+    STALE_BAND_DAYS,
+    settled_pick_history_by_market,
     RANKING_METRIC_BLEND,
     RANKING_METRIC_KELLY,
     GatePolicy,
@@ -2394,6 +2397,7 @@ def _write_graded_pool(tmp_path, graded, *, lane: str = "ncaa_m", edge_cap=0.40)
 
 def _scored_eligibility(
     *,
+    league_key: str = "ncaa_m",
     market: str = "moneyline",
     selection: str = "home",
     price: float = 1.95,
@@ -2407,7 +2411,7 @@ def _scored_eligibility(
     from bullion.tickets import pick_row
 
     source = "empirical_score"
-    segment = ("ncaa_m", market, "full_game", source)
+    segment = (league_key, market, "full_game", source)
     if report is None:
         book = CalibrationBook()
         for index in range(40):
@@ -2415,10 +2419,10 @@ def _scored_eligibility(
                 segment, probability, 1 if index < 25 else 0, "2026-11-01", f"h{index}"
             )
         report = book.report(segment, DAY)
-    game = _game(0, league="ncaa_m")
+    game = _game(0, league=league_key)
     forecast = Forecast(
         game_id=game.game_id,
-        league="ncaa_m",
+        league=league_key,
         scheduled_utc=game.scheduled_utc,
         home_name=game.home_name,
         away_name=game.away_name,
@@ -2440,7 +2444,7 @@ def _scored_eligibility(
     scored = score_forecasts(
         [forecast],
         [quote],
-        league=LEAGUES["ncaa_m"],
+        league=LEAGUES[league_key],
         reports={segment: report},
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
@@ -2658,6 +2662,64 @@ def test_the_real_ncaa_m_band_goes_stale_and_the_probe_admits():
     next_day = (date.fromisoformat(as_of) + timedelta(days=1)).isoformat()
     refreshed = roi_band(rows + [(as_of, 1.90, "loss")], as_of_day=next_day)
     assert refreshed["stale"] is False
+
+
+LOCALDATA = Path(__file__).resolve().parents[1] / "localdata"
+
+#: Every lane whose receipts are committed in this checkout. The exit is a
+#: property of the gate, not of one lane's data: a rule that only freed ncaa_m
+#: would be the same defect wearing better manners.
+LANES_WITH_RECEIPTS = sorted(
+    key
+    for key, league in LEAGUES.items()
+    if (LOCALDATA / league.lane / "auto_tickets_performance.json").exists()
+)
+
+
+@pytest.mark.parametrize("lane_key", LANES_WITH_RECEIPTS)
+def test_every_lane_holds_the_same_exit_not_just_ncaa_m(lane_key):
+    """Whichever lane, whichever market: a frozen band may be re-tested.
+
+    Today four lanes are refused: ncaa_m (three markets), nhl (three), ncaa_w
+    (spread) and nfl (spread, exactly at the ten-row floor). All of them carry
+    the same one-way door, and all of them must carry the same exit — the
+    staleness test is computed from each lane's own band, never from a lane
+    name.
+    """
+    league = LEAGUES[lane_key]
+    history = settled_pick_history_by_market(LOCALDATA, league, clean_only=True)
+    decided = {
+        market: rows
+        for market, rows in history.items()
+        if len(rows) >= MIN_ROI_SAMPLES
+    }
+    if not decided:
+        pytest.skip(f"{lane_key} has no market past the {MIN_ROI_SAMPLES}-row floor yet")
+
+    for market, rows in decided.items():
+        newest = max(day for day, _price, _outcome in rows)
+        # The band is measured the day after its newest settlement, which is how
+        # the deciding run reads it: nothing on the current day has settled yet.
+        fresh_day = roi_band(
+            rows, as_of_day=(date.fromisoformat(newest) + timedelta(days=1)).isoformat()
+        )
+        assert fresh_day.get("stale") is False, (
+            lane_key,
+            market,
+            "fires while evidence is fresh",
+            fresh_day,
+        )
+
+        stale_day = (
+            date.fromisoformat(newest) + timedelta(days=int(STALE_BAND_DAYS) + 2)
+        ).isoformat()
+        band = roi_band(rows, as_of_day=stale_day)
+        assert band["stale"] is True, (lane_key, market, band)
+        if band["status"] != "non_positive":
+            continue
+        eligibility = _scored_eligibility(league_key=lane_key, market=market, prior_roi=band)
+        assert eligibility["prior_roi_stale_probe"] is True, (lane_key, market, eligibility)
+        assert eligibility["acca_eligible"] is True, (lane_key, market, eligibility["reasons"])
 
 
 def test_a_band_under_the_shrunk_floor_is_refused_by_the_gate():
