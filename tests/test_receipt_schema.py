@@ -67,6 +67,7 @@ PICK_KEYS_BY_VERSION = {
 # copied — the pin still fails if a key is added or dropped.
 PICK_KEYS_BY_VERSION[5] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[6] = PICK_KEYS_BY_VERSION[4]
+PICK_KEYS_BY_VERSION[7] = PICK_KEYS_BY_VERSION[4]
 
 
 def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
@@ -300,6 +301,23 @@ NESTED_KEYS_BY_VERSION = {
         }),
         "model_fit": frozenset(),
     },
+}
+
+# v7 calibration authority: a leg accepted because the model's probabilities
+# beat the closing line, against a lane whose cash record did not. The verdict,
+# its sample and its delta travel with the row, and so does the name of the
+# authority that admitted it — an admission that cannot be attributed is an
+# admission nobody can audit.
+NESTED_KEYS_BY_VERSION[7] = {
+    field: frozenset(keys) if field != "eligibility" else frozenset(
+        set(keys) | {
+            "admission_authority",
+            "prior_calibration_verdict",
+            "prior_calibration_n",
+            "prior_calibration_delta",
+        }
+    )
+    for field, keys in NESTED_KEYS_BY_VERSION[6].items()
 }
 
 

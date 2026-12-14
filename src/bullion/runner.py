@@ -68,6 +68,8 @@ from .tickets import (
     VALID_RANKING_METRICS,
     GatePolicy,
     build_accas,
+    calibration_band,
+    calibration_history_by_market,
     decision_cutoff,
     next_scan_slot,
     eligible_rows,
@@ -1179,6 +1181,49 @@ def run_lane(
                         day,
                     )
             # Keep the same lane_is_cold -> scoring_policy already provisional
+    # The measurement ledger. It reads every graded model-favoured pick, refused
+    # or not, so a refusing gate cannot starve the sample that judges it — the
+    # calibration authority's evidence supply is independent of the ROI gate's
+    # verdict by construction.
+    calibration_by_market: Dict[str, Dict[str, Any]] = {}
+    try:
+        _calibration_history = calibration_history_by_market(
+            localdata, league, max_claimed_edge=policy.max_claimed_edge
+        )
+        for _m, _pairs in sorted(_calibration_history.items()):
+            calibration_by_market[_m] = calibration_band(_pairs)
+    except Exception:  # noqa: BLE001 - measurement must never cost a lane
+        calibration_by_market = {}
+    _calibration_forecast_markets = {str(f.market) for f in ticket_forecasts}
+    prior_calibration_by_market = {
+        market: calibration_by_market[market]
+        for market in _calibration_forecast_markets
+        if market in calibration_by_market
+    }
+    for _m, _cb in sorted(prior_calibration_by_market.items()):
+        _verdict = _cb.get("verdict")
+        if _verdict == "trails":
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "gate.market_trails_closing_line",
+                    f"market {_m} model Brier {_cb.get('model_brier')} vs book "
+                    f"{_cb.get('book_brier')} over {_cb.get('n')} graded picks "
+                    f"(delta {_cb.get('delta'):+.4f}, 90% interval "
+                    f"[{_cb.get('lower'):+.4f}, {_cb.get('upper'):+.4f}]) "
+                    f"→ refused whatever the ROI band says",
+                )
+            )
+        elif _verdict == "beats":
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "gate.calibration_authority",
+                    f"market {_m} delta {_cb.get('delta'):+.4f} over "
+                    f"{_cb.get('n')} graded picks beats the closing line "
+                    f"→ admits a leg the ROI band refused",
+                )
+            )
     scored = score_forecasts(
         ticket_forecasts,
         _scoring_quotes(store, league, scoreboard.quotes, scheduled, gaps),
@@ -1186,6 +1231,7 @@ def run_lane(
         reports=reports,
         prior_roi=prior_roi,
         prior_roi_by_market=prior_roi_by_market,
+        prior_calibration_by_market=prior_calibration_by_market,
         policy=scoring_policy,
         lane_profit=_lane_profit,
     )

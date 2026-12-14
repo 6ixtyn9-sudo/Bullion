@@ -102,6 +102,7 @@ def _pool(
     source: str = SOURCE,
     probabilities=None,
     policy: Optional[GatePolicy] = None,
+    calibration=None,
 ):
     league = LEAGUES[league_key]
     probability_at = (
@@ -150,6 +151,7 @@ def _pool(
         league=league,
         reports=reports,
         prior_roi=prior_roi,
+        prior_calibration_by_market=calibration,
         policy=policy or GatePolicy(max_claimed_edge=None),
     )
     return league, [pick_row(forecast, DAY) for forecast in scored]
@@ -3284,3 +3286,92 @@ def test_the_brier_line_keeps_its_markets_apart():
         assert row["delta"] == pytest.approx(row["model_brier"] - row["book_brier"], abs=2e-6)
     # The two markets disagree in sign; the lane average would hide that.
     assert split["total"]["delta"] < 0 < split["spread"]["delta"]
+
+
+def test_the_calibration_band_decides_on_its_interval_not_a_sample_size():
+    """``beats``/``trails`` need the whole interval on one side; else ``unknown``."""
+    from bullion.tickets import CALIBRATION_MIN_PAIRS, calibration_band
+
+    # Nine picks where the model said 0.90 and the book said 0.60, all winners:
+    # a large, low-variance advantage.
+    beats = calibration_band([(0.90, 0.60, 1)] * 9)
+    assert beats["verdict"] == "beats"
+    assert beats["delta"] < 0 and beats["upper"] < 0
+
+    # The same shape upside down: the model's numbers are worse than the price.
+    trails = calibration_band([(0.50, 0.70, 1)] * 9)
+    assert trails["verdict"] == "trails"
+    assert trails["lower"] > 0
+
+    # A real edge buried in noise is ``unknown``: the point estimate is on the
+    # right side of zero but the interval straddles it, so nothing is claimed.
+    # A point estimate of +0.01 sitting on a spread of ~0.2 is not a verdict.
+    noisy = calibration_band([(0.90, 0.60, 1)] * 12 + [(0.78, 0.60, 0)] * 8)
+    assert noisy["verdict"] == "unknown"
+
+    # Below the floor there is no verdict at all, only ``cold_start``.
+    short = calibration_band([(0.90, 0.60, 1)] * (CALIBRATION_MIN_PAIRS - 1))
+    assert short["verdict"] == "cold_start"
+    assert short["status"] == "cold_start"
+
+
+def test_a_lane_that_beats_the_closing_line_is_admitted_over_a_losing_roi_band(tmp_path):
+    """The canary for the ``beats`` branch: without it the path is never tested.
+
+    The ROI band says non_positive on 20 settled picks; the measurement ledger
+    says the model's probabilities have beaten the closing line across 40 graded
+    picks. The noisy authority does not get the last word, and the row has to
+    say which one admitted it.
+    """
+    _, rows = _pool(
+        tmp_path,
+        n=3,
+        prior_roi={"status": "non_positive", "n": 20, "roi": -0.05},
+        calibration={
+            "moneyline": {"verdict": "beats", "n": 40, "delta": -0.031, "se": 0.008}
+        },
+    )
+    assert rows, "the pool must still price something"
+    for row in rows:
+        eligibility = row["eligibility"]
+        assert eligibility["acca_eligible"] is True
+        assert eligibility["admission_authority"] == "calibration"
+        assert "prior_roi_not_positive_but_model_beats_book" in eligibility["reasons"]
+        assert "prior_roi_not_positive" not in eligibility["hard_reasons"]
+        assert eligibility["prior_calibration_verdict"] == "beats"
+        assert eligibility["prior_calibration_n"] == 40
+
+
+def test_a_green_roi_band_cannot_admit_a_market_that_trails_the_closing_line(tmp_path):
+    """The mirror: cash on a model that loses to the price is luck, not policy."""
+    _, rows = _pool(
+        tmp_path,
+        n=3,
+        prior_roi={"status": "positive", "n": 30, "roi": 0.09},
+        calibration={
+            "moneyline": {"verdict": "trails", "n": 50, "delta": 0.024, "se": 0.007}
+        },
+    )
+    assert rows
+    for row in rows:
+        eligibility = row["eligibility"]
+        assert eligibility["acca_eligible"] is False
+        assert "market_trails_closing_line" in eligibility["hard_reasons"]
+        assert eligibility["admission_authority"] == "refused"
+
+
+def test_every_admission_names_its_authority(tmp_path):
+    """No leg is admitted by nobody: the authority is always one named value."""
+    _, rows = _pool(tmp_path, n=3, prior_roi={"status": "positive", "n": 30, "roi": 0.05})
+    assert rows
+    for row in rows:
+        assert row["eligibility"]["admission_authority"] == "roi_band"
+
+    # No calibration opinion supplied at all leaves the gate exactly as it was.
+    _, untouched = _pool(
+        tmp_path, n=3, prior_roi={"status": "non_positive", "n": 20, "roi": -0.05}
+    )
+    assert untouched
+    for row in untouched:
+        assert row["eligibility"]["admission_authority"] == "refused"
+        assert row["eligibility"]["prior_calibration_verdict"] == "unknown"
