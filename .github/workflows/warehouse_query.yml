@@ -1,0 +1,129 @@
+name: Warehouse query (read-only)
+
+# Runs the measurement instruments that need the SQLite warehouse, in the one
+# place the warehouse exists: CI. The db is gitignored and lives in the Actions
+# cache written by bullion_daily.yml, so a laptop or Codespace clone never has
+# it. This workflow restores that cache, runs read-only instruments, prints the
+# tables into the run summary, and uploads the JSON as an artifact.
+#
+# It never saves the cache and never commits: the warehouse is untouched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sweep_lanes:
+        description: "Lanes for the prior_strength sweep (comma list)"
+        required: false
+        default: "nhl,nfl,cfb,nba,ncaa_m,ncaa_w"
+      draws:
+        description: "Bootstrap draws"
+        required: false
+        default: "10000"
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore SQLite warehouse (newest cache from the daily run)
+        uses: actions/cache/restore@v4
+        with:
+          path: localdata/bullion.db
+          key: bullion-db-${{ github.run_id }}
+          restore-keys: |
+            bullion-db-
+
+      - name: Warehouse presence gate
+        run: |
+          python3 - <<'PY'
+          import pathlib, sqlite3, sys
+          p = pathlib.Path("localdata/bullion.db")
+          if not p.exists():
+              sys.exit("FAIL: no warehouse cache restored — run the daily workflow first, "
+                       "or the cache has expired (7 days unused).")
+          if p.stat().st_size == 0:
+              sys.exit("FAIL: restored warehouse is 0 bytes.")
+          conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+          rows = conn.execute(
+              "SELECT provenance, COUNT(*) FROM forecast_snapshots GROUP BY 1"
+          ).fetchall()
+          finals = conn.execute(
+              "SELECT COUNT(*) FROM games WHERE status='final'"
+          ).fetchone()[0]
+          print(f"warehouse: {p} {p.stat().st_size/1e6:.1f} MB, "
+                f"{finals} final games")
+          for prov, n in rows:
+              print(f"  forecast_snapshots provenance={prov!r}: {n}")
+          if not rows:
+              sys.exit("FAIL: warehouse has no forecast rows — instruments would be vacuous.")
+          PY
+
+      - name: Install project (no runtime dependencies)
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -e ".[dev]"
+
+      - name: Source generations (is any lane measuring a stale engine?)
+        continue-on-error: true
+        run: |
+          python3 scripts/verify_source_generations.py --json \
+            > localdata/_backfill/source_generations.json || true
+          python3 scripts/verify_source_generations.py | tee /tmp/generations.txt
+
+      - name: Price coverage (is the price pipe actually filling?)
+        continue-on-error: true
+        run: |
+          python3 scripts/price_coverage.py --json \
+            > localdata/_backfill/price_coverage.json || true
+          python3 scripts/price_coverage.py | tee /tmp/coverage.txt
+
+      - name: prior_strength sweep (does loosening the map help, without flattening?)
+        run: |
+          python3 scripts/prior_strength_sweep.py \
+            --db localdata/bullion.db \
+            --lanes "${{ inputs.sweep_lanes }}" \
+            --draws "${{ inputs.draws }}" \
+            --out localdata/_backfill/prior_strength_sweep.json | tee /tmp/sweep.txt
+
+      - name: Publish to the run summary
+        if: always()
+        run: |
+          {
+            echo "## prior_strength sweep"
+            echo '```'
+            cat /tmp/sweep.txt 2>/dev/null || echo "(not produced)"
+            echo '```'
+            echo "## price coverage"
+            echo '```'
+            cat /tmp/coverage.txt 2>/dev/null || echo "(not produced)"
+            echo '```'
+            echo "## source generations"
+            echo '```'
+            cat /tmp/generations.txt 2>/dev/null || echo "(not produced)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-query-${{ github.run_id }}
+          path: |
+            localdata/_backfill/prior_strength_sweep.json
+            localdata/_backfill/price_coverage.json
+            localdata/_backfill/source_generations.json
+          if-no-files-found: warn
+          retention-days: 14
