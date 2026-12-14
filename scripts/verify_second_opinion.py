@@ -10,6 +10,7 @@ Usage:  python3 scripts/verify_second_opinion.py
 
 from __future__ import annotations
 
+import argparse
 import math
 import sys
 from datetime import date
@@ -52,7 +53,14 @@ def weighted_band(rows, as_of: str = AS_OF, half_life: float = 30.0):
     return mean, math.sqrt(var / n_eff), n_eff
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Re-derive the second-opinion critique's arithmetic from closed "
+            "forms and the committed receipts (read-only, deterministic)."
+        )
+    )
+    parser.parse_args(argv)
     print("1. power of a 20-row band (the refusal that started this)")
     for label, p in (("fair, p=0.50", 0.50), ("+2% edge @1.90, p=0.5368", 1.02 / 1.9)):
         print(
