@@ -840,13 +840,19 @@ def admission_stake(
     price = float(price)
     # ``claimed_edge`` is one leg's ``p*O - 1``. Any table that reports it must
     # say how it aggregated (mean or median) and over which population, because
-    # on ncaa_m moneyline the two populations differ threefold while the two
-    # aggregations do not: the picks the gate can act on (``max_claimed_edge``
-    # applied, n=37) average +5.0% with a median of +3.4%, while the unfiltered
-    # pool (n=76) averages +17.8% with a median of +15.6%. The gap is the edge
-    # cap, not the aggregation — and the uncapped tail is exactly what
-    # ``edge_implausible`` refuses. Quoting +15.6% as "the model's claim" quotes
-    # picks the system would never have bet.
+    # the populations differ threefold while the aggregations do not. On ncaa_m
+    # moneyline, the picks the gate can act on (``max_claimed_edge`` applied,
+    # ``clean_only`` on, n=37) average +5.0% with a median of +3.4%, while the
+    # uncapped pool (n=76) gives +17.8% / +15.6%. That gap is the edge cap, and
+    # the uncapped tail is exactly what ``edge_implausible`` refuses.
+    #
+    # The first published version of this table also switched the clean filter
+    # off (``clean_only=False``), which is the only rule that reproduces all six
+    # of its rows: nba total +12.8% is a median over 24 rows where the gate's
+    # population has 14, nfl spread +4.4% over 14 where it has 10, nhl moneyline
+    # +12.2% over 25 where it has 14. Two filters were off and neither was
+    # declared. Quoting any of that as "the model's claim" quotes picks the
+    # system would never have bet — refused picks, at implausible edges.
     claimed = float(probability) * price - 1.0
     realised: Optional[float] = None
     weight = 0.0
