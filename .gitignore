@@ -8,3 +8,11 @@ dist/
 .venv/
 localdata/bullion.db
 localdata/**/*.tmp
+
+# Sidecars: written every tick, read only by audits on the runner that made them,
+# and re-committed in full each run. They accounted for ~1 MB of churn against
+# ~200 KB of actual receipts, so they stay local (the daily job still writes them
+# for the audit it runs in the same job) and out of the repository.
+localdata/_coverage/
+localdata/_runs/
+localdata/*/auto_tickets_*_calibration.json

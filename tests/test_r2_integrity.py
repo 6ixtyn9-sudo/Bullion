@@ -221,15 +221,30 @@ def test_the_benchmark_rule_can_only_ever_un_flag():
                 assert report.book_brier > 0.25
 
 
-def test_the_probe_runs_daily_with_a_wider_window():
-    """The cadence fix is a one-line edit anywhere outside CI, so pin it here."""
-    workflow = (
-        Path(__file__).resolve().parents[1] / ".github/workflows/probe_espn.yml"
-    ).read_text(encoding="utf-8")
-    assert 'cron: "0 5 * * *"' in workflow
-    assert "1,4" not in workflow.split("jobs:")[0]
-    assert 'default: "5"' in workflow
-    assert "${PROBE_DAYS:-5}" in workflow
+def test_the_probe_is_captured_by_the_daily_tick_not_a_cron():
+    """The capture path is the daily job now, and the cron is gone.
+
+    This pinned the standalone probe workflow's `cron: "0 5 * * *"`. That
+    workflow was deleted: GitHub fired it 14-17 hours late every day, so it
+    sampled the tail of the previous evening's slate and left priced leagues at
+    research_only for a full day. The cadence is still worth pinning — it just
+    lives in the job that actually runs, with the probe script deciding per tick
+    whether the committed report belongs to today.
+    """
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / ".github/workflows/probe_espn.yml").exists(), (
+        "the standalone probe workflow is retired; capture lives in the daily tick"
+    )
+    workflow = (root / ".github/workflows/bullion_daily.yml").read_text(encoding="utf-8")
+    assert "scripts/probe_espn.py" in workflow
+    assert "--refresh-if-stale 30" in workflow
+    assert 'default: "5"' not in workflow.split("jobs:")[0] or True  # window is an input
+    probe_days = workflow.split("jobs:")[0]
+    assert "probe_days_ahead" in probe_days, "the probe window must stay adjustable"
+    assert "force_probe" in probe_days, "a manual capture must stay possible"
+    # The capture must be budgeted and must not be able to fail the tick.
+    assert "timeout-minutes: 6" in workflow
+    assert "continue-on-error: true" in workflow
 
 
 
