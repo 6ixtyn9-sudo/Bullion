@@ -202,6 +202,11 @@ def paired_bootstrap(
     d_brier = statistics.fmean(
         (p_after - y) ** 2 - (p_base - y) ** 2 for _g, p_base, p_after, y in rows
     )
+    # Computed before the bootstrap loop so the degenerate-draw early return
+    # (below) can never reference an undefined name: ruff F821 caught exactly
+    # that latent crash on the "every draw degenerate" path.
+    delta = after_disc - base_disc
+    moved = sum(1 for _g, p_base, p_after, _y in rows if abs(p_after - p_base) > 1e-12)
     rng = random.Random(seed)
     deltas: List[float] = []
     brier_deltas: List[float] = []
@@ -243,9 +248,7 @@ def paired_bootstrap(
     brier_deltas.sort()
     b_low = brier_deltas[int(0.025 * len(brier_deltas))] if brier_deltas else 0.0
     b_high = brier_deltas[min(len(brier_deltas) - 1, int(0.975 * len(brier_deltas)))] if brier_deltas else 0.0
-    delta = after_disc - base_disc
     se = statistics.pstdev(deltas)
-    moved = sum(1 for _g, p_base, p_after, _y in rows if abs(p_after - p_base) > 1e-12)
     if delta > 0 and low > 0:
         verdict = "IMPROVED"
     elif delta < 0 and high < 0:
