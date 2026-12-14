@@ -1526,6 +1526,33 @@ def run_lane(
         # Recorded on the receipt so a later reader can tell which dispersion
         # estimator priced this ladder; parity ignores unknown policy keys.
         selection_policy["sigma_model"] = "anchored_orthogonal"
+    # A position must be able to pay for the siblings it would share the day
+    # with, or it is not a bet at this stake: see ``_enforce_day_coverage``.
+    tickets, singles, coverage_dropped = _enforce_day_coverage(tickets, singles)
+    if coverage_dropped:
+        # The counters were set when the card was built; the card is smaller now,
+        # and the day's own record has to say so rather than reporting positions
+        # that never reached a receipt.
+        run.tickets = len(tickets) + len(singles)
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "ticket.coverage",
+                "dropped %d position(s) that could not cover the card they would "
+                "share the day with: %s"
+                % (
+                    len(coverage_dropped),
+                    ", ".join(
+                        "%.2f at %d leg(s)"
+                        % (
+                            float(t.get("combined_decimal_odds") or 0.0),
+                            int(t.get("leg_count") or 1),
+                        )
+                        for t in coverage_dropped
+                    ),
+                ),
+            )
+        )
     decision_state = {
         "status": "frozen" if tickets else "frozen_no_bet",
         "planned_cutoff_utc": cutoff,
@@ -1536,6 +1563,10 @@ def run_lane(
         "probe_captured_utc": permission.captured_utc,
     }
     no_bet_reason = _no_bet_reason(permission_markets, permission.reason)
+    if coverage_dropped and not (tickets or singles):
+        # The card was priceable but nothing on it could pay for its siblings.
+        # Say that, rather than reporting a cutoff problem that never happened.
+        no_bet_reason = "no_position_covers_the_siblings_it_would_share_the_day_with"
     prior_pass = (
         localdata / league.lane / f"auto_tickets_{day}_no_bet.json"
     ).exists()
@@ -1807,6 +1838,60 @@ def _await_cutoff(
         return as_of_utc, 0.0
     sleep(gap + 1.0)
     return to_utc_z(clock()), gap + 1.0
+
+
+def _enforce_day_coverage(
+    tickets: Sequence[dict],
+    singles: Sequence[dict],
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Drop positions that cannot pay for the siblings they would share the day with.
+
+    The day's 25% is divided across the card. For one winner to cover the others
+    it must return ``n - 1`` times a single stake, i.e. ``odds - 1 >= n - 1``.
+    Two-leg accas clear that comfortably: 1.7 x 1.8 is 3.1, break-even at a 30%
+    strike rate where the model claims 35-40%. A one-leg ticket at 1.5-2.3 can
+    never clear it at three positions, and the leg band tops out at 3.0, so the
+    one-leg fallback is not a thinner version of the same bet — it is a different
+    bet that needs a 56% strike rate to break even.
+
+    Measured over 2026-12-11..14 across the six soccer lanes: twelve 2-leg cards
+    needed a 21-35% strike rate (model EV +8% to +27%), five 1-leg cards needed
+    43-60% (model EV -29% to +1.5%). One further card, uefa 2026-12-09, carried a
+    2.53 acca beside two siblings it could not have covered.
+
+    The rule is about the company a position keeps, not about its shape: a lone
+    single has no siblings to cover and passes, while three singles cannot, since
+    a 1.5-2.3 winner pays less than the two stakes beside it. That is what retires
+    the three-single card without naming soccer, or any lane, or any constant.
+    """
+    def _price(ticket: dict) -> float:
+        try:
+            return float(ticket.get("combined_decimal_odds") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    kept: list[tuple[str, dict]] = [
+        ("acca", t) for t in (tickets or [])
+    ] + [("single", t) for t in (singles or [])]
+    dropped: list[dict] = []
+    while kept:
+        n = len(kept)
+        survivors: list[tuple[str, dict]] = []
+        for kind, ticket in kept:
+            price = _price(ticket)
+            if price < n:
+                dropped.append(ticket)
+                continue
+            survivors.append((kind, ticket))
+        if len(survivors) == len(kept):
+            kept = survivors
+            break
+        kept = survivors
+    return (
+        [t for kind, t in kept if kind == "acca"],
+        [t for kind, t in kept if kind == "single"],
+        dropped,
+    )
 
 
 def _no_bet_reason(markets: Sequence[str], permission_reason: str) -> str:
