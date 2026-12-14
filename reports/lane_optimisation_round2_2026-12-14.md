@@ -1,5 +1,15 @@
 # Lane optimisation round 2 — landing round 1, the calibration gate leak, and ≤2 new candidates
 
+> **Provenance note (2026-12-08).** Kept as the historical record of the round it describes. The
+> one-off measurement scripts it cites (`walk_forward_ml_audit.py`, `walk_forward_counterfactual.py`,
+> `anchor_weight_counterfactual.py`, `box_counterfactual.py`, `nhl_ot_audit.py`,
+> `nhl_ot_support_audit.py`, `seasonal_home_counterfactual.py`, `lane_ledger_breakdown.py`,
+> `d8_margin_slope.py`, `home_edge_acceptance.py`, `discrimination_audit.py`,
+> `discrimination_delta.py`, `round2_repro_pack.py`, `mutation_check.py`, `price_arrival.py`) were
+> retired after the 2026-12-08 warehouse read-out; the surviving instruments are
+> `price_coverage.py`, `verify_source_generations.py` and `prior_strength_sweep.py`. Row-level
+> numbers below are not reproducible without the retired files.
+
 ## 0. TL;DR
 
 Round 1 landed on `arena/lane-opt-20261214` (9 commits, §12.1 order preserved; push/PR prepared —

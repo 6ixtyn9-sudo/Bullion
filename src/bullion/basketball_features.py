@@ -7,9 +7,13 @@ uses strictly earlier fixtures only. A missing input propagates as ``None`` —
 never 0.0 — because a truncated possession estimate biases pace in a KNOWN
 direction and a biased pace is worse than no pace.
 
-Pre-registered 2026-12-08, before any run (the gate that decides whether the
-feature survives is ``scripts/discrimination_delta.py``, the paired-bootstrap
-comparator; ``scripts/discrimination_audit.py`` supplies its rows):
+Pre-registered 2026-12-08, before any run. The gate that decides whether the
+feature survives is a seeded paired bootstrap over the same fixtures — the
+delta in per-fixture discrimination, with its interval stated before the run.
+That comparator was retired on 2026-12-08 with the other one-off measurement
+scripts, so the pilot is OFF in production (``runner.box_features`` defaults
+False) and must not be switched on until the gate is rebuilt from committed
+receipts:
 
 * ``MIN_PRIOR_GAMES = 3`` — below this, priors are ``None`` and the model
   change is inert for that fixture (cold-start behaviour unchanged). A prior

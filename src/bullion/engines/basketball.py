@@ -36,8 +36,10 @@ accepts an optional ``box_features`` bundle built by
 pre-registered tilt to ``expected_margin`` — inert unless the league is
 ``ncaa_m``, the surface is the empirical one, and every consumed prior is
 present. Nothing here is fitted: the tilt's shape and unit conversion were
-stated before any run, and ``scripts/discrimination_delta.py`` decides whether
-it survives.
+stated before any run, and a seeded paired bootstrap over the same fixtures
+decides whether it survives — except that comparator was retired on 2026-12-08
+with the other one-off scripts, so the flag stays OFF (``runner.box_features``
+defaults False) until the gate is rebuilt.
 """
 
 from __future__ import annotations
@@ -78,8 +80,8 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: ncaa_m moves to the cfb precedent (football also prices a 300+-team pool and
 #: its train-split sweep kept 2.0: holdout Brier 0.1521 vs 0.1586 at 4) because
 #: its fit under-responds to evidence: the model margin moves at ~0.36x the
-#: market line (D8, measured on the 189 settled 2026-12 receipt games by
-#: ``scripts/d8_margin_slope.py``: spread-line slope 0.365, r2 0.21; the audit
+#: market line (D8, measured on the 189 settled 2026-12 receipt games:
+#: spread-line slope 0.365, r2 0.21; the audit
 #: session's settled-margin regression says 0.349). The shrinkage share of that
 #: is real but not the whole story - the receipts' dispersion rejects a
 #: pure-shrinkage reading, so the fit's own estimation error shares the blame.
@@ -99,7 +101,7 @@ EMPIRICAL_SOURCE = "empirical_score"
 #: investigate before re-pinning anything. The pass is an acceptance, not a
 #: confirmation: se(b) ~ 0.052 on the current 189 fixtures makes a 5% bar a
 #: ~0.35-sigma event under the null, so attach the paired/bootstrap comparison
-#: over the SAME fixtures (scripts/d8_margin_slope.py --compare-with, seeded)
+#: over the SAME fixtures (seeded, paired, same fixture set)
 #: and grade it: paired z >= 2 = confirmed; z < 2 = "direction consistent, not
 #: confirmed at n=189". Minimum detectable effect on this window is ~0.10
 #: absolute (~28% relative) - confirming smaller effects needs a bigger
@@ -154,7 +156,7 @@ HALF_LIFE_DAYS = {"nba": 90.0, "wnba": 90.0, "ncaa_m": 60.0, "ncaa_w": 60.0}
 #: At lr=71 this constant gives hf_max = 1.0882, trimming the implied
 #: overstatement to ~+2.2 points while leaving balanced fits (recovery
 #: 1.048-1.063) untouched. Judged by the unchanged walk-forward machinery;
-#: ``scripts/home_edge_acceptance.py`` prints the leg-supply cost beside it.
+#: The leg-supply cost is reported beside it, never folded into the bound.
 MAX_HOME_MARGIN_EDGE = 6.0
 
 #: Walk-forward refit cadence for the historical seeder, in days. A basketball
@@ -499,9 +501,11 @@ def forecast(
             # possession — a unit conversion, not a weight. ``prob_home`` is
             # recomputed from the same margin the spread ladder prices, so the
             # moneyline and the spread cannot disagree about who is favoured.
-            # The paired-bootstrap discrimination gate
-            # (scripts/discrimination_delta.py) decides whether the feature
-            # survives; a null or negative result retires it as-is — the weight
+            # The paired-bootstrap discrimination gate decides whether the
+            # feature survives; that comparator was retired 2026-12-08 with
+            # the other one-off scripts, so this branch is unreachable in
+            # production (runner.box_features defaults False) until the gate
+            # is rebuilt; a null or negative result retires it as-is — the weight
             # is not re-fit after seeing outcomes. Inert for every other league
             # (guarded above), on the BPI surface (different branch), and for
             # any fixture whose priors are cold (None fields are filtered by

@@ -169,9 +169,11 @@ def forecast(
             # PRE-REGISTERED 2026-12-08, before any run and with no fitted
             # constant: a per-drive scoring edge times the expected drive count
             # is an expected-points gap, so the tilt is dimensionally honest by
-            # construction. The paired-bootstrap discrimination gate
-            # (scripts/discrimination_audit.py) decides whether the feature
-            # survives; a null or negative result retires it as-is — the weight
+            # construction. The paired-bootstrap discrimination gate decides
+            # whether the feature survives; that comparator was retired
+            # 2026-12-08 with the other one-off scripts, so this branch is
+            # unreachable in production (runner.box_features defaults False)
+            # until the gate is rebuilt; a null or negative result retires it as-is — the weight
             # is not re-fit after seeing outcomes. Inert for any other league
             # (guarded above), on the FPI surface (different branch), and for
             # any fixture whose priors are cold (None fields are filtered by

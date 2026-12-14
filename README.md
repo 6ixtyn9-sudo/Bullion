@@ -283,15 +283,23 @@ scripts/
   probe_espn.py    live ESPN probe → localdata/_probes/espn_probe_latest.json
   backfill.py      historical finals (ratings warm-up only; never historical prices)
                    --boxes-only drains finals captured before box parsing existed
-  discrimination_audit.py  does a market's probability separate winners from
-                   losers at all? The acceptance test for any input change.
   daily.py         end-to-end daily runner
+  bullion_autobet.py  the frozen external-scheduler entry point (writes cards)
   replay_harness.py CLI over bullion.replay
+  receipt_integrity.py / tick_audit.py / gate_leak_audit.py / write_heartbeat.py
+                   receipt and gate audits, plus the runner's heartbeat
+  verify_lane_hash_isolation.py  lane fingerprint isolation check
+  price_coverage.py       per-lane quote/open/close counts from the warehouse
+  verify_source_generations.py  which lanes are stale against current fingerprints
+  prior_strength_sweep.py shrinkage sweep (the one leverage lever with a CLI)
+  seed_calibration_trial.py walk-forward calibration replay from a seed corpus
 tests/             offline suite; sockets are blocked, every payload is synthetic
                    or a committed capture
 .github/workflows/ (read-only here: the Agent App lacks `workflows` permission)
   bullion_daily.yml  scheduled ticks: backfill, lanes, cards, parity gate, commit
   probe_espn.yml     live evidence capture (full or subset), committed to main
+  warehouse_query.yml  manual, read-only: restores the daily cache and runs the
+                   three instruments (price coverage, source generations, sweep)
 ```
 
 ## External schedule
@@ -437,8 +445,9 @@ snapshot per fixture reports open == close, which is true, not missing.
 `0.5 + noise` with the noise independent of the outcome scores
 `E[brier] = 0.25 + Var(p)`: worse than a coin flip purely from its own
 dispersion, while learning nothing. A monotone calibration curve cannot
-repair that, because it cannot create ordering that is not there. So
-`scripts/discrimination_audit.py` reports, per lane and market, the gap in
+repair that, because it cannot create ordering that is not there. The
+discrimination audit (retired on 2026-12-08 with the other one-off measurement
+scripts; its output is quoted below) reported, per lane and market, the gap in
 mean probability between winners and losers beside the dispersion floor. The
 2026-12-07 reading was decisive: ncaa_m spread separated winners from losers
 by **0.0002** over 319 settled fixtures (z = 0.00) at a Brier of 0.2600

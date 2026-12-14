@@ -73,7 +73,7 @@ from seed_calibration_trial import (  # noqa: E402
     load_rows,
     score_rows,
 )
-from walk_forward_ml_audit import split_days  # noqa: E402
+from bullion.splits import split_days  # noqa: E402
 
 SEED = 20261214
 #: ``prior_strength`` grid. 10.0 is production (the anchor every delta is vs).
