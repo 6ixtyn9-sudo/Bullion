@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.espn import (  # noqa: E402
     PROBE_MIN_SAMPLE,
+    lane_permission,
     PROBE_SCHEMA,
     EspnClient,
     et_days_for_sast_day,
@@ -121,6 +122,42 @@ def report_captured_day(path: Path, *, today: Optional[str] = None) -> Optional[
         return None
 
 
+#: Reasons a second capture can change, taken from ``lane_permission`` itself.
+AWAITING_COVERAGE_REASONS = frozenset(
+    {"espn_probe_coverage_insufficient_sample", "named_book_coverage_below_50pct"}
+)
+
+
+def lanes_awaiting_coverage(report: dict, *, as_of_utc: Optional[str] = None) -> list:
+    """Lanes the permission gate refused for want of coverage, not of fixtures.
+
+    The gate already answers this question, and answering it a second time here
+    was a mistake: two implementations of "is this lane priced" can disagree, and
+    the one that decides whether to re-probe would have lost every argument with
+    the one that decides whether to bet.
+
+    So the trigger asks ``lane_permission`` itself and reads its reason. Two of
+    them say "ask again": ``espn_probe_coverage_insufficient_sample`` (the
+    measurement was never taken — too few sampled fixtures) and
+    ``named_book_coverage_below_50pct`` (measured, but the books had not posted
+    yet, which they routinely do a few hours before kickoff). One says "nothing
+    to ask": ``espn_probe_no_pre_match_events`` — an empty board is an answer, and
+    a second capture of no fixtures is a wasted one.
+
+    On 2026-12-14 the first case held esp.1 and eng.1 shut from 11:15Z to 19:51Z
+    on a census taken before the prices existed.
+    """
+    short = []
+    for key in report.get("probed_lanes") or sorted(report.get("leagues") or {}):
+        league = LEAGUES.get(key)
+        if league is None:
+            continue
+        permission = lane_permission(report, league, as_of_utc=as_of_utc)
+        if permission.reason in AWAITING_COVERAGE_REASONS:
+            short.append(key)
+    return short
+
+
 def refresh_needed(
     path: Path,
     max_age_hours: float,
@@ -155,6 +192,21 @@ def refresh_needed(
         return True, f"captured for {day}, not {today} ({age_hours:.1f}h old)"
     if age_hours >= max_age_hours:
         return True, f"{age_hours:.1f}h old"
+    # A census that came back short is not evidence about today; it is evidence
+    # that the board was not ready when it was looked at. Ask again on the next
+    # tick rather than holding the lane shut until midnight.
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True, "unreadable report"
+    short = lanes_awaiting_coverage(
+        report if isinstance(report, dict) else {},
+        as_of_utc=to_utc_z(instant),
+    )
+    if short:
+        return True, "coverage short on %s while those boards had fixtures" % (
+            ", ".join(sorted(short)[:4])
+        )
     return False, f"captured {age_hours:.1f}h ago on {day or today}"
 
 
