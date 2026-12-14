@@ -388,23 +388,38 @@ def _current_paper_bank(localdata: Path, lane: str) -> float:
     return PAPER_BANK_UNITS + settled
 
 
-def _dial_weights(tickets: Sequence[Dict[str, Any]]) -> List[float]:
-    """Per-ticket weight from the legs' ``admission_stake``.
+def _dial_weights(tickets: Sequence[Dict[str, Any]]) -> Optional[List[float]]:
+    """Per-ticket weight from the legs' ``admission_stake``, or ``None``.
 
     A ticket is worth what its legs are worth, averaged: one leg sized at zero
     and one at two percent is a ticket nobody can price, so the mean is the
-    conservative reading. Legs frozen before the dial existed contribute 0 to
-    nobody's advantage — the caller only uses these weights when at least one
-    ticket has a positive one, so a legacy receipt keeps the equal split.
+    conservative reading.
+
+    ``None`` means "these tickets never met the dial" — every leg was frozen
+    before the field existed — and the caller keeps the legacy equal split.
+    A list of zeros is a *different* answer: the dial looked and declined, and
+    the caller must not turn that into money. Detecting the difference by field
+    absence rather than by ``any(w > 0)`` is the whole point; the first version
+    of this function could not tell "no opinion" from "no stake" and split an
+    all-declined card equally.
+
+    Note what this does NOT do: a zero-stake leg can still be eligible and can
+    still ride a ticket (the rescue paths — shadow unlock, lane-profit override,
+    model-beats-book — admit legs whose market record is negative). It rides at
+    zero money. Whether such a leg belongs on a ticket at all is a composition
+    question, not a staking one, and it is deliberately still open.
     """
+    measured = False
     weights: List[float] = []
     for ticket in tickets:
-        stakes = [
-            float((leg.get("eligibility") or {}).get("admission_stake") or 0.0)
-            for leg in ticket.get("legs") or []
-        ]
+        stakes: List[float] = []
+        for leg in ticket.get("legs") or []:
+            eligibility = leg.get("eligibility") or {}
+            if "admission_stake" in eligibility:
+                measured = True
+            stakes.append(float(eligibility.get("admission_stake") or 0.0))
         weights.append(sum(stakes) / len(stakes) if stakes else 0.0)
-    return weights
+    return weights if measured else None
 
 
 def _allocate_live_stakes(
@@ -433,13 +448,18 @@ def _allocate_live_stakes(
         return [0.1] * n
     if stake_mode == "daily_pct":
         budget = bank * float(stake_frac)
-        if weights:
+        if weights is not None:
             raw_w = [
                 float(weights[i] if i < len(weights) else weights[-1]) for i in range(n)
             ]
             total_w = sum(raw_w)
             if total_w > 0:
                 return [budget * (w / total_w) for w in raw_w]
+            # The dial looked at every ticket and declined all of them. Falling
+            # back to the equal split here would stake money the dial refused —
+            # the exact failure it exists to prevent, reachable through any
+            # rescue path that admits a zero-stake leg.
+            return [0.0] * n
         return [budget / n] * n
     if stake_mode == "per_acca_pct":
         raw = [bank * float(stake_frac)] * n
@@ -809,6 +829,12 @@ def admission_stake(
     confidence (the cold-start behaviour the gate already had).
     """
     price = float(price)
+    # ``claimed_edge`` is one leg's ``p*O - 1``. Any table that reports it must
+    # say how it aggregated (mean or median) and over which population — the
+    # model-favoured settled picks, not both sides of the pool. Two honest
+    # aggregations of the same receipts differ by threefold on ncaa_m moneyline
+    # (+5.0% mean vs +15.6% median), and neither flips a verdict, but a reader
+    # reconciling two tables deserves to be told which they are holding.
     claimed = float(probability) * price - 1.0
     realised: Optional[float] = None
     weight = 0.0
@@ -2313,7 +2339,7 @@ def freeze_receipt(
     # are left alone. An explicit policy weight always wins.
     if weights is None and stake_mode == "daily_pct":
         dial_weights = _dial_weights(tickets_for_stake)
-        if any(w > 0 for w in dial_weights):
+        if dial_weights is not None:
             weights = dial_weights
             pol.setdefault("stake_weights_source", "admission_stake")
     stakes = _allocate_live_stakes(
