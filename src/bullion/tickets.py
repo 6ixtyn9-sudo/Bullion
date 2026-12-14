@@ -56,7 +56,7 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # fields (``hard_reasons``, ``provisional_reasons``,
 # ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
 # ``eligibility`` so a lane can price from empty without forging strict history.
-RECEIPT_SCHEMA_VERSION = 5
+RECEIPT_SCHEMA_VERSION = 6
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -84,7 +84,12 @@ MIN_SHRUNK_ROI = 0.02
 #: seven days while still emitting dozens of rows is not being measured, it is
 #: being remembered. A stale band degrades from a hard refusal to a flagged
 #: probe (see ``gate_forecast``) so a lane can earn its way back.
-STALE_BAND_DAYS = 7.0
+#: The window a shadow record is read over. A refused lane is judged on the
+#: picks it WOULD have staked inside this window — not on how long it has been
+#: shut. Recency weighting alone lets a bad month hold a lane down long after it
+#: stopped being true, so the window is hard-edged: what it did recently is the
+#: question, and "recently" has to mean something.
+SHADOW_WINDOW_DAYS = 14
 
 #: Ranking objectives. ``probability_price_blend`` is the original
 #: ``p**(1-w) * O**w`` score and is kept byte-for-byte for replaying receipts
@@ -745,7 +750,6 @@ def gate_forecast(
         else:
             hard_reasons.append("book_benchmark_implausible")
     roi_status = (prior_roi or {}).get("status")
-    probe_admitted = False
     if roi_status == "insufficient_sample":
         if policy.allow_provisional:
             provisional_reasons.append("prior_roi_insufficient_sample")
@@ -753,6 +757,13 @@ def gate_forecast(
             hard_reasons.append("prior_roi_insufficient_sample")
     elif roi_status == "cold_start":
         pass  # self-terminating admission; flagged in the row for the card
+    elif roi_status == "shadow_unlocked":
+        # The lane's own record is not positive, but the picks it WANTED and the
+        # gate refused have been winning inside the shadow window. That is the
+        # question a shut lane should have to answer — "would I have won?" — and
+        # it is answered by picks, not by a calendar. Flagged, never silent: the
+        # leg is admitted with the shadow record on the row beside it.
+        provisional_reasons.append("prior_roi_shadow_unlock")
     elif roi_status == "provisional_lane_profit_override":
         # Lane's settled *tickets* are net green — a single market's pick-ROI
         # must not hard-block the whole lane. Downgrade to audit, not refuse.
@@ -763,21 +774,9 @@ def gate_forecast(
         # that misses either one ``non_positive``. Re-deriving the verdict from
         # ``roi > 0`` here let a band at +1.5% through the very gate that exists
         # to refuse it.
-        if (prior_roi or {}).get("stale"):
-            # The refusal is a verdict on evidence that has stopped arriving.
-            # Its weights decay on a 30-day half-life and nothing fresh enters,
-            # so the shrunk ROI walks toward zero from below and can never
-            # cross back over the floor: the lane is not losing, it is frozen.
-            # Downgrade to a flagged probe so it can produce the one thing that
-            # would move the band — a settled pick it actually staked. The
-            # probe is self-limiting: a losing probe writes a FRESH row, the
-            # band stops being stale, and the hard refusal returns.
-            provisional_reasons.append("prior_roi_stale_probe")
-            probe_admitted = True
-        else:
-            hard_reasons.append("prior_roi_not_positive")
+        hard_reasons.append("prior_roi_not_positive")
     cold_start = roi_status == "cold_start"
-    probe_admitted = bool(probe_admitted) and not hard_reasons
+    shadow_unlocked = roi_status == "shadow_unlocked" and not hard_reasons
     provisional_bypassed = bool(provisional_reasons) and not hard_reasons
     # For audit completeness ``reasons`` carries every gate that fired (hard +
     # provisional) in gate-evaluation order. ``provisional_reasons`` is the
@@ -797,11 +796,12 @@ def gate_forecast(
         "claimed_edge": None if edge is None else round(edge, 6),
         "edge_implausible": flagged,
         "prior_roi_cold_start_provisional": cold_start,
-        # A leg let back in ONLY because the band that refuses it had gone
-        # stale. Named on the row so the card can say it, and so the settle
-        # path can tell a probe apart from a lane that simply earned its place.
-        "prior_roi_stale_probe": probe_admitted,
-        "prior_roi_age_days": (prior_roi or {}).get("age_days"),
+        # A leg let back in because the picks this lane wanted and the gate
+        # refused have been winning. The shadow record travels with the verdict
+        # so the card can say what the lane was judged on.
+        "prior_roi_shadow_unlock": shadow_unlocked,
+        "prior_roi_shadow_n": (prior_roi or {}).get("shadow_n"),
+        "prior_roi_shadow_roi": (prior_roi or {}).get("shadow_roi"),
         "beats_book": report.beats_book,
         "brier_delta_vs_book": (
             None if report.brier_delta is None else round(report.brier_delta, 6)
@@ -1018,13 +1018,12 @@ def roi_band(
         "minimum_samples": min_samples,
         "minimum_shrunk_roi": MIN_SHRUNK_ROI,
         "method": "recency_weighted_shrunk_roi_dual_floor",
-        # Freshness travels with the verdict: the same numbers mean "this
-        # market is losing now" for five days and "this is what it did last
-        # month" after that, and the gate must not treat them identically.
+        # When the newest pick landed travels with the verdict. It is a
+        # DIAGNOSTIC, not a gate: how long a lane has been shut says nothing
+        # about whether it would win now, and a rule that opens on elapsed time
+        # opens a losing lane for the crime of being old.
         "newest_day": newest_day,
         "age_days": age_days,
-        "stale": age_days > STALE_BAND_DAYS,
-        "stale_after_days": STALE_BAND_DAYS,
     }
 
 
@@ -2196,6 +2195,7 @@ def _settled_pick_rows(
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
     market: Optional[str] = None,
     clean_only: bool = True,
+    refused_only: bool = False,
     suppressed: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[str, str, float, str]]:
     """``(result_day, market, price, outcome)`` for settled *model-favoured* picks.
@@ -2292,7 +2292,7 @@ def _settled_pick_rows(
             value = expected_value(float(probability), push_probability, price)
             if value <= 0.0:
                 continue
-            if clean_only:
+            if clean_only or refused_only:
                 # A pick the gates REFUSED is the bookmaker's vig, not the
                 # model's ROI. Pooling both made a band read ``positive`` off
                 # rows that were never ticketable (ncaa_m spread, 2026-12-02,
@@ -2303,10 +2303,19 @@ def _settled_pick_rows(
                 # to "we have no clean history", not a negative verdict.
                 eligibility = row.get("eligibility") or {}
                 calibration = row.get("calibration") or {}
-                if not (
+                admitted = bool(
                     eligibility.get("acca_eligible")
                     or calibration.get("sufficient_for_accas")
-                ):
+                )
+                if refused_only and admitted:
+                    # The shadow channel is the complement of the clean one:
+                    # the picks this lane wanted and the gate refused. It never
+                    # feeds the band the gate reads — that contamination is the
+                    # defect clean_only exists to prevent — it is a separate
+                    # record used only to decide whether the lane has earned a
+                    # re-test.
+                    continue
+                if not refused_only and not admitted:
                     # Tell the caller the market was suppressed rather than
                     # empty: "nothing settled yet" (a cold start, admitted
                     # provisionally) and "everything settled was refused" are
@@ -2360,6 +2369,80 @@ def settled_pick_history(
             clean_only=clean_only,
         )
     ]
+
+
+def shadow_pick_history_by_market(
+    localdata: Path,
+    league: League,
+    *,
+    as_of_day: str,
+    window_days: int = SHADOW_WINDOW_DAYS,
+    max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE,
+) -> Dict[str, List[Tuple[str, float, str]]]:
+    """The record the lane would have had: its REFUSED picks, inside a window.
+
+    A lane that is refused keeps publishing its pool every day; those picks are
+    graded like any other. This reads that record and nothing else, which makes
+    it the exact question a shut lane should answer — "would I have won?" —
+    without touching the clean band the gate decides on.
+    """
+    cutoff = (
+        parse_utc(f"{as_of_day}T00:00:00Z") - timedelta(days=int(window_days))
+    ).date().isoformat()
+    grouped: Dict[str, List[Tuple[str, float, str]]] = {}
+    for date, market, price, outcome in _settled_pick_rows(
+        localdata,
+        league,
+        max_claimed_edge=max_claimed_edge,
+        clean_only=False,
+        refused_only=True,
+    ):
+        if date < cutoff or date >= as_of_day:
+            continue
+        grouped.setdefault(market, []).append((date, price, outcome))
+    return grouped
+
+
+def shadow_unlock(
+    band: Dict[str, Any],
+    shadow_rows: Sequence[Tuple[str, float, str]],
+    *,
+    as_of_day: str,
+    min_samples: int = MIN_ROI_SAMPLES,
+    window_days: int = SHADOW_WINDOW_DAYS,
+) -> Optional[Dict[str, Any]]:
+    """Open a refused band on its shadow record, or return None.
+
+    The band says the lane's STAKED record is negative. This asks the other
+    question: the picks it wanted and the gate refused — did they win? If that
+    record clears the same dual floor over the window, the lane gets a flagged
+    provisional admission and goes back to staking, which is how the clean band
+    ever gets new evidence.
+
+    Deliberately not time-based. A clock opens a lane for the crime of being old;
+    this opens it for winning, and keeps it shut for losing. A lane that wanted
+    to bet 75 spread picks across four days and lost 9.3u on them is not unlucky,
+    it is wrong, and no amount of waiting changes that.
+    """
+    if band.get("status") != "non_positive":
+        return None
+    if len(shadow_rows) < min_samples:
+        return None
+    shadow = roi_band(shadow_rows, as_of_day=as_of_day, min_samples=min_samples)
+    if shadow.get("status") != "positive":
+        return None
+    unlocked = dict(band)
+    unlocked.update(
+        {
+            "status": "shadow_unlocked",
+            "shadow_n": shadow["n"],
+            "shadow_roi": shadow["roi"],
+            "shadow_unshrunk_profit": shadow["unshrunk_profit"],
+            "shadow_days": len({row[0] for row in shadow_rows}),
+            "shadow_window_days": window_days,
+        }
+    )
+    return unlocked
 
 
 def settled_pick_history_by_market(

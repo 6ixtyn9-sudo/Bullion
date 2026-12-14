@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import itertools
 import json
-from datetime import date, timedelta
 import math
 import random
 import re
@@ -31,8 +30,9 @@ from bullion.tickets import (
     MAX_CLAIMED_EDGE,
     MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
-    STALE_BAND_DAYS,
     settled_pick_history_by_market,
+    shadow_pick_history_by_market,
+    shadow_unlock,
     RANKING_METRIC_BLEND,
     RANKING_METRIC_KELLY,
     GatePolicy,
@@ -2562,108 +2562,6 @@ def test_a_sanity_capped_row_cannot_win_the_best_side_slot(tmp_path):
     ]
 
 
-def test_staleness_is_measured_from_the_newest_settled_row():
-    """A verdict ages with its evidence, and says so."""
-    as_of = "2026-12-14"
-    rows = [("2026-12-01", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
-    band = roi_band(rows, as_of_day=as_of)
-    assert band["status"] == "non_positive"
-    assert band["newest_day"] == "2026-12-02"
-    assert band["age_days"] == 12
-    assert band["stale"] is True
-
-    fresh = roi_band(rows + [("2026-12-13", 1.90, "win")], as_of_day=as_of)
-    assert fresh["newest_day"] == "2026-12-13"
-    assert fresh["age_days"] == 1
-    assert fresh["stale"] is False
-
-
-def test_a_stale_band_admits_a_flagged_probe_instead_of_refusing():
-    """A frozen band is a statement about the past; the lane may test today.
-
-    ncaa_m's spread band is 20 rows from a single day, all of them older than
-    the 7-day staleness line, so the shrunk ROI can only walk toward zero from
-    below and the hard refusal has no way back. The probe is the way back, and
-    it is named on the row.
-    """
-    stale = {
-        "status": "non_positive",
-        "n": 20,
-        "roi": -0.033,
-        "weight": 17.8,
-        "stale": True,
-        "age_days": 12,
-        "newest_day": "2026-12-02",
-    }
-    eligibility = _scored_eligibility(prior_roi=stale)
-    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
-    assert "prior_roi_stale_probe" in eligibility["reasons"]
-    assert "prior_roi_not_positive" not in eligibility["reasons"]
-    assert eligibility["prior_roi_stale_probe"] is True
-    assert eligibility["prior_roi_age_days"] == 12
-
-    # Same numbers, fresh evidence: still a refusal.
-    fresh = dict(stale, stale=False, age_days=1, newest_day="2026-12-13")
-    refused = _scored_eligibility(prior_roi=fresh)
-    assert refused["acca_eligible"] is False
-    assert "prior_roi_not_positive" in refused["reasons"]
-    assert refused["prior_roi_stale_probe"] is False
-
-
-def test_a_losing_probe_refreshes_the_band_and_the_refusal_returns():
-    """The probe cannot become a permanent licence: it writes dated evidence."""
-    as_of = "2026-12-14"
-    old = [("2026-12-02", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
-    assert roi_band(old, as_of_day=as_of)["stale"] is True
-
-    after_probe = old + [("2026-12-13", 1.90, "loss")]
-    band = roi_band(after_probe, as_of_day=as_of)
-    assert band["stale"] is False, "a settled probe is fresh evidence, win or lose"
-    assert band["status"] == "non_positive"
-    assert _scored_eligibility(prior_roi=band)["acca_eligible"] is False
-
-    # A probe that wins moves the band instead of merely refreshing it.
-    winning = old + [("2026-12-13", 1.90, "win")]
-    assert roi_band(winning, as_of_day=as_of)["unshrunk_profit"] > roi_band(
-        old, as_of_day=as_of
-    )["unshrunk_profit"]
-
-
-def test_the_real_ncaa_m_band_goes_stale_and_the_probe_admits():
-    """On the committed receipts: the lane that cannot free itself, and the exit.
-
-    ncaa_m's spread band is 20 rows settled on a single day. Nothing clean has
-    entered it since, so the shrunk ROI can only fall toward zero from below —
-    the hard refusal has no exit. Eight days on, the band is stale, the gate
-    admits a flagged probe, and the pick it settles is what moves the band.
-    """
-    from datetime import date, timedelta
-
-    from bullion.models import LEAGUES
-    from bullion.tickets import settled_pick_history_by_market
-
-    localdata = Path(__file__).resolve().parents[1] / "localdata"
-    history = settled_pick_history_by_market(localdata, LEAGUES["ncaa_m"], clean_only=True)
-    rows = history.get("spread") or []
-    if not rows:
-        pytest.skip("no committed ncaa_m spread history in this checkout")
-    newest = max(day for day, _price, _outcome in rows)
-    as_of = (date.fromisoformat(newest) + timedelta(days=8)).isoformat()
-
-    band = roi_band(rows, as_of_day=as_of)
-    assert band["stale"] is True, band
-    assert band["status"] == "non_positive"
-    eligibility = _scored_eligibility(prior_roi=band)
-    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
-    assert eligibility["prior_roi_stale_probe"] is True
-
-    # The day it settles, the band stops being stale and the refusal returns —
-    # unless the pick won, which is the whole point of letting it in.
-    next_day = (date.fromisoformat(as_of) + timedelta(days=1)).isoformat()
-    refreshed = roi_band(rows + [(as_of, 1.90, "loss")], as_of_day=next_day)
-    assert refreshed["stale"] is False
-
-
 LOCALDATA = Path(__file__).resolve().parents[1] / "localdata"
 
 #: Every lane whose receipts are committed in this checkout. The exit is a
@@ -2676,50 +2574,202 @@ LANES_WITH_RECEIPTS = sorted(
 )
 
 
-@pytest.mark.parametrize("lane_key", LANES_WITH_RECEIPTS)
-def test_every_lane_holds_the_same_exit_not_just_ncaa_m(lane_key):
-    """Whichever lane, whichever market: a frozen band may be re-tested.
+def test_the_runner_opens_a_refused_market_on_its_shadow_record(tmp_path):
+    """The wiring, not just the rule: a shut lane runs again because it won.
 
-    Today four lanes are refused: ncaa_m (three markets), nhl (three), ncaa_w
-    (spread) and nfl (spread, exactly at the ten-row floor). All of them carry
-    the same one-way door, and all of them must carry the same exit — the
-    staleness test is computed from each lane's own band, never from a lane
-    name.
+    A negative clean band refuses the market; the picks that lane wanted and the
+    gate refused won, so the runner opens it provisionally — and says so in the
+    coverage gaps rather than doing it quietly.
     """
+    from bullion.espn import EspnClient
+    from bullion.runner import run_lane
+    from bullion.store import Store
+
+    from .test_basketball_lanes import (
+        DAY as NBA_DAY,
+        _BasketballEspn,
+        _nba_probe_report,
+        _seed_nba_calibration,
+    )
+
+    graded = []
+    for index in range(20):
+        row = _roi_row(
+            f"adm{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"a{index}"
+        )
+        row["eligibility"] = {"acca_eligible": True, "reasons": []}
+        graded.append((row, "loss"))
+    for index in range(12):
+        row = _roi_row(
+            f"ref{index}", market="moneyline", price=1.95, probability=0.62, game_id=f"r{index}"
+        )
+        row["eligibility"] = {
+            "acca_eligible": False,
+            "reasons": ["prior_roi_not_positive"],
+        }
+        graded.append((row, "win"))
+    _write_graded_pool(tmp_path, graded, lane="nba", edge_cap=None)
+
+    with Store(tmp_path / "bullion.db") as store:
+        _seed_nba_calibration(store)
+        run = run_lane(
+            league=LEAGUES["nba"],
+            day=NBA_DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=_BasketballEspn()),
+            as_of_utc="2026-11-28T19:15:00Z",
+            probe_report=_nba_probe_report(),
+        )
+        written = store.conn.execute(
+            "SELECT COUNT(*) FROM forecast_snapshots"
+        ).fetchone()[0]
+    evidence = " ".join(str(value) for gap in run.gaps for value in vars(gap).values())
+    assert "gate.shadow_unlock" in evidence, (
+        "the runner must record why a refused market was opened, by name",
+        evidence,
+    )
+    assert "refused picks over" in evidence
+    assert written, "the lane still wrote its forecasts"
+
+
+def test_the_band_reports_when_its_newest_pick_landed():
+    """Age travels with the verdict as a diagnostic — never as a gate.
+
+    The old rule opened a lane once its newest pick was a week old, which is a
+    verdict about the calendar: it re-admits a lane for being old, whether or
+    not it would have won.
+    """
+    as_of = "2026-12-14"
+    rows = [("2026-12-01", 1.90, "loss")] * 12 + [("2026-12-02", 1.90, "win")] * 8
+    band = roi_band(rows, as_of_day=as_of)
+    assert band["newest_day"] == "2026-12-02"
+    assert band["age_days"] == 12
+    assert "stale" not in band, "elapsed time must not be able to open a lane"
+
+
+def test_a_winning_shadow_record_opens_the_lane_and_a_losing_one_does_not():
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    day = "2026-11-28"
+
+    winners = [("2026-11-27", 1.90, "win")] * 8 + [("2026-11-27", 1.90, "loss")] * 2
+    opened = shadow_unlock(band, winners, as_of_day=day)
+    assert opened is not None, "8W-2L on the picks it wanted is a winning record"
+    assert opened["status"] == "shadow_unlocked"
+    assert opened["shadow_n"] == 10
+    eligibility = _scored_eligibility(prior_roi=opened)
+    assert eligibility["acca_eligible"] is True, eligibility["reasons"]
+    assert "prior_roi_shadow_unlock" in eligibility["reasons"]
+    assert "prior_roi_not_positive" not in eligibility["reasons"]
+    assert eligibility["prior_roi_shadow_unlock"] is True
+    assert eligibility["prior_roi_shadow_n"] == 10
+
+    losers = [("2026-11-27", 1.90, "win")] * 2 + [("2026-11-27", 1.90, "loss")] * 8
+    assert shadow_unlock(band, losers, as_of_day=day) is None
+    refused = _scored_eligibility(prior_roi=band)
+    assert refused["acca_eligible"] is False
+    assert "prior_roi_not_positive" in refused["reasons"]
+
+
+def test_a_short_shadow_record_cannot_open_anything():
+    """Three lucky picks are not a record."""
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    three = [("2026-11-27", 1.90, "win")] * 3
+    assert shadow_unlock(band, three, as_of_day="2026-11-28") is None
+
+
+def test_the_shadow_channel_reads_the_refused_picks_and_nothing_else(tmp_path):
+    """The two channels are complements, and neither feeds the other."""
+    admitted = _roi_row(
+        "admitted", market="moneyline", price=1.95, probability=0.62, game_id="g1"
+    )
+    admitted["eligibility"] = {"acca_eligible": True, "reasons": []}
+    refused = _roi_row(
+        "refused", market="moneyline", price=1.95, probability=0.62, game_id="g2"
+    )
+    refused["eligibility"] = {"acca_eligible": False, "reasons": ["prior_roi_not_positive"]}
+    _write_graded_pool(
+        tmp_path, [(admitted, "win"), (refused, "win")], edge_cap=None
+    )
+
+    league = LEAGUES["ncaa_m"]
+    clean = settled_pick_history_by_market(tmp_path, league, clean_only=True)
+    assert len(clean["moneyline"]) == 1, "the clean channel takes the admitted row only"
+
+    shadow = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-11-28", window_days=30
+    )
+    assert shadow.get("moneyline") == [(ROI_DAY, pytest.approx(1.95), "win")], (
+        "the shadow channel takes the refused row only — the two never overlap"
+    )
+
+
+def test_the_shadow_window_is_hard_edged(tmp_path):
+    """A bad month cannot hold a lane down after it stopped being true."""
+    refused = _roi_row("r", market="moneyline", price=1.95, probability=0.62, game_id="g1")
+    refused["eligibility"] = {"acca_eligible": False, "reasons": ["prior_roi_not_positive"]}
+    _write_graded_pool(tmp_path, [(refused, "win")], edge_cap=None)
+    league = LEAGUES["ncaa_m"]
+
+    inside = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-12-05", window_days=14
+    )
+    assert inside.get("moneyline")
+    outside = shadow_pick_history_by_market(
+        tmp_path, league, as_of_day="2026-12-20", window_days=14
+    )
+    assert not outside.get("moneyline"), "older than the window is not evidence"
+
+
+@pytest.mark.parametrize("lane_key", LANES_WITH_RECEIPTS)
+def test_every_lane_is_judged_by_its_own_shadow_record(lane_key):
+    """Whichever lane, whichever market: same question, same bar."""
     league = LEAGUES[lane_key]
-    history = settled_pick_history_by_market(LOCALDATA, league, clean_only=True)
-    decided = {
-        market: rows
-        for market, rows in history.items()
-        if len(rows) >= MIN_ROI_SAMPLES
-    }
-    if not decided:
-        pytest.skip(f"{lane_key} has no market past the {MIN_ROI_SAMPLES}-row floor yet")
-
-    for market, rows in decided.items():
-        newest = max(day for day, _price, _outcome in rows)
-        # The band is measured the day after its newest settlement, which is how
-        # the deciding run reads it: nothing on the current day has settled yet.
-        fresh_day = roi_band(
-            rows, as_of_day=(date.fromisoformat(newest) + timedelta(days=1)).isoformat()
-        )
-        assert fresh_day.get("stale") is False, (
-            lane_key,
-            market,
-            "fires while evidence is fresh",
-            fresh_day,
-        )
-
-        stale_day = (
-            date.fromisoformat(newest) + timedelta(days=int(STALE_BAND_DAYS) + 2)
-        ).isoformat()
-        band = roi_band(rows, as_of_day=stale_day)
-        assert band["stale"] is True, (lane_key, market, band)
-        if band["status"] != "non_positive":
+    shadow = shadow_pick_history_by_market(
+        LOCALDATA, league, as_of_day="2026-12-14"
+    )
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+    for _market, rows in shadow.items():
+        if len(rows) < MIN_ROI_SAMPLES:
             continue
-        eligibility = _scored_eligibility(league_key=lane_key, market=market, prior_roi=band)
-        assert eligibility["prior_roi_stale_probe"] is True, (lane_key, market, eligibility)
-        assert eligibility["acca_eligible"] is True, (lane_key, market, eligibility["reasons"])
+        record = roi_band(rows, as_of_day="2026-12-14")
+        opened = shadow_unlock(band, rows, as_of_day="2026-12-14")
+        assert (opened is not None) == (record.get("status") == "positive"), (
+            lane_key,
+            _market,
+            record,
+        )
+
+
+def test_on_the_committed_receipts_ncaa_m_spread_stays_shut_and_total_opens():
+    """The channel is not a rubber stamp: one market wins its re-test, one loses.
+
+    ncaa_m wanted 75 spread picks the gate refused and lost 9.3u on them — that
+    is a verdict about the model, not about how long it has been shut. Its total
+    picks, refused for the same reason, made money, so that market earns a
+    flagged re-test.
+    """
+    league = LEAGUES["ncaa_m"]
+    shadow = shadow_pick_history_by_market(LOCALDATA, league, as_of_day="2026-12-14")
+    band = {"status": "non_positive", "n": 20, "roi": -0.033, "weight": 17.8}
+
+    spread_rows = shadow.get("spread") or []
+    if len(spread_rows) < MIN_ROI_SAMPLES:
+        pytest.skip("not enough refused ncaa_m spread picks in this checkout")
+    spread = roi_band(spread_rows, as_of_day="2026-12-14")
+    assert spread["status"] != "positive", (
+        "if this fails the lane has started winning its re-test — update the "
+        f"pin, do not weaken it: {spread}"
+    )
+    assert shadow_unlock(band, spread_rows, as_of_day="2026-12-14") is None
+
+    total_rows = shadow.get("total") or []
+    if len(total_rows) < MIN_ROI_SAMPLES:
+        pytest.skip("not enough refused ncaa_m total picks in this checkout")
+    total = roi_band(total_rows, as_of_day="2026-12-14")
+    if total["status"] == "positive":
+        opened = shadow_unlock(band, total_rows, as_of_day="2026-12-14")
+        assert opened is not None and opened["status"] == "shadow_unlocked"
 
 
 def test_a_band_under_the_shrunk_floor_is_refused_by_the_gate():

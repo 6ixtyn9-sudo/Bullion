@@ -79,6 +79,8 @@ from .tickets import (
     score_forecasts,
     settle_lane,
     settled_pick_history_by_market,
+    shadow_pick_history_by_market,
+    shadow_unlock,
 )
 
 
@@ -1030,6 +1032,32 @@ def run_lane(
                     )
     except Exception:
         pass
+    # Shadow channel: a market refused on its own record is judged on the picks
+    # it WANTED and the gate refused. Those rows are graded like any other, and
+    # they answer the only question a shut lane should have to answer — would I
+    # have won? — without ever entering the clean band the gate decides on.
+    # This replaces the elapsed-time probe: a lane opens when its refused picks
+    # start winning, not because a week went by.
+    try:
+        shadow_by_market = shadow_pick_history_by_market(
+            localdata, league, as_of_day=day
+        )
+    except Exception:  # noqa: BLE001 - shadow evidence must never cost a lane
+        shadow_by_market = {}
+    for _m, _band in list(prior_roi_by_market.items()):
+        unlocked = shadow_unlock(_band, shadow_by_market.get(_m) or [], as_of_day=day)
+        if unlocked is None:
+            continue
+        prior_roi_by_market[_m] = unlocked
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "gate.shadow_unlock",
+                f"market {_m} refused on its own record ({_band.get('roi')}) but "
+                f"{unlocked['shadow_n']} refused picks over {unlocked['shadow_days']}d "
+                f"return {unlocked['shadow_roi']:+.2%} shrunk → provisional admission",
+            )
+        )
     # Cold-start provisional: a lane whose clean ROI band is not positive has
     # no strict history to gate on, so sample-size gates become provisional
     # Cold-start provisional: a lane whose clean ROI band is not positive OR
@@ -1511,13 +1539,14 @@ def _record_pool_diagnostics(
                 "n": band.get("n"),
                 "status": band.get("status"),
                 "minimum_samples": band.get("minimum_samples"),
-                # Freshness decides whether the verdict is a refusal or a
-                # probe (see gate_forecast): a band that has not received a
-                # settled pick in a week is remembering, not measuring. Logged
-                # beside the verdict so "why is this lane on the card at all"
-                # is answerable from the run's own coverage file.
+                # What the verdict was decided on, including the shadow record
+                # when one opened a refused market (see shadow_unlock): "why is
+                # this lane on the card at all" has to be answerable from the
+                # run's own coverage file.
                 "age_days": band.get("age_days"),
-                "stale": band.get("stale"),
+                "shadow_n": band.get("shadow_n"),
+                "shadow_roi": band.get("shadow_roi"),
+                "shadow_days": band.get("shadow_days"),
             }
         run.diagnostics["first_blocker_counts"] = dict(
             sorted(counts.items(), key=lambda item: (-item[1], item[0]))
