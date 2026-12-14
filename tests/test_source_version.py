@@ -1,7 +1,8 @@
 """Engine generation fingerprints and the re-seed path.
 
 Pins the properties that make a model change visible instead of silent: the
-fingerprint derives from the engine's own bytes, the seeder stamps it, a
+fingerprint derives from the engine's own AST (comments and docstrings
+stripped), the seeder stamps it, a
 generation change retires and replays the SAME family (never live rows, never
 a different family), the re-run is idempotent, and the change is recorded.
 """
@@ -78,20 +79,72 @@ def _seeded_rows(store: Store):
 # -- fingerprint derivation ---------------------------------------------------
 
 
-def test_fingerprint_is_stable_and_derives_from_module_bytes():
-    """Same bytes -> same fingerprint; one changed byte -> a new generation."""
-    engine = ROOT / "src" / "bullion" / "engines" / "nhl.py"
-    first = fingerprint_files([engine], "nhl_poisson")
-    assert first == fingerprint_files([engine], "nhl_poisson")
+def test_fingerprint_ignores_comments_and_docstrings(tmp_path):
+    """A generation follows the MODEL, not the file's decoration.
+
+    Hashing raw bytes made the comment-only clean-up in #102 retire and re-fit
+    every lane (ncaa_m 15,570 rows) for a non-model reason. A comment, a
+    docstring, a blank line and a reformat must all leave the generation alone;
+    a constant or a branch must move it.
+    """
+    path = tmp_path / "engine.py"
+    base = (
+        '"""Module docstring."""\n'
+        "CONSTANT = 0.5\n"
+        "\n"
+        "\n"
+        "def predict(x):\n"
+        '    """Docs."""\n'
+        "    return x * CONSTANT\n"
+    )
+    path.write_text(base)
+    first = fingerprint_files([path], "fam")
+    assert first == fingerprint_files([path], "fam")
     assert len(first) == 12
-    tweaked = ROOT / "src" / "bullion" / "engines" / "nhl.py"
-    original = tweaked.read_bytes()
-    try:
-        tweaked.write_bytes(original + b"\n# generation probe\n")
-        moved = fingerprint_files([tweaked], "nhl_poisson")
-        assert moved != first, "a change to the engine module must move the fingerprint"
-    finally:
-        tweaked.write_bytes(original)
+
+    decorated = base.replace(
+        "def predict(x):", "# a new comment\n#\n# more\ndef predict(x):"
+    ).replace('"""Docs."""', '"""Docs, reworded at length."""')
+    path.write_text(decorated)
+    assert fingerprint_files([path], "fam") == first, (
+        "comments and docstrings cannot change a probability"
+    )
+
+    reformatted = base.replace("    return x * CONSTANT", "    return (x * CONSTANT)")
+    path.write_text(reformatted)
+    assert fingerprint_files([path], "fam") == first, (
+        "line structure is not semantics"
+    )
+
+    path.write_text(base.replace("CONSTANT = 0.5", "CONSTANT = 0.4"))
+    assert fingerprint_files([path], "fam") != first, (
+        "a constant is the model; it must move the generation"
+    )
+
+
+def test_fingerprint_is_salted_by_family_and_file_name(tmp_path):
+    path = tmp_path / "engine.py"
+    path.write_text("X = 1\n")
+    assert fingerprint_files([path], "fam_a") != fingerprint_files([path], "fam_b"), (
+        "two families must never share a generation"
+    )
+    twin = tmp_path / "twin.py"
+    twin.write_text("X = 1\n")
+    assert fingerprint_files([path], "fam") != fingerprint_files([twin], "fam"), (
+        "a rename inside the lane is a model change too"
+    )
+
+
+def test_fingerprint_covers_the_shared_engine_base():
+    """``engines/__init__.py`` holds the prior and the shared fit: every lane."""
+    from bullion.models import LEAGUES, Sport
+
+    for sport in (Sport.BASKETBALL, Sport.FOOTBALL, Sport.HOCKEY, Sport.SOCCER):
+        assert "engines/__init__.py" in source_version._LANE_FILES[sport], (
+            "DEFAULT_PRIOR_WEIGHT and fit_ratings live there; leaving it out "
+            "lets the prior move without any lane noticing"
+        )
+    assert LEAGUES, "lane table must be importable for the census"
 
 
 def test_lane_fingerprint_covers_feature_modules_not_only_engines():
@@ -202,6 +255,83 @@ def test_generation_change_retires_replays_and_records(backfill, tmp_path):
         assert record["events"][-1]["to_generation"] == "bumpedcfb"
 
 
+def test_a_failed_reseed_keeps_the_previous_generation(backfill, tmp_path):
+    """Retirement and re-seed commit TOGETHER, so a dead replay strands nothing.
+
+    The seeder deletes the superseded generation before it replays the day. If
+    the delete committed on its own, a crash in the replay would leave the lane
+    with zero seed rows: calibration fits nothing, the sample gates loosen, and
+    the lane publishes probabilities nothing measured. The delete now joins the
+    transaction the replacement rows commit.
+    """
+    with Store(tmp_path / "s.sqlite") as store:
+        _seed_cfb_history(store)
+        backfill.seed_walk_forward_ml(store, leagues=("cfb",))
+        before = {(row["game_id"], row["selection"]) for row in _seeded_rows(store)}
+        generation = {row["source_version"] for row in _seeded_rows(store)}
+        assert before and len(generation) == 1
+
+        original_fp = source_version.lane_fingerprint
+        source_version.lane_fingerprint = lambda lane: (
+            "bumpedcfb" if lane == "cfb" else original_fp(lane)
+        )
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("replay died after the retirement")
+
+        original_restore = store.restore_forecasts
+        store.restore_forecasts = boom
+        try:
+            with pytest.raises(RuntimeError):
+                backfill.seed_walk_forward_ml(store, leagues=("cfb",), localdata=tmp_path)
+        finally:
+            store.restore_forecasts = original_restore
+            source_version.lane_fingerprint = original_fp
+
+        rows = _seeded_rows(store)
+        assert {(row["game_id"], row["selection"]) for row in rows} == before, (
+            "the superseded generation is still the only evidence the lane has"
+        )
+        assert {row["source_version"] for row in rows} == generation, (
+            "the failed pass must not half-move the lane to the new generation"
+        )
+
+
+def test_a_pass_that_scores_nothing_rolls_the_retirement_back(
+    backfill, tmp_path, monkeypatch
+):
+    """No replacement rows means no retirement, and no record claiming one."""
+    with Store(tmp_path / "s.sqlite") as store:
+        _seed_cfb_history(store)
+        backfill.seed_walk_forward_ml(store, leagues=("cfb",))
+        count_before = len(_seeded_rows(store))
+        record_path = tmp_path / "cfb" / "seed_reseed_record.json"
+        record_before = record_path.read_text() if record_path.exists() else None
+
+        original_fp = source_version.lane_fingerprint
+        source_version.lane_fingerprint = lambda lane: (
+            "bumpedcfb" if lane == "cfb" else original_fp(lane)
+        )
+        monkeypatch.setattr(backfill, "_score_matchday_moneyline", lambda *a, **k: [])
+        try:
+            summary = backfill.seed_walk_forward_ml(
+                store, leagues=("cfb",), localdata=tmp_path
+            )
+        finally:
+            source_version.lane_fingerprint = original_fp
+
+        lane = summary["lanes"]["cfb"]
+        assert lane["inserted"] == 0
+        assert lane["reseed"]["retired"] == count_before, (
+            "the delete was attempted, then undone"
+        )
+        assert lane["reseed"]["rolled_back"] is True
+        assert len(_seeded_rows(store)) == count_before
+        assert (record_path.read_text() if record_path.exists() else None) == record_before, (
+            "a rolled-back retirement must not be recorded as a reseed"
+        )
+
+
 def test_retirement_never_touches_live_rows_or_other_families(backfill, tmp_path):
     """The delete filters provenance AND family: live rows and renamed tags survive."""
     with Store(tmp_path / "s.sqlite") as store:
@@ -238,6 +368,69 @@ def test_retirement_never_touches_live_rows_or_other_families(backfill, tmp_path
         }
         live = rows[("g000", "home")]
         assert live["provenance"] == "live" and live["raw_probability"] == 0.9
+
+
+@pytest.fixture()
+def daily():
+    spec = importlib.util.spec_from_file_location(
+        "bullion_daily_retirement", ROOT / "scripts" / "daily.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_seeder_crash_is_rolled_back_before_the_tick_writes_anything(
+    backfill, daily, tmp_path, monkeypatch
+):
+    """The failure seam, not just the seeder: the tick must not flush a stray DELETE.
+
+    daily() swallows a seeder exception and carries on to write the lane's own
+    forecasts and receipts on the SAME connection. Without a rollback there, the
+    first of those commits flushes the seeder's uncommitted retirement and the
+    lane goes cold by accident rather than by decision.
+    """
+    db = tmp_path / "d.sqlite"
+    localdata = tmp_path / "localdata"
+    with Store(db) as store:
+        _seed_cfb_history(store)
+        backfill.seed_walk_forward_ml(store, leagues=("cfb",), localdata=localdata)
+        before = len(_seeded_rows(store))
+        assert before == 6
+
+    def dying_seed(store, deadline=None, localdata=None):
+        store.conn.execute(
+            "DELETE FROM forecast_snapshots WHERE provenance='walk_forward_seed'"
+        )
+        raise RuntimeError("seeder died after retiring, before re-seeding")
+
+    def later_write(*, league, day, store, **kwargs):
+        # Whatever the lane writes next lands on the SAME connection and
+        # commits: that is the write that would flush an un-rolled-back DELETE.
+        store.conn.commit()
+        return daily.LaneRun(lane=league.key, day=day, status="pre_cutoff_scan")
+
+    monkeypatch.setattr(daily, "seed_walk_forward_ml", dying_seed)
+    monkeypatch.setattr(daily, "run_lane", later_write)
+    code = daily.main(
+        [
+            "--league",
+            "cfb",
+            "--date",
+            "2026-10-04",
+            "--localdata",
+            str(localdata),
+            "--db",
+            str(db),
+        ]
+    )
+    assert code == 0
+    summary = json.loads((localdata / "_runs" / "daily_2026-10-04.json").read_text())
+    assert "error" in summary["seeded_ml"], "the failure is reported, not hidden"
+    with Store(db) as store:
+        assert len(_seeded_rows(store)) == before, (
+            "the tick's own commits must not flush the seeder's aborted retirement"
+        )
 
 
 def test_certifier_verdicts(backfill, tmp_path):

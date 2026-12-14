@@ -5,8 +5,8 @@ The walk-forward seeder is idempotent per ``(game_id, source)`` where
 ``dixon_coles``). That is exactly how commit f0f1bec left 3,254 stale rows
 behind: the engine's code changed, the tag did not, and the seeder saw the
 history as already covered. This module derives the generation fingerprint from
-the engine module's own code and constants, so the tag moves when — and only
-when — the model does.
+the engine module's own syntax tree — constants, branches, calls — with comments
+and docstrings stripped, so the tag moves when — and only when — the model does.
 
 The fingerprint is stored in the ADDITIVE ``forecast_snapshots.source_version``
 column and lives nowhere near ``Forecast.source``: the source family stays the
@@ -18,6 +18,7 @@ re-seed path and Store.retire_superseded_seed_generations for the retirement.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -32,11 +33,19 @@ from .models import LEAGUES, Sport
 #: engine module and its declared feature modules, in fixed order. A feature
 #: module drives the probabilities exactly as much as the engine does, so
 #: hashing only ``engines/*.py`` would leave a real blind spot (RT1-7).
+#: ``engines/__init__.py`` is listed for EVERY sport because it is not glue: it
+#: holds the shared fit (``fit_ratings``), the shrinkage prior and the sigma
+#: estimators every engine calls. Leaving it out left the f0f1bec blind spot
+#: open one door over — the prior could move and no lane's generation would.
 _LANE_FILES: Dict[Sport, List[str]] = {
-    Sport.BASKETBALL: ["engines/basketball.py", "basketball_features.py"],
-    Sport.FOOTBALL: ["engines/football.py", "football_features.py"],
-    Sport.HOCKEY: ["engines/nhl.py"],
-    Sport.SOCCER: ["engines/soccer.py"],
+    Sport.BASKETBALL: [
+        "engines/__init__.py",
+        "engines/basketball.py",
+        "basketball_features.py",
+    ],
+    Sport.FOOTBALL: ["engines/__init__.py", "engines/football.py", "football_features.py"],
+    Sport.HOCKEY: ["engines/__init__.py", "engines/nhl.py"],
+    Sport.SOCCER: ["engines/__init__.py", "engines/soccer.py"],
 }
 
 _LANE_FAMILY_ATTR: Dict[Sport, Tuple[object, str]] = {
@@ -58,16 +67,60 @@ def lane_family(league_key: str) -> str:
     return str(getattr(module, attr))
 
 
-def fingerprint_files(paths: List[Path], family: str) -> str:
-    """sha256 over file bytes in the given order, salted by the family constant.
+#: Nodes whose first string statement is a docstring, not code.
+_DOCSTRING_HOLDERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
-    Exposed at this seam so tests can pin sensitivity against real bytes
-    without rewriting repository files.
+
+def _strip_docstrings(tree: ast.AST) -> None:
+    for node in ast.walk(tree):
+        if not isinstance(node, _DOCSTRING_HOLDERS) or not node.body:
+            continue
+        first = node.body[0]
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            node.body = node.body[1:]
+
+
+def _semantic_digest(path: Path) -> bytes:
+    """The file's MEANING: its AST, with docstrings removed.
+
+    A comment, a docstring, a blank line and a pure reformat cannot change a
+    probability, so they must not move the generation. Hashing raw bytes made
+    them do exactly that: the comment-only clean-up in #102 retired and re-fitted
+    every lane for a non-model reason (2026-12-14: ncaa_m 15,570 rows, ita.1
+    2,199, nhl 1,526). Every change that CAN move a probability — a constant, a
+    branch, a call, an import — survives in the AST.
+
+    Line numbers are excluded (``include_attributes=False``) so that moving code
+    around inside a file does not read as a model change either. A file that no
+    longer parses falls back to its bytes: unparseable is not "unchanged", and
+    a syntax error should not let a lane keep measuring the old generation.
+    """
+    source = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return hashlib.sha256(source.encode("utf-8")).digest()
+    _strip_docstrings(tree)
+    return ast.dump(tree, annotate_fields=True, include_attributes=False).encode("utf-8")
+
+
+def fingerprint_files(paths: List[Path], family: str) -> str:
+    """sha256 over the files' semantic content, in the given order.
+
+    Salted by the family constant (a renamed family is a different segment, so
+    it must never share a generation) and by each file's name (a rename inside
+    the lane is a model change too). Exposed at this seam so tests can pin
+    sensitivity against real files without rewriting repository sources.
     """
     digest = hashlib.sha256()
     digest.update(f"family={family}\n".encode("utf-8"))
     for path in paths:
-        digest.update(path.read_bytes())
+        digest.update(f"file={path.name}\n".encode("utf-8"))
+        digest.update(_semantic_digest(path))
         digest.update(b"\x1e")
     return digest.hexdigest()[:12]
 

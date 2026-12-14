@@ -280,6 +280,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             seeded = seed_walk_forward_ml(store, deadline=deadline, localdata=localdata)
         except Exception as exc:  # noqa: BLE001 - isolation is the point
+            # A failed seeding pass may have left a generation retirement
+            # uncommitted (the seeder deletes before it re-seeds, and commits
+            # only when the replacement rows arrive). Roll it back here: the
+            # tick goes on to write forecasts and receipts, and any later
+            # commit would otherwise flush that delete on its own and leave
+            # the lane cold — which loosens every sample gate that reads it.
+            store.conn.rollback()
             seeded = {"error": f"{type(exc).__name__}: {exc}"}
         for league in select_leagues(args.league):
             lane_started_mono = time.monotonic()
