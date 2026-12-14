@@ -1,0 +1,1968 @@
+{
+ "arms": {
+  "A": "production calibration_observations (unfiltered)",
+  "B": "AND (provenance IS NULL OR provenance='live')"
+ },
+ "lanes": {
+  "cfb": {
+   "baseline_check": {
+    "beyond_0p01": 2,
+    "max_abs_delta": 0.09765392296008213,
+    "n": 6,
+    "within_1e_6": 4
+   },
+   "calibration_observations": {
+    "A_with_seeds": 7606,
+    "B_live_only": 60
+   },
+   "days": [
+    "2026-12-12"
+   ],
+   "eligible_leg_change_pct": 50.0,
+   "eligible_legs": {
+    "A": 2,
+    "B": 3
+   },
+   "lane": "cfb",
+   "material_by_preregistered_rule": true,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 1,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 6,
+      "B": 6
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "cfb|moneyline|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.18452141911109315,
+      "n_games": 3783,
+      "sufficient": true
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.1745741885136,
+      "n_games": 10,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "cfb|spread|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.293373693454,
+      "n_games": 10,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.293373693454,
+      "n_games": 10,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "cfb|total|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.27617969572629997,
+      "n_games": 10,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.27617969572629997,
+      "n_games": 10,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 1,
+   "receipt_legs": 6,
+   "research_only_days": {
+    "A": [
+     "2026-12-12"
+    ],
+    "B": [
+     "2026-12-12"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 1,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "eng.1": {
+   "baseline_check": {
+    "beyond_0p01": 18,
+    "max_abs_delta": 0.02286499999999997,
+    "n": 63,
+    "within_1e_6": 26
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 44,
+    "B": 44
+   },
+   "lane": "eng.1",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 28,
+      "B": 28
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 35,
+      "B": 35
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "eng.1|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "eng.1|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "eng.1|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 2,
+   "receipt_legs": 63,
+   "research_only_days": {
+    "A": [
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "esp.1": {
+   "baseline_check": {
+    "beyond_0p01": 9,
+    "max_abs_delta": 0.014561000000000046,
+    "n": 63,
+    "within_1e_6": 36
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 37,
+    "B": 37
+   },
+   "lane": "esp.1",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 7,
+      "B": 7
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 28,
+      "B": 28
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 28,
+      "B": 28
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "esp.1|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "esp.1|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "esp.1|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 3,
+   "receipt_legs": 63,
+   "research_only_days": {
+    "A": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "fra.1": {
+   "baseline_check": {
+    "beyond_0p01": 18,
+    "max_abs_delta": 0.023897,
+    "n": 63,
+    "within_1e_6": 36
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 45,
+    "B": 45
+   },
+   "lane": "fra.1",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 7,
+      "B": 7
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 35,
+      "B": 35
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 21,
+      "B": 21
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "fra.1|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "fra.1|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "fra.1|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 3,
+   "receipt_legs": 63,
+   "research_only_days": {
+    "A": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "ger.1": {
+   "baseline_check": {
+    "beyond_0p01": 3,
+    "max_abs_delta": 0.011382000000000003,
+    "n": 63,
+    "within_1e_6": 36
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 40,
+    "B": 40
+   },
+   "lane": "ger.1",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 7,
+      "B": 7
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 35,
+      "B": 35
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 21,
+      "B": 21
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "ger.1|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ger.1|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ger.1|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 3,
+   "receipt_legs": 63,
+   "research_only_days": {
+    "A": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "ita.1": {
+   "baseline_check": {
+    "beyond_0p01": 3,
+    "max_abs_delta": 0.011137000000000008,
+    "n": 56,
+    "within_1e_6": 32
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 36,
+    "B": 36
+   },
+   "lane": "ita.1",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 7,
+      "B": 7
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 21,
+      "B": 21
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 28,
+      "B": 28
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "ita.1|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ita.1|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ita.1|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 3,
+   "receipt_legs": 56,
+   "research_only_days": {
+    "A": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "nba": {
+   "baseline_check": {
+    "beyond_0p01": 18,
+    "max_abs_delta": 0.010863532523928021,
+    "n": 168,
+    "within_1e_6": 112
+   },
+   "calibration_observations": {
+    "A_with_seeds": 3494,
+    "B_live_only": 438
+   },
+   "days": [
+    "2026-12-10",
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": -4.166666666666667,
+   "eligible_legs": {
+    "A": 48,
+    "B": 46
+   },
+   "lane": "nba",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 4,
+    "B_only_eligible_to_blocked": 6
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-10",
+     "legs_scored": {
+      "A": 78,
+      "B": 78
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 6,
+      "B": 6
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 48,
+      "B": 48
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 36,
+      "B": 36
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "nba|moneyline|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.21635106579212005,
+      "n_games": 1601,
+      "sufficient": true
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.24358535824936986,
+      "n_games": 73,
+      "sufficient": true
+     },
+     "segment_days": 0
+    },
+    "nba|spread|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.24978338411256162,
+      "n_games": 73,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.24978338411256162,
+      "n_games": 73,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "nba|total|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.2663195031977808,
+      "n_games": 73,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2663195031977808,
+      "n_games": 73,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 4,
+   "receipt_legs": 168,
+   "research_only_days": {
+    "A": [
+     "2026-12-10"
+    ],
+    "B": [
+     "2026-12-10"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 1,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 4,
+     "B_only_eligible_to_blocked": 6
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "ncaa_m": {
+   "baseline_check": {
+    "beyond_0p01": 326,
+    "max_abs_delta": 0.07976139866214005,
+    "n": 1082,
+    "within_1e_6": 744
+   },
+   "calibration_observations": {
+    "A_with_seeds": 18288,
+    "B_live_only": 2782
+   },
+   "days": [
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 157,
+    "B": 157
+   },
+   "lane": "ncaa_m",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 34,
+    "B_only_eligible_to_blocked": 29
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-09",
+     "legs_scored": {
+      "A": 222,
+      "B": 222
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-10",
+     "legs_scored": {
+      "A": 88,
+      "B": 88
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 84,
+      "B": 84
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 528,
+      "B": 528
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 160,
+      "B": 160
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "ncaa_m|moneyline|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.1852729333826415,
+      "n_games": 8100,
+      "sufficient": true
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.21918485857553316,
+      "n_games": 347,
+      "sufficient": true
+     },
+     "segment_days": 0
+    },
+    "ncaa_m|spread|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.25715923966590226,
+      "n_games": 491,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.25715923966590226,
+      "n_games": 491,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ncaa_m|total|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.2518601877619087,
+      "n_games": 493,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2518601877619087,
+      "n_games": 493,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 5,
+   "receipt_legs": 1082,
+   "research_only_days": {
+    "A": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 22,
+     "B_only_eligible_to_blocked": 34
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 34,
+     "B_only_eligible_to_blocked": 29
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "ncaa_w": {
+   "baseline_check": {
+    "beyond_0p01": 48,
+    "max_abs_delta": 0.15448499999999998,
+    "n": 138,
+    "within_1e_6": 88
+   },
+   "calibration_observations": {
+    "A_with_seeds": 15530,
+    "B_live_only": 92
+   },
+   "days": [
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 55,
+    "B": 55
+   },
+   "lane": "ncaa_w",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-09",
+     "legs_scored": {
+      "A": 26,
+      "B": 26
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-10",
+     "legs_scored": {
+      "A": 40,
+      "B": 40
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 26,
+      "B": 26
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 46,
+      "B": 46
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "ncaa_w|moneyline|full_game|espn_bpi": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.07536749999999999,
+      "n_games": 19,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.07536749999999999,
+      "n_games": 19,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "ncaa_w|spread|full_game|espn_bpi": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.2535206366936296,
+      "n_games": 27,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2535206366936296,
+      "n_games": 27,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 4,
+   "receipt_legs": 138,
+   "research_only_days": {
+    "A": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "nfl": {
+   "baseline_check": {
+    "beyond_0p01": 14,
+    "max_abs_delta": 0.018899927313679316,
+    "n": 84,
+    "within_1e_6": 56
+   },
+   "calibration_observations": {
+    "A_with_seeds": 1922,
+    "B_live_only": 102
+   },
+   "days": [
+    "2026-12-10",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 29.41176470588235,
+   "eligible_legs": {
+    "A": 51,
+    "B": 66
+   },
+   "lane": "nfl",
+   "material_by_preregistered_rule": true,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 17,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": true
+     },
+     "day": "2026-12-10",
+     "legs_scored": {
+      "A": 6,
+      "B": 6
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": true
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 78,
+      "B": 78
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "nfl|moneyline|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.22963393113831612,
+      "n_games": 919,
+      "sufficient": true
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2536932019410588,
+      "n_games": 17,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "nfl|spread|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.28216538327264706,
+      "n_games": 17,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.28216538327264706,
+      "n_games": 17,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "nfl|total|full_game|empirical_score": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.26571640613311764,
+      "n_games": 17,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.26571640613311764,
+      "n_games": 17,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 2,
+   "receipt_legs": 84,
+   "research_only_days": {
+    "A": [
+     "2026-12-10",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-10",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 17,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "nhl": {
+   "baseline_check": {
+    "beyond_0p01": 36,
+    "max_abs_delta": 0.03056845556963783,
+    "n": 210,
+    "within_1e_6": 70
+   },
+   "calibration_observations": {
+    "A_with_seeds": 12090,
+    "B_live_only": 528
+   },
+   "days": [
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-11",
+    "2026-12-12",
+    "2026-12-13"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 90,
+    "B": 90
+   },
+   "lane": "nhl",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 3,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-09",
+     "legs_scored": {
+      "A": 18,
+      "B": 18
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-10",
+     "legs_scored": {
+      "A": 66,
+      "B": 66
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-11",
+     "legs_scored": {
+      "A": 24,
+      "B": 24
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-12",
+     "legs_scored": {
+      "A": 78,
+      "B": 78
+     }
+    },
+    {
+     "calibration_is_cold": {
+      "A": false,
+      "B": false
+     },
+     "day": "2026-12-13",
+     "legs_scored": {
+      "A": 24,
+      "B": 24
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "nhl|moneyline|full_game|nhl_poisson": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.24040386531370522,
+      "n_games": 5869,
+      "sufficient": true
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.23187510228067046,
+      "n_games": 88,
+      "sufficient": true
+     },
+     "segment_days": 0
+    },
+    "nhl|spread|full_game|nhl_poisson": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.2820558262575795,
+      "n_games": 88,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2820558262575795,
+      "n_games": 88,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "nhl|total|full_game|nhl_poisson": {
+     "A": {
+      "beats_book": null,
+      "brier": 0.2525555085380227,
+      "n_games": 88,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": 0.2525555085380227,
+      "n_games": 88,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 5,
+   "receipt_legs": 210,
+   "research_only_days": {
+    "A": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ],
+    "B": [
+     "2026-12-09",
+     "2026-12-10",
+     "2026-12-11",
+     "2026-12-12",
+     "2026-12-13"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 3,
+     "B_only_eligible_to_blocked": 3
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 3,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "uefa.champions": {
+   "baseline_check": {
+    "beyond_0p01": 19,
+    "max_abs_delta": 0.032763999999999904,
+    "n": 63,
+    "within_1e_6": 36
+   },
+   "calibration_observations": {
+    "A_with_seeds": 0,
+    "B_live_only": 0
+   },
+   "days": [
+    "2026-12-09"
+   ],
+   "eligible_leg_change_pct": 0.0,
+   "eligible_legs": {
+    "A": 43,
+    "B": 43
+   },
+   "lane": "uefa.champions",
+   "material_by_preregistered_rule": false,
+   "non_positive_expected_value_star": {
+    "A_only_blocked_to_eligible": 0,
+    "B_only_eligible_to_blocked": 0
+   },
+   "per_day": [
+    {
+     "calibration_is_cold": {
+      "A": true,
+      "B": true
+     },
+     "day": "2026-12-09",
+     "legs_scored": {
+      "A": 63,
+      "B": 63
+     }
+    }
+   ],
+   "per_segment_brier": {
+    "uefa.champions|moneyline|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "uefa.champions|spread|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    },
+    "uefa.champions|total|full_game|dixon_coles": {
+     "A": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "B": {
+      "beats_book": null,
+      "brier": null,
+      "n_games": 0,
+      "sufficient": false
+     },
+     "segment_days": 0
+    }
+   },
+   "receipt_days": 1,
+   "receipt_legs": 63,
+   "research_only_days": {
+    "A": [
+     "2026-12-09"
+    ],
+    "B": [
+     "2026-12-09"
+    ]
+   },
+   "research_only_flip": false,
+   "transitions": {
+    "brier_above_lane_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "calibration_not_sufficient_for_accas": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "edge_above_sanity_cap": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "non_positive_expected_value_but_model_uncertain": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "price_outside_ticket_band": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_insufficient_sample": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "prior_roi_not_positive": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    },
+    "worse_than_book": {
+     "A_only_blocked_to_eligible": 0,
+     "B_only_eligible_to_blocked": 0
+    }
+   },
+   "uncalibrated_legs": 0
+  },
+  "wnba": {
+   "lane": "wnba",
+   "receipt_days": 0,
+   "receipt_legs": 0,
+   "verdict": "missing: no receipt candidate pool"
+  }
+ },
+ "material": true,
+ "material_lanes": [
+  "nfl",
+  "cfb"
+ ],
+ "materiality_rule": "any lane with |eligible-leg change| > 10% OR any research_only flip",
+ "schema_version": "bullion.gate_leak_audit"
+}

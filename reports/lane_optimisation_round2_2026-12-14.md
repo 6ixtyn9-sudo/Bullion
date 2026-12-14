@@ -69,13 +69,29 @@ publishes fixture-key hashes and point estimates so any reviewer's warehouse can
 
 | quantity | round 1 | your run | Δ | tolerance |
 |---|---|---|---|---|
-| nhl finals (db) | 5,892 | PENDING | PENDING | ±0 |
-| ncaa_m finals (db) | 8,169 | PENDING | PENDING | ±0 |
-| ncaa_w finals (db) | 7,864 | PENDING | PENDING | ±0 |
-| cfb finals (db) | 3,802 | PENDING | PENDING | ±0 |
-| nhl OT-decided share | 22.28% | PENDING | PENDING | ±0.5pp |
-| OT home-win share (train split) | 0.5129 | PENDING | PENDING | ±0.005 |
-| seeded ML rows (all lanes) | 55,864 | PENDING | PENDING | ±1% |
+| nhl finals (db) | 5,892 | 5,892 | 0 | ±0 — **in tolerance** |
+| ncaa_m finals (db) | 8,169 | 8,169 | 0 | ±0 — **in tolerance** |
+| ncaa_w finals (db) | 7,864 | 7,864 | 0 | ±0 — **in tolerance** |
+| cfb finals (db) | 3,802 | 3,802 | 0 | ±0 — **in tolerance** |
+| nhl OT-decided share | 22.28% | 22.2845% | +0.0045pp | ±0.5pp — **in tolerance** |
+| OT home-win share (train split) | 0.5129 | 0.512381 | −0.00052 | ±0.005 — **in tolerance** |
+| seeded ML rows (all lanes) | 55,864 | 55,118 | −746 (−1.34%) | ±1% — **OUT OF TOLERANCE: finding below** |
+
+**The seeded-rows finding.** The warehouse file is unchanged since `06:50Z` — BEFORE round 1's
+commands ran (`07:20–08:05Z`) — so today's counts were also round 1's counts. On this warehouse,
+`provenance='walk_forward_seed' AND market='moneyline'` is exactly **55,118** (all seeded rows are
+moneyline, so every market filter agrees). Five of round-1's six committed manifest figures
+reproduce exactly (+0: nhl 11,562, cfb 7,548, ncaa_w 15,602, nba 3,056, nfl 1,820); `ncaa_m` is
+**15,530**, not the 12,276 its manifest table printed — the manifest's own snapshot
+(`counts.forecast_snapshots = 55,399` at `06:48:04Z`) was taken before that run's scoreboard sweep
+and seeding completed (db totals rose to 28,306 games / 60,275 forecast rows by `06:50Z`), so the
+committed manifest table documented a mid-run count as if it were final. Round 1's headline
+**55,864 matches no query on this warehouse** (55,118 seeded; 51,864 = the manifest table's own
+per-lane sum; 56,334/56,679 with live rows included): it is internally inconsistent with round 1's
+own §12.17 table by exactly 4,000, and is **downgraded to unverified** — most plausibly a stale or
+mis-summed aggregate. **No round-1 §6 verdict changes**: the eight counterfactual verdicts were
+computed from per-fixture paired JSONLs (re-derived below with matching point estimates), not from
+this headline. The corrected scale claim: **55,118 seeded ML rows**, `ncaa_m` final figure 15,530.
 
 Populations: "finals" = `games` rows with `status='final'` and both scores non-null, per league (the
 same population the round-1 manifests reported as *db finals*). "OT-decided share" = OT finals /

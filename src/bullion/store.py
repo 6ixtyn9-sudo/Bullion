@@ -30,6 +30,28 @@ from .models import (
 #: early (e.g. an abandoned/rescheduled event).
 RESULT_AVAILABLE_AFTER_HOURS = 3
 
+#: Phase-B gate-leak fix (round 2, pre-registered 2026-12-14 in
+#: reports/lane_optimisation_round2_2026-12-14.md §4/§5): ``scripts/backfill.py``
+#: seeds thousands of ``provenance='walk_forward_seed'`` replay rows into
+#: ``forecast_snapshots``. Those rows are fit-training evidence, not settled
+#: live observations, but with no provenance filter here they entered the
+#: per-lane calibration and moved Brier and sufficiency enough to flip EV
+#: gating and change ticket supply with zero engine edits (measured: nfl
+#: eligible legs 51→66 (+29.4%), cfb 2→3 (+50%, [LOW SAMPLE] n=6 pool)).
+#: Default: seeded rows are excluded from calibration. FLIPPING THIS CONSTANT
+#: IS A DELIBERATE, PRE-REGISTERED EXPERIMENT — never a side effect of running
+#: a backfill. Unseeded warehouses are unaffected either way (nothing to
+#: filter).
+CALIBRATION_INCLUDES_SEEDED_ROWS = False
+
+#: Forward-only effective date for the exclusion above (``MODEL_FADE_FROM``
+#: style): calibration as of days BEFORE this date keeps the old behaviour
+#: (seeded rows included) so every committed receipt still reproduces
+#: byte-for-byte; days on/after it exclude seeded rows. Newest receipt day at
+#: fix time was 2026-12-13, so no existing receipt is re-decided. No receipt is
+#: ever rewritten.
+CALIBRATION_SEEDED_ROWS_FADE_FROM = "2026-12-14"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
     game_id TEXT PRIMARY KEY,
@@ -861,15 +883,26 @@ class Store:
     def calibration_observations(
         self, league: str, as_of_utc: str
     ) -> List[Dict[str, Any]]:
-        """Settled forecast rows visible at ``as_of`` (result delay respected)."""
+        """Settled forecast rows visible at ``as_of`` (result delay respected).
+
+        Seeded replay rows (``provenance='walk_forward_seed'``) are excluded
+        from ``CALIBRATION_SEEDED_ROWS_FADE_FROM`` onward — see the constant's
+        docstring. Before that date the historical behaviour stands so committed
+        receipts replay byte-for-byte.
+        """
         cutoff = utc_minus_hours(as_of_utc, RESULT_AVAILABLE_AFTER_HOURS)
+        include_seeded = CALIBRATION_INCLUDES_SEEDED_ROWS or str(
+            as_of_utc)[:10] < CALIBRATION_SEEDED_ROWS_FADE_FROM
+        provenance_filter = "" if include_seeded else (
+            " AND (f.provenance IS NULL OR f.provenance = 'live')"
+        )
         rows = self.conn.execute(
-            """
+            f"""
             SELECT f.*, g.scheduled_utc, g.home_score, g.away_score, g.status,
                    g.overtime_periods, g.periods_json
             FROM forecast_snapshots f JOIN games g ON g.game_id = f.game_id
             WHERE f.league = ? AND g.status = 'final' AND g.home_score IS NOT NULL
-              AND g.scheduled_utc <= ?
+              AND g.scheduled_utc <= ?{provenance_filter}
             """,
             (league, cutoff),
         ).fetchall()
