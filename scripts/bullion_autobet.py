@@ -23,7 +23,8 @@ Selection (dynamic, walk-forward, nothing hard-coded):
   combined <= MAX_COMBINED, legs < MAX_LEGS, every leg frozen before earliest tip.
 
   Three cards so ledger can tell hypotheses apart:
-    MODEL  top claimed edge, up to 5 legs
+    MODEL  top model confidence after subtracting the cell's realised edge, up to 5 legs
+             (raw claimed edge before MODEL_FADE_FROM, so past receipts reproduce)
     BANKER 3 favourites market 60%+
     EDGE   only legs clearing the bar; no bet until a cell has proven an edge (z>=3)
 
@@ -72,6 +73,14 @@ FREEZES: Tuple[Tuple[str, str], ...] = (
     ("late", "late_freeze_hour"),
 )
 BANKER_MIN_P = 0.60
+# MODEL used to rank on raw claimed edge (p - p_market), which never looked at
+# results: a lane/market that kept losing kept getting picked as long as the
+# model stayed confident. From MODEL_FADE_FROM it ranks on the same shrunk
+# realised edge EDGE already uses, so a cell that has lost to the market has
+# its probability pulled down and its legs sink in the order.
+# Forward-only: dates before this keep the old ranking so every committed
+# receipt still reproduces and no already-placed ticket is rewritten.
+MODEL_FADE_FROM = "2026-12-14"
 # Autobet paper bank — mirrors per-lane daily_pct 25% (src/bullion/tickets.py LIVE_STAKE_* )
 AUTOBET_STAKE_MODE = "daily_pct"
 AUTOBET_STAKE_FRAC = 0.25
@@ -183,6 +192,19 @@ def adjusted_value(leg: dict, stat: Optional[CellStat]) -> Tuple[float, float]:
         return leg["p_market"], leg["p_market"] * leg["price"] - 1.0
     p_adj = min(0.99, max(0.01, leg["p_market"] + stat.class_edge_pp / 100.0))
     return p_adj, p_adj * leg["price"] - 1.0
+
+
+def model_value(leg: dict, stat: Optional[CellStat]) -> float:
+    """Model EV after subtracting how far this lane/market cell has beaten the market.
+
+    The adjustment is the shrunk realised edge (0.0 below _MIN_CELL_LEGS), so a
+    cold-start cell keeps its raw model confidence and a cell with a negative
+    record has its legs pushed down the MODEL order.
+    """
+    if stat is None:
+        return leg["p"] * leg["price"] - 1.0
+    p = min(0.99, max(0.01, leg["p"] + stat.class_edge_pp / 100.0))
+    return p * leg["price"] - 1.0
 
 
 def _pick_line(line: Any, market: str, selection: str) -> Optional[float]:
@@ -316,7 +338,7 @@ class CardSpec:
 
 CARDS = (
     CardSpec("edge", "EDGE", "only legs whose lane/market has proven an edge over the market; otherwise no bet"),
-    CardSpec("model", "MODEL", "the model's most confident calls, one per game, up to 5 legs, combined odds \u2264 5.00", min_legs=2),
+    CardSpec("model", "MODEL", "the model's most confident calls, tempered by each lane/market's realised edge, one per game, up to 5 legs, combined odds \u2264 5.00", min_legs=2),
     CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3, min_legs=2),
 )
 
@@ -327,7 +349,13 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
     if spec.key == "edge":
         threshold, rank, keep = a * rule.min_ev, (lambda leg: -leg["ev"]), (lambda leg: True)
     elif spec.key == "model":
-        threshold, rank, keep = None, (lambda leg: -leg["edge"]), (lambda leg: True)
+        threshold, keep = None, (lambda leg: True)
+        if any(str(leg.get("date") or "") >= MODEL_FADE_FROM for leg in legs):
+            for leg in legs:
+                leg["model_ev"] = model_value(leg, stats.get((leg["league"], leg["market"])))
+            rank = lambda leg: -leg["model_ev"]  # noqa: E731
+        else:
+            rank = lambda leg: -leg["edge"]  # noqa: E731
     else:
         threshold, rank, keep = None, (lambda leg: -leg["p_market"]), (lambda leg: leg["p_market"] >= BANKER_MIN_P)
     best_per_game: Dict[str, dict] = {}
