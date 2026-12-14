@@ -235,14 +235,18 @@ def test_a_published_card_beats_a_later_pre_cutoff_scan(tmp_path):
     locks = _locks(tmp_path)
     assert len(locks) == 1, "one day, one lock"
     before = locks[0].read_bytes()
-    expected = (
-        "already_frozen_no_bet" if locks[0].name.endswith("_no_bet.json") else "already_frozen"
-    )
+    is_pass = locks[0].name.endswith("_no_bet.json")
 
     # An earlier instant than the cutoff, on a day that is already published.
     second = _run_lane(tmp_path, board, as_of="2026-11-28T09:00:00Z")
-    assert second.status == expected
-    assert second.cutoff_utc is None, "a locked day is not re-cut"
+    if is_pass:
+        # A pass is revisable while the day still has fixtures to tip (#82): this
+        # tick asks again and is refused by the cutoff, not by the lock, and the
+        # earlier verdict stays on disk untouched.
+        assert second.status == "pre_cutoff_scan"
+    else:
+        assert second.status == "already_frozen"
+        assert second.cutoff_utc is None, "a locked day is not re-cut"
     assert locks[0].read_bytes() == before, "write-once: the lock is never rotated"
     # finish() still ran: settlement and coverage both landed.
     assert (tmp_path / "nhl" / "auto_tickets_performance.json").exists()
