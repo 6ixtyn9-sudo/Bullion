@@ -709,3 +709,120 @@ def test_core_odds_url_points_at_the_core_feed_not_the_scoreboard():
         "https://sports.core.api.espn.com/"
     )
     assert "/basketball/leagues/womens-college-basketball/events/401906084/competitions/401906084/odds" in url
+
+
+# ---------------------------------------------------------------------------
+# Slate census: coverage measured on the fixtures in hand (2026-12-14)
+# ---------------------------------------------------------------------------
+
+
+def _census_game(game_id: str, status=None) -> object:
+    from bullion.models import Game, Status
+
+    return Game(
+        game_id=game_id,
+        league="eng.1",
+        season="2026",
+        home_team_id="h",
+        away_team_id="a",
+        home_name="Home",
+        away_name="Away",
+        scheduled_utc="2026-12-14T20:00:00Z",
+        status=Status.SCHEDULED if status is None else status,
+    )
+
+
+def _census_quote(game_id: str, market="moneyline", **kwargs) -> object:
+    from bullion.models import BookQuote
+
+    payload = dict(
+        game_id=game_id,
+        book="DraftKings",
+        market=market,
+        observed_utc="2026-12-14T12:00:00Z",
+        side_prices={"home": 2.0, "away": 1.9, "draw": 3.4},
+        pre_match=True,
+    )
+    payload.update(kwargs)
+    return BookQuote(**payload)
+
+
+def test_slate_census_counts_the_fixtures_in_hand():
+    from bullion.espn import slate_coverage
+
+    games = [_census_game(f"g{i}") for i in range(4)]
+    quotes = [_census_quote("g0"), _census_quote("g1"), _census_quote("g2", market="total")]
+    census = slate_coverage(games, quotes, three_way=True)
+    assert census["moneyline"] == {"offered": 4, "priced": 2, "coverage": 0.5}
+    assert census["total"] == {"offered": 4, "priced": 1, "coverage": 0.25}
+    assert census["spread"]["priced"] == 0
+
+
+def test_slate_census_ignores_what_is_not_evidence():
+    """Post-tip, predictor-only, drawless three-way and settled games never count."""
+    from bullion.espn import slate_coverage
+    from bullion.models import Status
+
+    games = [
+        _census_game("g0"),
+        _census_game("g1"),
+        _census_game("g2"),
+        _census_game("g3", status=Status.FINAL),
+    ]
+    quotes = [
+        _census_quote("g0"),
+        _census_quote("g1", pre_match=False),
+        _census_quote("g2", provider="espn_predictor"),
+        _census_quote("g3", pre_match=False),
+    ]
+    census = slate_coverage(games, quotes, three_way=True)
+    assert census["moneyline"] == {"offered": 3, "priced": 1, "coverage": 0.3333}
+
+
+def test_a_two_way_moneyline_does_not_price_a_drawing_league():
+    from bullion.espn import slate_coverage
+
+    games = [_census_game("g0")]
+    quote = _census_quote("g0", side_prices={"home": 2.0, "away": 1.9})
+    assert slate_coverage(games, [quote], three_way=True)["moneyline"]["priced"] == 0
+    assert slate_coverage(games, [quote], three_way=False)["moneyline"]["priced"] == 1
+
+
+def test_slate_admission_refuses_a_single_parsed_row():
+    """Three observations, not three fixtures — and never one lone price."""
+    from bullion.espn import slate_admission
+
+    # One fixture priced across three markets: three observations, admitted.
+    one_game_three_markets = {
+        "moneyline": {"offered": 1, "priced": 1, "coverage": 1.0},
+        "spread": {"offered": 1, "priced": 1, "coverage": 1.0},
+        "total": {"offered": 1, "priced": 1, "coverage": 1.0},
+    }
+    assert slate_admission(one_game_three_markets) == frozenset(
+        {"moneyline", "spread", "total"}
+    )
+
+    # One fixture priced in one market: a feed glitch is indistinguishable.
+    lone_row = {
+        "moneyline": {"offered": 1, "priced": 1, "coverage": 1.0},
+        "spread": {"offered": 1, "priced": 0, "coverage": 0.0},
+        "total": {"offered": 1, "priced": 0, "coverage": 0.0},
+    }
+    assert slate_admission(lone_row) == frozenset()
+
+    # Coverage below the bar is refused however many rows were parsed.
+    thin = {
+        "moneyline": {"offered": 6, "priced": 1, "coverage": 0.1667},
+        "total": {"offered": 6, "priced": 1, "coverage": 0.1667},
+    }
+    assert slate_admission(thin) == frozenset()
+
+
+def test_slate_admission_keeps_the_bar_at_exactly_half():
+    from bullion.espn import slate_admission
+
+    census = {
+        "spread": {"offered": 4, "priced": 2, "coverage": 0.5},
+        "total": {"offered": 4, "priced": 2, "coverage": 0.5},
+    }
+    assert slate_admission(census) == frozenset({"spread", "total"})

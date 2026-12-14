@@ -91,6 +91,73 @@ def report_age_hours(path: Path) -> Optional[float]:
     return (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0
 
 
+def report_captured_day(path: Path, *, today: Optional[str] = None) -> Optional[str]:
+    """The SAST day a committed report describes, or ``None`` when unusable.
+
+    ``captured_utc`` is authoritative when there is no ``sast_day``; the day is
+    read in SAST because that is the calendar every lane and receipt uses.
+    """
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    day = report.get("sast_day")
+    if isinstance(day, str) and day:
+        return day
+    captured = report.get("captured_utc")
+    if not captured:
+        return None
+    try:
+        stamp = parse_utc(str(captured))
+    except (TypeError, ValueError):
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+
+        return stamp.astimezone(ZoneInfo("Africa/Johannesburg")).strftime("%Y-%m-%d")
+    except Exception:  # noqa: BLE001 - a missing tzdb must not stop a probe
+        return None
+
+
+def refresh_needed(
+    path: Path,
+    max_age_hours: float,
+    *,
+    now: Optional[datetime] = None,
+) -> tuple:
+    """``(needed, reason)`` for a committed report, judged by AGE and by DAY.
+
+    Age alone was not enough. On 2026-12-14 the committed report was 23.4h old —
+    comfortably inside the 30h window — but it had been captured at 19:50Z the
+    previous evening, when one Premier League and two LaLiga fixtures were still
+    unstarted. The window called it fresh, the sample floor then refused the
+    lane, and two leagues holding six and five priced fixtures went
+    ``research_only`` for the whole day.
+
+    Coverage evidence carries a date, not only an age: a report captured before
+    today's fixtures existed cannot describe today's fixtures. So the report is
+    only "nothing to refresh" when it is BOTH young enough and from today.
+    """
+    age_hours = report_age_hours(path)
+    if age_hours is None:
+        return True, "absent or unreadable"
+    instant = now or datetime.now(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+
+        today = instant.astimezone(ZoneInfo("Africa/Johannesburg")).strftime("%Y-%m-%d")
+    except Exception:  # noqa: BLE001 - fall back to UTC rather than refuse
+        today = instant.strftime("%Y-%m-%d")
+    day = report_captured_day(path, today=today)
+    if day is not None and day != today:
+        return True, f"captured for {day}, not {today} ({age_hours:.1f}h old)"
+    if age_hours >= max_age_hours:
+        return True, f"{age_hours:.1f}h old"
+    return False, f"captured {age_hours:.1f}h ago on {day or today}"
+
+
 def _paths(value: Any, prefix: str = "", limit: int = MAX_PATHS) -> List[str]:
     """Dotted paths of one targeted subtree, in payload order, capped by count."""
     out: List[str] = []
@@ -657,15 +724,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not out_path.is_absolute():
         out_path = ROOT / out_path
     if args.refresh_if_stale is not None:
-        age_hours = report_age_hours(out_path)
-        if age_hours is not None and age_hours < args.refresh_if_stale:
-            print(
-                f"[probe] {out_path} captured {age_hours:.1f}h ago "
-                f"(< {args.refresh_if_stale:g}h): nothing to refresh"
-            )
+        needed, detail = refresh_needed(out_path, args.refresh_if_stale)
+        if not needed:
+            print(f"[probe] {out_path} {detail}: nothing to refresh")
             return 0
-        reason = "absent or unreadable" if age_hours is None else f"{age_hours:.1f}h old"
-        print(f"[probe] committed report is {reason}: capturing fresh evidence")
+        print(f"[probe] committed report is {detail}: capturing fresh evidence")
 
     if args.date:
         first_day = datetime.strptime(args.date, "%Y-%m-%d").date()

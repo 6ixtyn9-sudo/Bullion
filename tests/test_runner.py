@@ -398,7 +398,39 @@ def test_summary_pickcenter_prices_a_game_when_scoreboard_odds_are_empty(tmp_pat
     assert all(gap["reason"] != "no pre-tip quote for forecast" for gap in gaps_for_e0)
 
 
-def test_probe_report_without_sample_size_cannot_unlock_tickets(tmp_path):
+class BareOddsEspn(FakeEspn):
+    """The live 2026-11-26 shape: a scoreboard with an empty odds array."""
+
+    def __call__(self, url: str):
+        self.calls.append(url)
+        if "/summary?event=" in url:
+            return summary(event_id="final1", home="h1", away="a1", home_score="4", away_score="1")
+        return _bare_scoreboard()
+
+
+def _thin_probe() -> dict:
+    """The 2026-12-14 probe shape: real prices, a sample too small to measure."""
+    report = _probe_report()
+    for entry in report["leagues"]["nhl"]["coverage"]["named_book_pre_tip"].values():
+        entry["status"] = "insufficient_sample"
+        entry["sample_size"] = 1
+        entry["event_coverage"] = 1.0
+    return report
+
+
+def test_a_probe_that_cannot_measure_cannot_unlock_an_unpriced_slate(tmp_path):
+    """The probe number alone is never a measurement — rewritten 2026-12-14.
+
+    The earlier version of this test removed ``sample_size``/``status`` from the
+    probe and required ``frozen_no_bet`` while the fixture slate was fully
+    priced. That assertion merged two different facts: "the probe measured
+    nothing" and "this lane has nothing priced today". The live failure of
+    2026-12-14 was the first without the second — eng.1 and esp.1 held six and
+    five priced fixtures and still priced nothing for a whole day — so a lane
+    now asks its own slate. What must not change is the sense in which a probe
+    with no measurement is still not evidence: with no priced slate, nothing
+    unlocks.
+    """
     legacy = _probe_report()
     for entry in legacy["leagues"]["nhl"]["coverage"]["named_book_pre_tip"].values():
         entry.pop("sample_size")
@@ -410,7 +442,7 @@ def test_probe_report_without_sample_size_cannot_unlock_tickets(tmp_path):
             day=DAY,
             store=store,
             localdata=tmp_path,
-            client=EspnClient(fetch=FakeEspn()),
+            client=EspnClient(fetch=BareOddsEspn()),
             as_of_utc="2026-11-28T17:15:00Z",
             probe_report=legacy,
         )
@@ -418,6 +450,125 @@ def test_probe_report_without_sample_size_cannot_unlock_tickets(tmp_path):
     assert run.ticket_markets == []
     assert "espn_probe_coverage_insufficient_sample" in run.reason
     assert not (tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json").exists()
+    # The refusal says what it looked at, so "the probe was thin" can never
+    # again be mistaken for "the slate was unpriced".
+    assert "probe.slate_census_refused" in [gap.field for gap in run.gaps]
+
+
+def test_one_priced_fixture_is_not_a_measurement_until_three_markets_agree(tmp_path):
+    """The floor counts observations, not fixtures — and still bites.
+
+    A census has no sampling error, so a one-fixture slate is a complete
+    measurement of that fixture. But a single parsed row is also what a feed
+    glitch looks like, so three priced (fixture, market) observations are
+    required — the probe's own floor of three, applied to what a census can
+    actually count.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        run = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_thin_probe(),
+        )
+    # Four fixtures priced in three markets each is twelve observations.
+    assert sum(m["priced"] for m in run.slate_coverage.values()) == 12
+
+
+def test_a_pass_is_superseded_by_a_placement_once_the_prices_arrive(tmp_path):
+    """The 2026-12-14 shape: pass early on bad evidence, price later on good.
+
+    eng.1 and esp.1 were passed at 19:15Z under a probe sample taken the
+    previous evening. A fresh probe at 19:43Z showed six and five pre-match
+    events at 100% coverage — and every later tick was still refused by the
+    no-bet file. A pass is not a placement: while fixtures remain to tip, the
+    day may still be priced, and the old verdict is kept beside the new one.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        # 17:15Z: past the cutoff, with no prices on the board at all.
+        first = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=BareOddsEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_thin_probe(),
+        )
+        assert first.status == "frozen_no_bet"
+        passed = tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json"
+        assert passed.exists()
+        passed_bytes = passed.read_bytes()
+
+        # 17:30Z: still before the 18:00Z first tip, and the prices are there.
+        second = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:30:00Z",
+            probe_report=_thin_probe(),
+        )
+
+    assert second.status == "frozen_ticket", "a pass must not outlive its evidence"
+    decision = tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json"
+    assert decision.exists()
+    assert json.loads(decision.read_text())["ticket_decision"]["supersedes_no_bet"] is True
+    assert "slate.pass_superseded" in [gap.field for gap in second.gaps]
+
+    # The pass is not deleted and not rewritten: it is kept, dated, beside it.
+    superseded = sorted((tmp_path / "nhl").glob(f"auto_tickets_{DAY}_no_bet.superseded-*.json"))
+    assert len(superseded) == 1
+    assert superseded[0].read_bytes() == passed_bytes
+    assert not passed.exists(), "one active receipt per day"
+
+    # And a third tick cannot touch the placement.
+    with Store(tmp_path / "db.sqlite") as store:
+        third = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:45:00Z",
+            probe_report=_thin_probe(),
+        )
+    assert third.status == "already_frozen"
+
+
+def test_a_thin_probe_sample_does_not_dark_a_priced_slate(tmp_path):
+    """A sample of one cannot speak for a slate that is fully priced.
+
+    Reproduces 2026-12-14: the committed probe sampled 1 Premier League and 2
+    LaLiga fixtures, both under the floor of 3, and both lanes went
+    ``research_only`` for the day carrying 6 and 5 priced fixtures. The census
+    admits them on the same 50% bar over the fixtures actually in hand.
+    """
+    with Store(tmp_path / "db.sqlite") as store:
+        _seed_history(store)
+        run = run_lane(
+            league=LEAGUES["nhl"],
+            day=DAY,
+            store=store,
+            localdata=tmp_path,
+            client=EspnClient(fetch=FakeEspn()),
+            as_of_utc="2026-11-28T17:15:00Z",
+            probe_report=_thin_probe(),
+        )
+    assert run.status == "frozen_ticket"
+    assert run.ticket_markets, "a priced slate must be able to price a ticket"
+    assert run.slate_coverage["moneyline"]["coverage"] == 1.0
+    # Four priceable fixtures; the settled one is not offered back to the book.
+    assert run.slate_coverage["moneyline"]["offered"] == 4
+    assert "probe.slate_census_admitted" in [gap.field for gap in run.gaps]
+    admitted = next(g for g in run.gaps if g.field == "probe.slate_census_admitted")
+    assert "100%" in admitted.reason and "4/4" in admitted.reason
 
 
 # ---------------------------------------------------------------------------

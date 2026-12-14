@@ -33,10 +33,13 @@ from .espn import (
     EspnIdentityError,
     EspnParseError,
     LanePermission,
+    PROBE_MIN_COVERAGE,
     lane_permission,
     parse_pickcenter,
     parse_predictor,
     parse_summary,
+    slate_admission,
+    slate_coverage,
     summary_scheduled_utc,
     summary_status,
 )
@@ -105,6 +108,9 @@ class LaneRun:
     #: Why this lane's pool became a ticket or did not. Instrumentation only:
     #: nothing downstream reads it back, and it never decides anything.
     diagnostics: Dict[str, Any] = field(default_factory=dict)
+    #: Named-book pre-match coverage of the slate itself, by market. Written
+    #: only when a thin probe sample forced the question (see run_lane).
+    slate_coverage: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         payload = {key: value for key, value in self.__dict__.items() if key != "gaps"}
@@ -783,6 +789,76 @@ def run_lane(
             CoverageGap(league.key, "book_capture", f"{type(exc).__name__}: {exc}")
         )
     run.games = len(scoreboard.games)
+    # A probe sample too thin to be a measurement used to cost a lane its whole
+    # day: on 2026-12-14 the probe sampled 1 Premier League and 2 LaLiga
+    # fixtures (floor 3), so eng.1 and esp.1 went research_only with 6 and 5
+    # priced fixtures sitting in hand. `insufficient_sample` is a statement
+    # about the SAMPLE, not about the slate — so ask the slate. The bar is the
+    # identical 50% named-book pre-match coverage the probe applies; only the
+    # population changes, from a handful of unstarted fixtures to a census of
+    # every fixture discovered. Nothing else loosens: priced quotes still have
+    # to clear every hard gate below.
+    if (
+        permission.research_only
+        and permission.reason == "espn_probe_coverage_insufficient_sample"
+    ):
+        census = slate_coverage(
+            scoreboard.games,
+            scoreboard.quotes,
+            three_way=league.sport is Sport.SOCCER,
+        )
+        run.slate_coverage = census
+        admitted = slate_admission(census)
+        if admitted:
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "probe.slate_census_admitted",
+                    "probe sample too thin to measure ("
+                    f"{permission.reason}); this slate's own named-book coverage admits "
+                    + ", ".join(
+                        "%s %.0f%% (%d/%d)"
+                        % (
+                            market,
+                            100 * float(census[market]["coverage"]),
+                            census[market]["priced"],
+                            census[market]["offered"],
+                        )
+                        for market in sorted(admitted)
+                    ),
+                )
+            )
+            permission = LanePermission(
+                ticket_markets=admitted,
+                research_only=False,
+                reason="slate_coverage_ok",
+                captured_utc=permission.captured_utc,
+                market_evidence=census,
+            )
+            run.ticket_markets = sorted(permission.ticket_markets)
+        else:
+            gaps.append(
+                CoverageGap(
+                    league.key,
+                    "probe.slate_census_refused",
+                    "probe sample too thin to measure and this slate's own named-book "
+                    "coverage is below %.0f%% in every market: %s"
+                    % (
+                        100 * PROBE_MIN_COVERAGE,
+                        ", ".join(
+                            "%s %.0f%% (%d/%d)"
+                            % (
+                                market,
+                                100 * float(census[market]["coverage"]),
+                                census[market]["priced"],
+                                census[market]["offered"],
+                            )
+                            for market in sorted(census)
+                        )
+                        or "no fixtures",
+                    ),
+                )
+            )
 
     # Finals: fetch the summary so period evidence and official scores exist.
     for game in scoreboard.games:
@@ -1294,7 +1370,13 @@ def run_lane(
     # ``pre_cutoff_scan`` when its lock already exists. Check the lock here, after
     # ingest and the finals refresh (so settlement still sees fresh scores) and
     # before the cutoff is even evaluated.
-    locked = _existing_lock(localdata, league, day)
+    # A pass is revisable while the day still has fixtures to tip; a placement
+    # never is. On 2026-12-14 an 11:15Z tick froze eng.1 and esp.1 as no-bet
+    # under a probe sample taken the previous evening, and every later tick was
+    # refused the day by a file that had only ever said "not yet".
+    locked = _existing_lock(
+        localdata, league, day, pre_tip_remaining=bool(scheduled)
+    )
     if locked is not None:
         run.status = locked
         run.reason = f"{day} already frozen under a write-once receipt"
@@ -1454,6 +1536,19 @@ def run_lane(
         "probe_captured_utc": permission.captured_utc,
     }
     no_bet_reason = _no_bet_reason(permission_markets, permission.reason)
+    prior_pass = (
+        localdata / league.lane / f"auto_tickets_{day}_no_bet.json"
+    ).exists()
+    if prior_pass and (tickets or singles):
+        decision_state["supersedes_no_bet"] = True
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "slate.pass_superseded",
+                f"an earlier tick passed on {day}; this tick prices a ticket with "
+                f"fixtures still to tip, so the pass is kept beside the placement",
+            )
+        )
     receipt = freeze_receipt(
         localdata,
         league=league,
@@ -1465,6 +1560,7 @@ def run_lane(
         selection_policy=selection_policy,
         decision_state=decision_state,
         reason=no_bet_reason,
+        supersede_no_bet=prior_pass,
     )
     run.status = "frozen_ticket" if receipt else "frozen_no_bet"
     _write_calibration_sidecar(localdata, league, day, book, reports)
@@ -1479,18 +1575,26 @@ def run_lane(
     return finish()
 
 
-def _existing_lock(localdata: Path, league: League, day: str) -> Optional[str]:
+def _existing_lock(
+    localdata: Path, league: League, day: str, *, pre_tip_remaining: bool = False
+) -> Optional[str]:
     """``already_frozen`` / ``already_frozen_no_bet`` when the day is published.
 
-    ``None`` means nothing has been frozen for this ``(league, day)`` yet. The
-    receipts are write-once, so a present file IS the lock: it is read only to
-    name the status, never rewritten.
+    ``None`` means nothing has been frozen for this ``(league, day)`` yet. A
+    decision receipt is a placement and locks the day for good: it is read only
+    to name the status, never rewritten.
+
+    A no-bet receipt locks the day only while the day can no longer change —
+    that is, once every fixture has tipped. Until then it is the answer to a
+    question that has not closed yet, and ``pre_tip_remaining`` lets a later
+    tick ask again. The old verdict is not lost: :func:`freeze_receipt` renames
+    it aside if a placement follows, so both remain on disk in order.
     """
     lane_dir = localdata / league.lane
-    if (lane_dir / f"auto_tickets_{day}_no_bet.json").exists():
-        return "already_frozen_no_bet"
     if (lane_dir / f"auto_tickets_{day}_decision.json").exists():
         return "already_frozen"
+    if (lane_dir / f"auto_tickets_{day}_no_bet.json").exists() and not pre_tip_remaining:
+        return "already_frozen_no_bet"
     return None
 
 

@@ -373,6 +373,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "generated_utc": now_utc(),
         "sast_day": day,
         "probe_report_used": probe is not None,
+        # Which day's evidence this tick actually decided on. A probe captured
+        # for another day is visible here rather than inferred from the file.
+        "probe_captured_utc": (probe or {}).get("captured_utc"),
+        "probe_sast_day": (probe or {}).get("sast_day"),
         "max_seconds": args.max_seconds,
         "box_features_enabled": bool(args.box_features),
         # Tick telemetry (item 1): identity from the event, queue lag from the

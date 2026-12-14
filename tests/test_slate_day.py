@@ -249,7 +249,20 @@ def test_a_published_card_beats_a_later_pre_cutoff_scan(tmp_path):
     assert (tmp_path / "_coverage" / f"nhl_{DAY}.json").exists()
 
 
-def test_a_terminal_no_bet_lock_also_beats_a_pre_cutoff_scan(tmp_path):
+def test_a_pass_with_fixtures_still_to_tip_is_revisable(tmp_path):
+    """A no-bet is a verdict on the evidence, not a placement — rewritten 2026-12-14.
+
+    This used to assert that a no-bet stopped every later tick before the
+    cutoff, and the name called that lock "terminal". It was terminal in the
+    wrong sense: on 2026-12-14 eng.1 and esp.1 were passed at 19:15Z under a
+    probe sample captured the previous evening, and every later tick that day —
+    including ones holding a fresh sample showing full coverage — was refused by
+    a file that had only ever said "not yet". A pass costs nothing and can be
+    revisited while fixtures remain to tip; the pass itself is never rewritten,
+    and if a placement follows it is renamed beside it, not deleted.
+
+    A PLACEMENT is still write-once and still locks the day (see the test above).
+    """
     freeze_receipt(
         tmp_path,
         league=LEAGUES["nhl"],
@@ -266,10 +279,34 @@ def test_a_terminal_no_bet_lock_also_beats_a_pre_cutoff_scan(tmp_path):
 
     board = Board([_event("e0", "2026-11-28T19:00:00Z")])
     run = _run_lane(tmp_path, board, as_of="2026-11-28T09:00:00Z")
+    # The tick re-scans rather than reporting a lock it no longer holds.
+    assert run.status == "pre_cutoff_scan"
+    # ... and it changes nothing: the pass on disk is untouched, and no
+    # placement exists, because this tick still priced no ticket.
+    assert lock.read_bytes() == before
+    assert not (tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json").exists()
+
+
+def test_a_pass_after_every_fixture_has_tipped_is_terminal(tmp_path):
+    """Once nothing is left to tip, the pass is the day's final answer."""
+    freeze_receipt(
+        tmp_path,
+        league=LEAGUES["nhl"],
+        day=DAY,
+        captured_utc="2026-11-28T08:00:00Z",
+        candidate_pool=[],
+        accas=[],
+        decision_state={"status": "frozen_no_bet", "captured_utc": "2026-11-28T08:00:00Z"},
+        reason="no_qualifying_pre_tip_ticket_at_decision_cutoff",
+    )
+    lock = tmp_path / "nhl" / f"auto_tickets_{DAY}_no_bet.json"
+    before = lock.read_bytes()
+
+    board = Board([_event("e0", "2026-11-28T08:30:00Z")])
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T12:00:00Z")
     assert run.status == "already_frozen_no_bet"
     assert run.cutoff_utc is None
     assert lock.read_bytes() == before
-    assert not (tmp_path / "nhl" / f"auto_tickets_{DAY}_decision.json").exists()
 
 
 def test_a_missed_window_on_the_et_card_day_still_freezes_a_terminal_lock(tmp_path):

@@ -840,13 +840,19 @@ def admission_stake(
     price = float(price)
     # ``claimed_edge`` is one leg's ``p*O - 1``. Any table that reports it must
     # say how it aggregated (mean or median) and over which population, because
-    # on ncaa_m moneyline the two populations differ threefold while the two
-    # aggregations do not: the picks the gate can act on (``max_claimed_edge``
-    # applied, n=37) average +5.0% with a median of +3.4%, while the unfiltered
-    # pool (n=76) averages +17.8% with a median of +15.6%. The gap is the edge
-    # cap, not the aggregation — and the uncapped tail is exactly what
-    # ``edge_implausible`` refuses. Quoting +15.6% as "the model's claim" quotes
-    # picks the system would never have bet.
+    # the populations differ threefold while the aggregations do not. On ncaa_m
+    # moneyline, the picks the gate can act on (``max_claimed_edge`` applied,
+    # ``clean_only`` on, n=37) average +5.0% with a median of +3.4%, while the
+    # uncapped pool (n=76) gives +17.8% / +15.6%. That gap is the edge cap, and
+    # the uncapped tail is exactly what ``edge_implausible`` refuses.
+    #
+    # The first published version of this table also switched the clean filter
+    # off (``clean_only=False``), which is the only rule that reproduces all six
+    # of its rows: nba total +12.8% is a median over 24 rows where the gate's
+    # population has 14, nfl spread +4.4% over 14 where it has 10, nhl moneyline
+    # +12.2% over 25 where it has 14. Two filters were off and neither was
+    # declared. Quoting any of that as "the model's claim" quotes picks the
+    # system would never have bet — refused picks, at implausible edges.
     claimed = float(probability) * price - 1.0
     realised: Optional[float] = None
     weight = 0.0
@@ -2251,10 +2257,21 @@ def freeze_receipt(
     selection_policy: Optional[Dict[str, Any]] = None,
     decision_state: Optional[Dict[str, Any]] = None,
     reason: Optional[str] = None,
+    supersede_no_bet: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Write the day's immutable receipt once; return it (existing or new).
 
     Returns ``None`` when a terminal no-bet lock already exists for the day.
+
+    ``supersede_no_bet`` distinguishes a PLACEMENT from a PASS. A decision
+    receipt is a bet that has been struck: it is never rewritten, and no later
+    tick may touch it. A no-bet receipt is a verdict the model reached with the
+    evidence it had — and if that evidence was a probe sample too thin to
+    measure, or prices that had not arrived, the verdict is about the evidence,
+    not about the day. While fixtures remain to tip, a later tick that CAN price
+    a ticket is allowed to publish the day's first placement: the old no-bet is
+    renamed aside (never deleted, never rewritten), so the audit trail keeps
+    both verdicts and their order.
     """
     lane_dir = localdata / league.lane
     lane_dir.mkdir(parents=True, exist_ok=True)
@@ -2263,7 +2280,12 @@ def freeze_receipt(
         return json.loads(receipt_path.read_text(encoding="utf-8"))
     no_bet_path = lane_dir / f"auto_tickets_{day}_no_bet.json"
     if no_bet_path.exists():
-        return None
+        if not (supersede_no_bet and (accas or singles)):
+            return None
+        superseded = lane_dir / (
+            f"auto_tickets_{day}_no_bet.superseded-{captured_utc.replace(':', '')}.json"
+        )
+        no_bet_path.replace(superseded)
     decision_id = hashlib.sha256(
         f"{league.lane}|{day}|{captured_utc}".encode()
     ).hexdigest()[:20]

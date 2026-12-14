@@ -318,3 +318,94 @@ def test_report_age_hours_measures_the_commit_stamp(probe, tmp_path):
     out.write_text(_report(stamp), encoding="utf-8")
     age = probe.report_age_hours(out)
     assert age is not None and 49.5 < age < 50.5
+
+
+# ---------------------------------------------------------------------------
+# Freshness by DAY, not only by age (2026-12-14)
+# ---------------------------------------------------------------------------
+
+
+def test_a_report_from_yesterday_is_not_fresh_however_young(tmp_path, probe):
+    """23.4 hours old, and useless, because it describes yesterday's fixtures.
+
+    The committed report at 19:15Z on 2026-12-14 was captured at 19:50Z on
+    12-13, inside the 30h window the workflow asked for. It had sampled one
+    Premier League fixture and two LaLiga fixtures — the tail of Saturday —
+    and the sample floor then left both leagues at ``research_only`` for the
+    day with six and five priced fixtures in hand.
+    """
+    report = tmp_path / "probe.json"
+    report.write_text(
+        json.dumps({"captured_utc": "2026-12-13T19:51:03Z", "sast_day": "2026-12-13"})
+    )
+    now = datetime(2026, 12, 14, 19, 15, tzinfo=timezone.utc)
+    needed, detail = probe.refresh_needed(report, 30.0, now=now)
+    assert needed is True
+    assert "2026-12-13" in detail and "2026-12-14" in detail
+
+
+def test_a_report_from_today_is_fresh_within_the_window(tmp_path, probe):
+    report = tmp_path / "probe.json"
+    report.write_text(
+        json.dumps({"captured_utc": "2026-12-14T05:00:00Z", "sast_day": "2026-12-14"})
+    )
+    now = datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc)
+    assert probe.refresh_needed(report, 30.0, now=now)[0] is False
+    # ... and stale once the window closes, even on the same day.
+    late = datetime(2026, 12, 15, 12, 30, tzinfo=timezone.utc)
+    assert probe.refresh_needed(report, 30.0, now=late)[0] is True
+
+
+def test_a_report_with_no_day_falls_back_to_its_utc_stamp(tmp_path, probe):
+    """SAST, not UTC: a 22:30Z capture already belongs to the next SAST day."""
+    report = tmp_path / "probe.json"
+    report.write_text(json.dumps({"captured_utc": "2026-12-13T22:30:00Z"}))
+    assert probe.report_captured_day(report) == "2026-12-14"
+    assert probe.refresh_needed(report, 30.0, now=datetime(2026, 12, 14, 0, 30, tzinfo=timezone.utc))[0] is False
+
+
+def test_an_absent_report_always_needs_a_capture(tmp_path, probe):
+    needed, detail = probe.refresh_needed(tmp_path / "absent.json", 30.0)
+    assert needed is True
+    assert "absent" in detail
+
+
+def test_the_script_exits_without_the_network_when_today_is_already_captured(
+    tmp_path, probe, capsys
+):
+    """The daily workflow's own command, exercised end to end and offline."""
+    report = tmp_path / "probe.json"
+    from zoneinfo import ZoneInfo
+
+    now = datetime.now(ZoneInfo("Africa/Johannesburg"))
+    report.write_text(
+        json.dumps({"captured_utc": to_utc_z(datetime.now(timezone.utc)), "sast_day": now.strftime("%Y-%m-%d")})
+    )
+    assert probe.main(["--out", str(report), "--refresh-if-stale", "30"]) == 0
+    assert "nothing to refresh" in capsys.readouterr().out
+
+
+def test_the_script_captures_when_the_report_belongs_to_another_day(
+    tmp_path, probe, monkeypatch, capsys
+):
+    """Same command, a report from yesterday: it must go and capture.
+
+    The network is stubbed at the client so the assertion costs nothing and
+    proves the path: a previous day is never "fresh enough".
+    """
+    report = tmp_path / "probe.json"
+    report.write_text(
+        json.dumps({"captured_utc": "2026-12-13T19:51:03Z", "sast_day": "2026-12-13"})
+    )
+
+    calls = {"n": 0}
+
+    class NoNetwork:
+        def __init__(self, *args, **kwargs):
+            calls["n"] += 1
+            raise SystemExit("network")
+
+    monkeypatch.setattr(probe, "EspnClient", NoNetwork)
+    with pytest.raises(SystemExit):
+        probe.main(["--out", str(report), "--refresh-if-stale", "30"])
+    assert calls["n"] == 1, "a report from another day must trigger a capture"
