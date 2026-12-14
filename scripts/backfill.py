@@ -72,6 +72,7 @@ from bullion.models import (  # noqa: E402
     to_utc_z,
 )
 from bullion.store import Store  # noqa: E402
+from bullion import source_version  # noqa: E402
 
 REINDEX_PAGES = 25
 #: Committed receipts are the durable copy of every frozen pre-tip forecast.
@@ -802,11 +803,57 @@ def _score_matchday_moneyline(
     return scored
 
 
+def _record_reseed(
+    localdata: Optional[Path],
+    lane: str,
+    family: str,
+    retirement: Dict[str, Any],
+    generation: str,
+) -> None:
+    """Append one explicit re-seed event next to the lane's receipts.
+
+    A retirement changes the calibration population, so it must be VISIBLE at
+    the tick that performs it — this record is that visibility on disk, and the
+    next freeze's calibration sidecar captures the resulting population.
+    Recording must never cost the tick its seeding: any failure here is a
+    printed warning, not an exception.
+    """
+    if localdata is None:
+        return
+    try:
+        path = Path(localdata) / lane / "seed_reseed_record.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload: Dict[str, Any] = {
+            "schema_version": "bullion.seed_reseed_record",
+            "lane": lane,
+            "events": [],
+        }
+        if path.exists():
+            existing = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and isinstance(existing.get("events"), list):
+                payload = existing
+        payload["events"].append(
+            {
+                "retired_rows": retirement["retired"],
+                "family": family,
+                "to_generation": generation,
+                "recorded_utc": now_utc(),
+            }
+        )
+        path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except Exception as exc:  # noqa: BLE001 - recording never fails a tick
+        print(f"[seed] reseed record unavailable: {type(exc).__name__}: {exc}",
+              file=sys.stderr)
+
+
 def seed_walk_forward_ml(
     store: Store,
     *,
     leagues: Tuple[str, ...] = SEED_LANES,
     deadline: Optional[float] = None,
+    localdata: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Replay each lane's moneyline model over its backfilled finals.
 
@@ -826,6 +873,17 @@ def seed_walk_forward_ml(
     rows. No gate constant is read or modified here —
     the seeder only supplies observations; calibration and the ticket gates
     re-measure them every run and fail closed.
+
+    Engine generations (``bullion.source_version``): every seeded row is
+    stamped with the lane's current engine fingerprint, and seed rows of the
+    SAME family carrying a different (or legacy NULL) generation are retired
+    and re-seeded in the same pass — so a model change can never leave stale
+    rows invisible under an unchanged tag (the f0f1bec defect). The retirement
+    is explicit and recorded: the summary reports it and, when ``localdata``
+    is given, an append-only ``seed_reseed_record.json`` lands next to the
+    lane's receipts. The next freeze's calibration sidecar then captures the
+    new population. Different families still coexist; live rows are never
+    touched.
     """
     summary: Dict[str, Any] = {"lanes": {}, "fit_seconds": 0.0}
     started = time.monotonic()
@@ -872,6 +930,20 @@ def seed_walk_forward_ml(
             if lane == "nhl"
             else football_engine.EMPIRICAL_SOURCE
         )
+        # The engine generation this pass represents. Seed rows carry it in
+        # source_version; a change here is what forces the re-seed below.
+        generation = source_version.lane_fingerprint(lane)
+        # Retire superseded generations of the SAME family first, so the
+        # existence check below can never read stale rows as "covered". The
+        # record makes the calibration-population change explicit at the tick
+        # that performs it.
+        retirement = store.retire_superseded_seed_generations(lane, source, generation)
+        if retirement["retired"]:
+            lane_stats["reseed"] = {
+                "retired": retirement["retired"],
+                "to_generation": generation,
+            }
+            _record_reseed(localdata, lane, source, retirement, generation)
         # Idempotence is per (game_id, source): a SOURCE version bump must be
         # able to seed its own rows for history the old source already covered,
         # while a live row for the CURRENT source still excludes the whole game
@@ -880,12 +952,13 @@ def seed_walk_forward_ml(
             (row[0], row[1])
             for row in store.conn.execute(
                 """
-                SELECT DISTINCT game_id, source FROM forecast_snapshots
-                WHERE league=? AND market='moneyline'
+                SELECT DISTINCT game_id, source_version FROM forecast_snapshots
+                WHERE league=? AND market='moneyline' AND source=?
                 """,
-                (lane,),
+                (lane, source),
             )
         }
+        covered = {gid for gid, version in have if version == generation or version is None}
         by_day: Dict[str, List[Dict[str, Any]]] = {}
         for row in finals:
             # The SAME schedule day the live engine uses (ET for US sports), so
@@ -984,9 +1057,7 @@ def seed_walk_forward_ml(
             if len(prior_results) < MIN_SEED_HISTORY:
                 lane_stats["matchdays_below_min_history"] += 1
             else:
-                missing = [
-                    game for game in games if (game["game_id"], source) not in have
-                ]
+                missing = [game for game in games if game["game_id"] not in covered]
                 if missing:
                     if refit_every > 1:
                         _batch_fit(batch_day or day)
@@ -1035,6 +1106,7 @@ def seed_walk_forward_ml(
                                 "push_probability": 0.0,
                                 "observed_day": day,
                                 "created_utc": created,
+                                "source_version": generation,
                             }
                         )
                     lane_stats["rows"] = len(seeded_rows)
