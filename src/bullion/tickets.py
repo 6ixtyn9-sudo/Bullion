@@ -79,8 +79,18 @@ MIN_ROI_SAMPLES = 10
 # n=8 the standard error is already 0.028 — bigger than any edge worth acting
 # on. Below that the interval is wider than the effect, and the verdict says
 # ``cold_start`` rather than pretending to have measured something.
+#: Pairs a market needs before the calibration band will speak at all.
 CALIBRATION_MIN_PAIRS = 8
-CALIBRATION_Z = 1.645
+#: Refusing on a trailing interval is cheap and self-healing: the market keeps
+#: publishing its picks, they keep being graded, and a false refusal ends as
+#: soon as its own record says otherwise. So a false refusal may be generous.
+CALIBRATION_Z_REFUSE = 1.645
+#: Admitting on a leading interval is expensive: it stakes money on a claim
+#: nobody has checked twice. With ~31 lane-markets re-tested every day, a 90%
+#: bar would keep roughly one spurious admission in flight at any moment, so
+#: admission is held at 99% one-sided instead. The bars are deliberately
+#: asymmetric and this is the reason, stated here rather than discovered later.
+CALIBRATION_Z_ADMIT = 2.33
 #: A shrunk ROI must clear this, not just zero. The 5-pseudo-unit prior pulls a
 #: small sample toward 0, so a band sitting at +0.01 is noise wearing a plus
 #: sign; +0.02 is the smallest edge worth acting on.
@@ -281,16 +291,26 @@ def _position_realised_profit(pos: Dict[str, Any]) -> Optional[float]:
 
 
 def settled_ticket_profit_by_market(localdata: Path, lane: str) -> Dict[str, float]:
-    """Realised ticket P&L attributed to each market a lane actually staked.
+    """Flat-unit realised P&L per market, counting only single-market tickets.
 
-    A position that carried legs from two markets splits its result evenly
-    between them: the ticket wins or loses as one event, so any creater
-    attribution is a fiction, and even splits cannot hand one market another's
-    record.
+    Two corrections to how this was first written, both from the same review:
 
-    This exists so a market's refusal can only be lifted by *that market's*
-    money. Before it, a lane whose totals were green re-admitted its moneyline
-    on the strength of totals alone — the cross-market back door.
+    * **Mixed tickets say nothing.** A ticket that carried a total and a
+      moneyline wins or loses as one event, so *any* attribution of it is a
+      fiction. Splitting it evenly looked neutral and was not: on a mixed ticket
+      the blocked market collects half of whatever the market that actually
+      earned it produced, which is the back door rebuilt at half width. Most
+      lanes' settled tickets are mixed (nba 58%, ncaa_m 67%), so this is the
+      common case, not a corner. Only a ticket that staked one market can speak
+      for that market.
+    * **Flat units, not staked ones.** The trigger is "did this market earn its
+      way back", which is a claim about picks. A stake-path-dependent number
+      answers a different question: lane sizes here compound 100u to 254u in six
+      days, and one lane committed 35.5% of its bank in a day, so a market's
+      sign could be an artefact of the sizing rule rather than its record.
+
+    A win is ``price - 1``, a loss ``-1``, a push ``0``, at one unit — the same
+    flat convention the counterfactual reads.
     """
     perf = Path(localdata) / lane / "auto_tickets_performance.json"
     if not perf.exists():
@@ -306,19 +326,27 @@ def settled_ticket_profit_by_market(localdata: Path, lane: str) -> Dict[str, flo
         for pos in day.get("positions") or []:
             if not isinstance(pos, dict):
                 continue
-            realised = _position_realised_profit(pos)
-            if realised is None:
+            legs = [leg for leg in pos.get("legs") or [] if isinstance(leg, dict)]
+            markets = {str(leg.get("market")) for leg in legs if leg.get("market")}
+            if len(markets) != 1:
                 continue
-            markets = {
-                str(leg.get("market"))
-                for leg in pos.get("legs") or []
-                if isinstance(leg, dict) and leg.get("market")
-            }
-            if not markets:
+            outcomes = pos.get("leg_outcomes")
+            if outcomes is None:
+                outcomes = [leg.get("outcome") for leg in legs]
+            if not outcomes or any(o is None for o in outcomes):
                 continue
-            share = realised / len(markets)
-            for market in markets:
-                profit[market] = profit.get(market, 0.0) + share
+            if any(o == "loss" for o in outcomes):
+                flat = -1.0
+            elif all(o == "push" for o in outcomes):
+                flat = 0.0
+            else:
+                eff = pos.get("effective_decimal_odds")
+                try:
+                    flat = float(eff) - 1.0 if eff is not None else 0.0
+                except (TypeError, ValueError):
+                    continue
+            market = next(iter(markets))
+            profit[market] = profit.get(market, 0.0) + flat
     return profit
 
 
@@ -1118,7 +1146,7 @@ def calibration_history_by_market(
     not a ticket was ever placed — and the sample grows ~10x faster than the
     bought-leg one.
     """
-    grouped: Dict[str, List[Tuple[float, float, int]]] = {}
+    grouped: Dict[str, List[Tuple[float, float, int, str]]] = {}
     for pick in _settled_pick_rows(
         localdata,
         league,
@@ -1131,30 +1159,48 @@ def calibration_history_by_market(
             continue
         result = 1 if pick.outcome == "win" else 0
         grouped.setdefault(pick.market, []).append(
-            (float(pick.probability), float(pick.book_probability), result)
+            (float(pick.probability), float(pick.book_probability), result, pick.game)
         )
     return grouped
 
 
 def calibration_band(
-    pairs: Sequence[Tuple[float, float, int]],
+    pairs: Sequence[Tuple[float, float, int, str]],
     *,
     min_pairs: int = CALIBRATION_MIN_PAIRS,
-    z: float = CALIBRATION_Z,
+    z_refuse: float = CALIBRATION_Z_REFUSE,
+    z_admit: float = CALIBRATION_Z_ADMIT,
 ) -> Dict[str, Any]:
     """Is the model's probability better than the price's, and by how much?
 
-    The interval decides, not a constant: ``beats`` needs the whole paired
-    interval below zero, ``trails`` the whole interval above it, and anything
-    that straddles zero is ``unknown`` - which is an honest state, not a
-    refusal. No time decay: calibration is a property of the model on this
-    market, and a half-life would let a bad month age into a good verdict.
+    The interval decides, not a constant: ``beats`` needs the whole interval
+    below zero at the admission bar, ``trails`` the whole interval above it at
+    the refusal bar, and anything that straddles zero is ``unknown`` - which is
+    an honest state, not a refusal. No time decay: calibration is a property of
+    the model on this market, and a half-life would let a bad month age into a
+    good verdict.
+
+    Three guards, each of them a defect this function shipped with:
+
+    * **Clustered by game.** One fixture contributes several markets, and those
+      picks rise and fall with the same result. Treating them as independent
+      divides the standard error by sqrt(k) and manufactures significance from a
+      handful of games. The mean is still taken over picks, the interval over
+      *games*: the unit of independent evidence is the fixture, not the row.
+    * **Degenerate variance refuses to speak.** Eight identical deltas give a
+      standard error of exactly zero, and any interval built on it is a
+      verdict-shaped artefact. With zero spread there is nothing to be
+      confident about, so the band says ``unknown``.
+    * **Asymmetric bars.** See ``CALIBRATION_Z_ADMIT``.
     """
-    usable = [(m, b, r) for m, b, r in pairs]
+    usable = [(m, b, r, g) for m, b, r, g in pairs]
     n = len(usable)
+    games = {str(g) for _m, _b, _r, g in usable} or {""}
+    n_games = len(games)
     band: Dict[str, Any] = {
         "status": "cold_start" if n < min_pairs else "measured",
         "n": n,
+        "n_games": n_games,
         "roi": None,
         "weight": float(n),
         "provisional": n < min_pairs,
@@ -1165,26 +1211,39 @@ def calibration_band(
     }
     if n < min_pairs:
         return band
-    deltas = [
-        (float(m) - r) ** 2 - (float(b) - r) ** 2 for m, b, r in usable
-    ]
+    deltas = [(float(m) - r) ** 2 - (float(b) - r) ** 2 for m, b, r, _g in usable]
     mean = sum(deltas) / n
-    variance = sum((d - mean) ** 2 for d in deltas) / (n - 1)
-    se = math.sqrt(variance / n)
+    # Cluster-robust: average inside each game, then take the spread ACROSS games.
+    per_game: Dict[str, List[float]] = {}
+    for (m, b, r, g), delta in zip(usable, deltas):
+        per_game.setdefault(str(g), []).append(delta)
+    game_means = [sum(v) / len(v) for v in per_game.values()]
+    band.update(
+        {
+            "delta": round(mean, 6),
+            "model_brier": round(sum((float(m) - r) ** 2 for m, _b, r, _g in usable) / n, 6),
+            "book_brier": round(sum((float(b) - r) ** 2 for _m, b, r, _g in usable) / n, 6),
+        }
+    )
+    if len(game_means) < 2:
+        return band
+    grand = sum(game_means) / len(game_means)
+    game_var = sum((x - grand) ** 2 for x in game_means) / (len(game_means) - 1)
+    if game_var <= 0:
+        # Every fixture scored identically: no spread, no interval, no verdict.
+        return band
+    se = math.sqrt(game_var / len(game_means))
     verdict = "unknown"
-    if mean + z * se < 0:
+    if mean + z_admit * se < 0:
         verdict = "beats"
-    elif mean - z * se > 0:
+    elif mean - z_refuse * se > 0:
         verdict = "trails"
     band.update(
         {
             "verdict": verdict,
-            "delta": round(mean, 6),
             "se": round(se, 6),
-            "model_brier": round(sum((float(m) - r) ** 2 for m, _b, r in usable) / n, 6),
-            "book_brier": round(sum((float(b) - r) ** 2 for _m, b, r in usable) / n, 6),
-            "upper": round(mean + z * se, 6),
-            "lower": round(mean - z * se, 6),
+            "upper": round(mean + z_admit * se, 6),
+            "lower": round(mean - z_refuse * se, 6),
         }
     )
     return band
@@ -2462,6 +2521,7 @@ class SettledPick(NamedTuple):
     outcome: str
     probability: Optional[float]
     book_probability: Optional[float]
+    game: str = ""
 
 
 def _settled_pick_rows(
@@ -2628,6 +2688,7 @@ def _settled_pick_rows(
                     outcome,
                     model_probability,
                     book_probability,
+                    str(key[0]),
                 )
             )
     return rows
@@ -2649,7 +2710,7 @@ def settled_pick_history(
     """
     return [
         (date, price, outcome)
-        for date, _market, price, outcome, _prob, _book in _settled_pick_rows(
+        for date, _market, price, outcome, _prob, _book, _game in _settled_pick_rows(
             localdata,
             league,
             max_claimed_edge=max_claimed_edge,
@@ -2678,7 +2739,7 @@ def shadow_pick_history_by_market(
         parse_utc(f"{as_of_day}T00:00:00Z") - timedelta(days=int(window_days))
     ).date().isoformat()
     grouped: Dict[str, List[Tuple[str, float, str]]] = {}
-    for date, market, price, outcome, _prob, _book in _settled_pick_rows(
+    for date, market, price, outcome, _prob, _book, _game in _settled_pick_rows(
         localdata,
         league,
         max_claimed_edge=max_claimed_edge,
@@ -2748,7 +2809,7 @@ def settled_pick_history_by_market(
     them into one ROI band lets the losing market veto the profitable one.
     """
     grouped: Dict[str, List[Tuple[str, float, str]]] = {}
-    for date, market, price, outcome, _prob, _book in _settled_pick_rows(
+    for date, market, price, outcome, _prob, _book, _game in _settled_pick_rows(
         localdata,
         league,
         max_claimed_edge=max_claimed_edge,
@@ -3185,6 +3246,11 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     seen: set[Tuple[Any, ...]] = set()
     model_pairs: List[Tuple[float, int]] = []
     book_pairs: List[Tuple[float, int]] = []
+    # Paired Brier on bought legs pools markets, and a fixture contributes one
+    # pair per market it was priced in. The count of distinct fixtures is the
+    # denominator any honest interval has to be taken over, so it ships beside
+    # the delta instead of being inferred from it.
+    paired_games: set[str] = set()
     # The same pairing, kept per market. A lane is not one model: it prices
     # totals, spreads and moneylines with different fits, and the 2026-12
     # receipts show the split is the whole story (totals beat the closing line
@@ -3223,6 +3289,7 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 result = 1 if outcome == "win" else 0
                 model_pairs.append((float(probability), result))
                 book_pairs.append((book_probability, result))
+                paired_games.add(str(leg.get("game_id") or ""))
                 market = str(leg.get("market") or "unknown")
                 market_model.setdefault(market, []).append((float(probability), result))
                 market_book.setdefault(market, []).append((book_probability, result))
@@ -3246,6 +3313,7 @@ def _selected_leg_brier(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         }
     return {
         "selected_leg_n": len(model_pairs),
+        "selected_leg_games": len(paired_games),
         "selected_leg_model_brier": round(model, 6),
         "selected_leg_book_brier": round(bench, 6),
         "selected_leg_brier_delta": round(model - bench, 6),

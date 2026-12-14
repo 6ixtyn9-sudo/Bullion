@@ -30,6 +30,7 @@ from bullion.tickets import (
     MAX_CLAIMED_EDGE,
     MIN_ROI_SAMPLES,
     PRICE_WEIGHT,
+    calibration_history_by_market,
     settled_pick_history_by_market,
     shadow_pick_history_by_market,
     shadow_unlock,
@@ -3288,31 +3289,96 @@ def test_the_brier_line_keeps_its_markets_apart():
     assert split["total"]["delta"] < 0 < split["spread"]["delta"]
 
 
+def _calibration_pair(delta: float, game: str):
+    """A (model, book, result, game) tuple whose paired Brier delta is ``delta``.
+
+    With ``book=0.60`` and a winner, ``(m-1)^2 - 0.16 = delta``, so the model
+    probability that produces any chosen delta is ``1 - sqrt(0.16 + delta)``.
+    """
+    return (1.0 - math.sqrt(0.16 + delta), 0.60, 1, game)
+
+
 def test_the_calibration_band_decides_on_its_interval_not_a_sample_size():
     """``beats``/``trails`` need the whole interval on one side; else ``unknown``."""
     from bullion.tickets import CALIBRATION_MIN_PAIRS, calibration_band
 
-    # Nine picks where the model said 0.90 and the book said 0.60, all winners:
-    # a large, low-variance advantage.
-    beats = calibration_band([(0.90, 0.60, 1)] * 9)
+    beats = calibration_band(
+        [_calibration_pair(d, f"g{i}") for i, d in enumerate(
+            [-0.15, -0.13, -0.14, -0.16, -0.15, -0.12, -0.15, -0.14, -0.16, -0.13])]
+    )
     assert beats["verdict"] == "beats"
     assert beats["delta"] < 0 and beats["upper"] < 0
+    assert beats["n_games"] == 10
 
-    # The same shape upside down: the model's numbers are worse than the price.
-    trails = calibration_band([(0.50, 0.70, 1)] * 9)
+    trails = calibration_band(
+        [_calibration_pair(d, f"g{i}") for i, d in enumerate(
+            [0.15, 0.13, 0.14, 0.16, 0.15, 0.12, 0.15, 0.14, 0.16, 0.13])]
+    )
     assert trails["verdict"] == "trails"
     assert trails["lower"] > 0
 
-    # A real edge buried in noise is ``unknown``: the point estimate is on the
-    # right side of zero but the interval straddles it, so nothing is claimed.
-    # A point estimate of +0.01 sitting on a spread of ~0.2 is not a verdict.
-    noisy = calibration_band([(0.90, 0.60, 1)] * 12 + [(0.78, 0.60, 0)] * 8)
-    assert noisy["verdict"] == "unknown"
-
     # Below the floor there is no verdict at all, only ``cold_start``.
-    short = calibration_band([(0.90, 0.60, 1)] * (CALIBRATION_MIN_PAIRS - 1))
+    short = calibration_band(
+        [_calibration_pair(-0.15, f"g{i}") for i in range(CALIBRATION_MIN_PAIRS - 1)]
+    )
     assert short["verdict"] == "cold_start"
     assert short["status"] == "cold_start"
+
+
+def test_identical_deltas_are_not_a_verdict():
+    """Zero spread is zero information, not infinite confidence.
+
+    Eight identical pairs give a standard error of exactly zero; an interval
+    built on that divides by nothing and calls it significance. The band has to
+    refuse to speak.
+    """
+    from bullion.tickets import calibration_band
+
+    flat = calibration_band([_calibration_pair(-0.15, f"g{i}") for i in range(9)])
+    assert flat["verdict"] == "unknown"
+    assert flat["se"] is None
+
+
+def test_admission_needs_more_than_refusal_does():
+    """A market can be refused on a 90% interval and admitted only on 99%.
+
+    ~31 lane-markets are re-tested daily, so a 90% admission bar would keep
+    roughly one spurious admission in flight. Refusals are cheap and heal on
+    their own ledger; admissions stake money. Same data, different bars.
+    """
+    from bullion.tickets import CALIBRATION_Z_ADMIT, CALIBRATION_Z_REFUSE, calibration_band
+
+    assert CALIBRATION_Z_ADMIT > CALIBRATION_Z_REFUSE > 0
+    # Mean -0.020 on a standard error of ~0.0095: 1.645*se = 0.0156 < 0.020, so
+    # a 90% bar would admit; 2.33*se = 0.0221 > 0.020, so this one must not.
+    deltas = [-0.05, 0.01] * 5
+    band = calibration_band([_calibration_pair(d, f"g{i}") for i, d in enumerate(deltas)])
+    assert band["delta"] == pytest.approx(-0.02, abs=1e-6)
+    assert band["delta"] + CALIBRATION_Z_REFUSE * band["se"] < 0, "90% would have admitted"
+    assert band["verdict"] == "unknown"
+
+
+def test_one_fixture_does_not_count_as_many_witnesses():
+    """The interval is taken across games, not across rows.
+
+    One fixture prices several markets, and they rise and fall with the same
+    result. Treating them as independent divides the standard error by sqrt(k)
+    and manufactures confidence out of a handful of afternoons.
+    """
+    from bullion.tickets import calibration_band
+
+    # Nine picks, all from three fixtures, all mildly ahead.
+    clustered = calibration_band(
+        [_calibration_pair(d, f"g{i % 3}") for i, d in enumerate([-0.02, -0.01, -0.03] * 3)]
+    )
+    assert clustered["n"] == 9 and clustered["n_games"] == 3
+    # The same nine numbers spread over nine distinct fixtures is a different
+    # amount of evidence, and the two must not produce the same interval.
+    spread = calibration_band(
+        [_calibration_pair(d, f"g{i}") for i, d in enumerate([-0.02, -0.01, -0.03] * 3)]
+    )
+    assert spread["n_games"] == 9
+    assert clustered["se"] > spread["se"]
 
 
 def test_a_lane_that_beats_the_closing_line_is_admitted_over_a_losing_roi_band(tmp_path):
@@ -3375,3 +3441,38 @@ def test_every_admission_names_its_authority(tmp_path):
     for row in untouched:
         assert row["eligibility"]["admission_authority"] == "refused"
         assert row["eligibility"]["prior_calibration_verdict"] == "unknown"
+
+
+def test_the_calibration_ledger_cannot_be_starved_by_the_gate(tmp_path):
+    """The measurement ledger reads refused picks; the capital ledger does not.
+
+    This is the structural promise PR #105 shipped with and did not pin: a gate
+    that refuses everything must still leave the model's own record intact, or
+    every refusal shrinks the sample it will be judged on and the gate seals its
+    own evidence supply. Docstrings do not fail builds; this does.
+    """
+    # An uncalibrated segment as well as a losing band: nothing the capital
+    # ledger will count, so `clean_only=True` is empty by construction.
+    league, rows = _pool(
+        tmp_path,
+        n=6,
+        report=_calibrated_report(n=4),
+        prior_roi={"status": "non_positive", "n": 20, "roi": -0.05},
+    )
+    assert rows
+    _freeze(tmp_path, rows, league=league, limit=1)
+    settle_lane(tmp_path, league, _final_games([row["game_id"] for row in rows]))
+
+    capital = settled_pick_history_by_market(tmp_path, league, clean_only=True)
+    assert sum(len(v) for v in capital.values()) == 0, "the gate refused every pick"
+
+    ledger = calibration_history_by_market(tmp_path, league)
+    assert sum(len(v) for v in ledger.values()) >= 1, (
+        "the measurement ledger must survive a refusing gate"
+    )
+    for market, pairs in ledger.items():
+        for model_probability, book_probability, result, game in pairs:
+            assert 0.0 <= model_probability <= 1.0
+            assert 0.0 <= book_probability <= 1.0
+            assert result in {0, 1}
+            assert game, "a clustered interval needs the fixture it came from"

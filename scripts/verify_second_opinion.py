@@ -62,10 +62,21 @@ def main(argv=None) -> None:
     )
     parser.parse_args(argv)
     print("1. power of a 20-row band (the refusal that started this)")
-    for label, p in (("fair, p=0.50", 0.50), ("+2% edge @1.90, p=0.5368", 1.02 / 1.9)):
+    # THE NULL MATTERS. "No edge" at a price of 1.90 is NOT a fair coin: a coin
+    # that wins half the time at 1.90 loses 5% per bet. The no-ROI null is
+    # p = 1/1.90, where the expected return is exactly zero. This script first
+    # shipped p = 0.50 and printed 0.588 against that wrong null; the honest
+    # number for "a 20-row losing run is no evidence at all" is 0.494.
+    for label, p in (
+        ("no edge @1.90  p=1/1.90", 1 / 1.9),
+        ("even-money coin p=0.50", 0.50),
+        ("+2% edge @1.90  p=1.02/1.9", 1.02 / 1.9),
+    ):
+        mode = max(range(21), key=lambda k: math.comb(20, k) * p**k * (1 - p) ** (20 - k))
         print(
             f"   {label:26s} P(X<=10) = {binomial_cdf(10, 20, p):.3f}"
             f"   P(X<=9) = {binomial_cdf(9, 20, p):.3f}"
+            f"   most likely X = {mode}"
         )
     sd1 = math.sqrt(0.5 * 0.9**2 + 0.5 * 1.0**2 - 0.05**2)
     print(f"   per-bet sd @1.90 = {sd1:.4f}; sd of the mean over 20 = {sd1 / 20**0.5:.1%}")
