@@ -587,7 +587,15 @@ class Store:
 
         A fixture with no ``games`` row has no kick-off to bound against and
         CANNOT be judged: it is reported separately as ``unjudged`` rather than
-        silently counted as covered or uncovered. Zero coverage is a real
+        silently counted as covered or uncovered.
+
+        ``fixtures_without_pre_match`` / ``fixtures_all_post_kickoff`` /
+        ``fixtures_unusable_prices`` exist because "zero closes" is not a
+        diagnosis: a lane can hold hundreds of snapshots and still close nothing
+        for any of three different reasons, and the repair differs for each. The
+        three counters plus ``fixtures_with_usable_close`` and
+        ``fixtures_unjudged`` partition ``fixtures_with_quote`` exactly once per
+        fixture, so a zero in the close column always names its own cause. Zero coverage is a real
         answer here: an empty warehouse returns no rows at all, and the caller
         (``scripts/price_coverage.py``) prints explicit zeros for every lane it
         was asked about.
@@ -621,6 +629,12 @@ class Store:
                     "fixtures_with_usable_close": set(),
                     "fixtures_unjudged": set(),
                     "snapshots": 0,
+                    # Per-fixture reason flags, so the close column always says
+                    # why it is zero. Populated only for fixtures with a games
+                    # row (an unjudged fixture has no kick-off to reason about).
+                    "seen_pre_match": set(),
+                    "seen_before_bound": set(),
+                    "pre_match_snapshots": 0,
                 },
             )
             slot["snapshots"] += 1
@@ -630,9 +644,12 @@ class Store:
                 continue
             if not row["pre_match"]:
                 continue
+            slot["pre_match_snapshots"] += 1
+            slot["seen_pre_match"].add(row["game_id"])
             bound = parse_utc(row["scheduled_utc"]) - window
             if parse_utc(row["observed_utc"]) >= bound:
                 continue
+            slot["seen_before_bound"].add(row["game_id"])
             try:
                 prices = json.loads(row["prices_json"] or "{}")
             except (TypeError, ValueError):
@@ -646,14 +663,26 @@ class Store:
                 slot["fixtures_with_usable_close"].add(row["game_id"])
         out = []
         for (lg, book), slot in sorted(per_book.items()):
+            judged = len(slot["fixtures_with_quote"] - slot["fixtures_unjudged"])
+            closed = slot["fixtures_with_usable_close"]
+            # Each judged fixture lands in exactly one bucket: closed, never
+            # flagged pre-match, pre-match but never before the bound, or
+            # before the bound with prices the usability rule rejects.
+            no_pre_match = judged - len(slot["seen_pre_match"])
+            post_kickoff = len(slot["seen_pre_match"] - slot["seen_before_bound"])
+            unusable = len(slot["seen_before_bound"] - closed)
             out.append(
                 {
                     "league": lg,
                     "book": book,
                     "fixtures_with_quote": len(slot["fixtures_with_quote"]),
-                    "fixtures_with_usable_close": len(slot["fixtures_with_usable_close"]),
+                    "fixtures_with_usable_close": len(closed),
                     "fixtures_unjudged": len(slot["fixtures_unjudged"]),
                     "snapshots": slot["snapshots"],
+                    "pre_match_snapshots": slot["pre_match_snapshots"],
+                    "fixtures_without_pre_match": no_pre_match,
+                    "fixtures_all_post_kickoff": post_kickoff,
+                    "fixtures_unusable_prices": max(unusable, 0),
                 }
             )
         return out

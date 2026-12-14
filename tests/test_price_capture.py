@@ -371,3 +371,96 @@ def test_coverage_on_an_empty_warehouse_is_empty_and_the_script_prints_zeros(
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["rows"][0]["fixtures_with_quote"] == 0
+
+
+def test_a_zero_close_column_names_its_cause_for_every_fixture(tmp_path):
+    """Four fixtures, four different reasons, one lane and one book.
+
+    "No closes" was the state of every lane on the 2026-12-08 warehouse and it
+    was not a diagnosis: a lane can hold hundreds of snapshots and still close
+    nothing because the rows were never flagged pre-match, because they were all
+    observed at/after kick-off, or because the prices fail the store's own
+    usability rule. Each fixture below is exactly one of those, plus a real
+    close and an unjudged fixture with no kick-off on record.
+    """
+    store = Store(tmp_path / "db.sqlite")
+    _final(store, "closed", "2026-12-14T20:00:00Z")
+    _final(store, "nopm", "2026-12-14T20:00:00Z")
+    _final(store, "late", "2026-12-14T20:00:00Z")
+    _final(store, "cheap", "2026-12-14T20:00:00Z")
+    store.record_quotes(
+        [
+            _q(game_id="closed", observed_utc="2026-12-14T19:30:00Z"),
+            _q(game_id="nopm", observed_utc="2026-12-14T19:30:00Z", pre_match=False),
+            _q(game_id="late", observed_utc="2026-12-14T20:00:00Z"),
+            _q(
+                game_id="cheap",
+                observed_utc="2026-12-14T19:30:00Z",
+                side_prices={"home": 1.02, "away": 1.0},
+            ),
+            _q(game_id="ghost", observed_utc="2026-12-14T19:30:00Z"),
+        ],
+        "nhl",
+    )
+
+    (row,) = store.quote_close_coverage(0.0)
+
+    assert row["fixtures_with_quote"] == 5
+    assert row["fixtures_with_usable_close"] == 1
+    assert row["fixtures_unjudged"] == 1
+    assert row["fixtures_without_pre_match"] == 1
+    assert row["fixtures_all_post_kickoff"] == 1
+    assert row["fixtures_unusable_prices"] == 1
+    # The counters partition the fixture set exactly once: no fixture is
+    # counted twice, and none falls out of the accounting.
+    assert (
+        row["fixtures_with_usable_close"]
+        + row["fixtures_unjudged"]
+        + row["fixtures_without_pre_match"]
+        + row["fixtures_all_post_kickoff"]
+        + row["fixtures_unusable_prices"]
+        == row["fixtures_with_quote"]
+    )
+    store.close()
+
+
+def test_pre_match_snapshots_are_counted_separately_from_fixtures(tmp_path):
+    """Two pre-match snapshots on one fixture is one fixture, two snapshots."""
+    store = Store(tmp_path / "db.sqlite")
+    _final(store, "g1", "2026-12-14T20:00:00Z")
+    store.record_quotes(
+        [
+            _q(observed_utc="2026-12-14T17:00:00Z"),
+            _q(observed_utc="2026-12-14T19:00:00Z"),
+            _q(observed_utc="2026-12-14T20:05:00Z", pre_match=False),
+        ],
+        "nhl",
+    )
+    (row,) = store.quote_close_coverage(0.0)
+    assert row["snapshots"] == 3
+    assert row["pre_match_snapshots"] == 2
+    assert row["fixtures_with_quote"] == 1
+    assert row["fixtures_with_usable_close"] == 1
+    store.close()
+
+
+def test_the_coverage_script_prints_the_why_columns(tmp_path, capsys):
+    """The reason columns must reach the run summary, not just the store."""
+    from pathlib import Path
+    import sys
+
+    db = tmp_path / "db.sqlite"
+    store = Store(db)
+    _final(store, "g1", "2026-12-14T20:00:00Z")
+    store.record_quotes([_q(pre_match=False)], "nhl")
+    store.close()
+
+    repo = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo / "scripts"))
+    from price_coverage import main as coverage_main
+
+    assert coverage_main(["--db", str(db), "--league", "nhl"]) == 0
+    out = capsys.readouterr().out
+    assert "why no-pm" in out and "why post" in out and "why prices" in out
+    assert "pm snaps" in out
+    assert f"{1:>9}" in out  # the single fixture is counted, and it has no close
