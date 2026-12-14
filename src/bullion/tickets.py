@@ -177,9 +177,9 @@ NO_BET_RE = re.compile(r"^auto_tickets_(\d{4}-\d{2}-\d{2})_no_bet\.json$")
 # Paper staking — 25% daily deployment (mirrors Ma_Golide Satellites)
 # ---------------------------------------------------------------------------
 #: All supported live/replay stake modes. ``flat`` stakes 1u per position.
-#: ``daily_pct`` deploys at most ``stake_frac`` of current bank per day, split
-#: equally (or by ``weights``, which are each position's own fraction of bank —
-#: the day's budget caps them and never scales them up to fill it). ``per_acca_pct`` stakes ``stake_frac`` of bank per
+#: ``daily_pct`` deploys ``stake_frac`` of current bank per day divided equally
+#: over the card's slots; a ``weights`` entry above zero claims a slot and zero
+#: claims none, so an unclaimed slot leaves its share undeployed. ``per_acca_pct`` stakes ``stake_frac`` of bank per
 #: ticket capped at 0.95 bank total. ``kelly`` is fractional Kelly capped at
 #: ``stake_frac`` of bank per day. ``skim`` is a 0.1u probe (replay only).
 VALID_STAKE_MODES = frozenset({"flat", "daily_pct", "per_acca_pct", "kelly", "skim"})
@@ -440,13 +440,15 @@ def _allocate_live_stakes(
     kelly_frac: float,
     weights: Optional[Sequence[float]] = None,
     skim: float = 0.0,
+    slots: Optional[int] = None,
 ) -> List[float]:
     """Live stake allocator — mirrors ``forecasting.replay._allocate_stakes``.
 
     * flat: 1.0u per position
-    * daily_pct: ``bank*stake_frac`` split equally, or by ``weights`` where each
-      weight is that position's own fraction of bank and the day's ``stake_frac``
-      is only a ceiling
+    * daily_pct: ``bank*stake_frac`` divided equally over the card's slots. A
+      ``weight`` is a veto, not a size: a position the dial priced above zero
+      takes one slot, one it priced at zero takes none, and a slot nothing claims
+      stays unspent rather than being redistributed
     * per_acca_pct: ``bank*stake_frac`` per ticket capped at 0.95 bank total
     * kelly: fractional Kelly capped at ``stake_frac`` of bank per day
     * skim: 0.1u probe (kept for parity with replay)
@@ -464,21 +466,22 @@ def _allocate_live_stakes(
             raw_w = [
                 float(weights[i] if i < len(weights) else weights[-1]) for i in range(n)
             ]
-            total_w = sum(raw_w)
-            if total_w > 0:
-                # A dial weight is a stake FRACTION OF BANK, not a share of the
-                # day's budget. The line here used to be ``budget * w / total_w``,
-                # which read a recommendation of 0.93% of bank and spent 25%: on
-                # 2026-12-14 a single Espanyol leg was sized at 0.0093 of a
-                # 254-unit bank and the card put 63.58 units on it, because the
-                # other two positions had priced themselves at zero. Size is the
-                # dial's answer; the budget is a ceiling, and its unspent
-                # remainder is not a failure to deploy.
-                stakes = [bank * w for w in raw_w]
-                total = sum(stakes)
-                if total > budget and total > 0:
-                    return [stake * (budget / total) for stake in stakes]
-                return stakes
+            staked = [w > 0 for w in raw_w]
+            n_staked = sum(staked)
+            if n_staked:
+                # The day's money is divided equally over the card's slots, and a
+                # slot the dial refused stays unspent. Two earlier readings both
+                # failed on the 2026-12-14 Espanyol card (one priced leg, two at
+                # zero): paying each position its own dial fraction gave 2.36
+                # units where the day allowed 63.58, and paying each position a
+                # share of the budget gave that single leg all 63.58 — 25% of a
+                # 254-unit bank on one selection of one match. Equal slots keep
+                # the day's risk where the policy says it belongs while refusing
+                # money to a leg the dial priced at zero, which is what stops the
+                # card staking both sides of the same total.
+                slot_count = max(int(slots or 0), n_staked)
+                per_slot = budget / slot_count
+                return [per_slot if is_staked else 0.0 for is_staked in staked]
             # The dial looked at every ticket and declined all of them. Falling
             # back to the equal split here would stake money the dial refused —
             # the exact failure it exists to prevent, reachable through any
@@ -2392,7 +2395,14 @@ def freeze_receipt(
             weights = dial_weights
             pol.setdefault("stake_weights_source", "admission_stake")
     stakes = _allocate_live_stakes(
-        tickets_for_stake, bank, stake_mode, stake_frac, kelly_frac, weights, skim
+        tickets_for_stake,
+        bank,
+        stake_mode,
+        stake_frac,
+        kelly_frac,
+        weights,
+        skim,
+        slots=pol.get("limit"),
     )
     # Ensure selection_policy records the resolved staking so replay can audit it
     pol.setdefault("stake_mode", stake_mode)
@@ -3379,12 +3389,14 @@ def render_card(
     _pol = receipt.get("selection_policy") or {}
     _pol_stake = _pol.get("stake_mode") or receipt.get("stake_mode") or "flat"
     _pol_frac = _pol.get("stake_frac") or receipt.get("stake_frac") or 1.0
+    _pol_slots = _pol.get("limit") or len(receipt.get("positions") or []) or 1
     if _pol_stake == "flat":
         stake_line = "PAPER ONLY — flat one unit per position; no automatic betting writes."
     elif _pol_stake == "daily_pct":
         stake_line = (
-            f"PAPER ONLY — sized by the dial, at most {float(_pol_frac)*100:g}% of settled bank per "
-            "day; headroom the dial does not spend stays unspent; no automatic betting writes."
+            f"PAPER ONLY — {float(_pol_frac)*100:g}% of settled bank per day, divided equally over "
+            f"{int(_pol_slots)} slots; a slot the dial refuses stays unspent; "
+            "no automatic betting writes."
         )
     elif _pol_stake == "per_acca_pct":
         stake_line = f"PAPER ONLY — {float(_pol_frac)*100:g}% of bank per position (capped 0.95 bank); no automatic betting writes."
