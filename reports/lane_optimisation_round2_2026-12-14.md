@@ -2,10 +2,24 @@
 
 ## 0. TL;DR
 
-*(Written at close, after §3–§9 are final. This report is committed in stages: this commit is the
-Stage-1 contract — every pre-registration, the red team's plan attacks, and one plan-level kill were
-written and committed before the first measurement command ran. Result sections carry the marker
-"PENDING MEASUREMENT" until the commands in §12 have run; the final commit removes every such marker.)*
+Round 1 landed on `arena/lane-opt-20261214` (9 commits, §12.1 order preserved; push/PR prepared —
+this sandbox has no GitHub credentials). Its db-side numbers reproduce on the hash-pinned warehouse
+for six of seven drift rows; the headline "55,864 seeded ML rows" matches no query on the unchanged
+file (true value 55,118) and is downgraded to unverified — no §6 verdict changes.
+
+**The gate leak is real and material.** `calibration_observations()` had no provenance filter, so
+the backfill's 55,118 seeded rows (up to 18,288 in one lane) entered live calibration. Under the
+pre-registered materiality rule: nfl eligible legs 51→66 (+29.4%), cfb 2→3 (+50%, [LOW SAMPLE]
+pool n=6). The fix ships: `CALIBRATION_INCLUDES_SEEDED_ROWS = False` with a forward-only fade date
+(`2026-12-14`, `MODEL_FADE_FROM` style), 7 new tests, parity 36/36 (`vacuous=False`), lane-hash
+isolation PASS, ruff at the branch baseline.
+
+Both new candidates are dead. C1a (time-varying home term): cfb and ncaa_w ABANDONED by the
+pre-registered thin-bucket rule; ncaa_m measured NULL and significantly WORSE on holdout
+(+0.0142, CI [+0.0067, +0.0218] ≈ 1.4× MDE80) — the monthly offsets (Nov +11.2 points) expose
+the fit's learning curve, not a home-advantage swing. C2 (OT support): confirmed exactly — 1,313
+OT finals, margins {−1: 624, +1: 689}, totals all regulation+1; engine unchanged. k = 3.
+Kills: K1 (plan-level, committed before any run), K2 (C1a), K3 (C2's implicit change).
 
 ## 1. Method, environment, commits, commands
 
@@ -37,25 +51,74 @@ SQLite backup COPY of this file; the original is never written by any round-2 co
 Commits 1–8 are exactly the §12.1 sequence of the round-1 report; commit 9 is the report-only fold
 that appended §12.19 (the patch-series mbox) and is anticipated by that section's own text.
 
-**Command ledger.** Every number in this report traces to an R-command in §12 (R-numbers continue
-round 1's ledger). Measurement commands are run only AFTER this Stage-1 commit; §12 records them
-with the commit they appear in.
+**Round-2 commit ledger (this branch, in order).**
+
+| commit | content |
+|---|---|
+| `e6cfacd` | round 2 stage 1: pre-registrations and plan red team, committed before measurement |
+| `4d13b73` | phase B: calibration excludes seeded rows from the fade date; gate-leak audit + repro pack |
+| `c03f5ae` | phase C instruments: seasonal home offset (killed) and OT support audit (null, confirmed) |
+| *(this commit)* | the round-2 report |
+
+The Stage-1 commit (`e6cfacd`, `2026-12-14T08:55:51Z` per `git log`) precedes every measurement
+command in §12 — that ordering is the round's integrity claim, and it is checkable in the history.
 
 ## 2. Round 1 landed: PR link, commit list, parity/tests/lint on the final tree
 
 **Push/PR status.** This sandbox has no GitHub write credentials (`git push --dry-run` fails:
 `could not read Username for 'https://github.com'`), so the PR is prepared, not opened from here —
-the same handoff round 1 documented. §12 R-push carries the paste-ready commands (branch is already
-applied locally; `git push -u origin arena/lane-opt-20261214`, then the PR body from §2.2 below via
+the same handoff round 1 documented. §12 R-push carries the paste-ready commands (the branch is
+applied locally; `git push -u origin arena/lane-opt-20261214`, then the PR body below via
 `gh pr create` or the web form at `https://github.com/6ixtyn9-sudo/Bullion/pull/new/arena/lane-opt-20261214`).
-**Do not merge.**
+**Do not merge.** The PR is ONE, carrying round 1 (commits 1–9) and round 2 (4 commits) in order.
 
-**Round-1 gates on the landing tree (`1bc464f`):** reproduced in round 1 and re-run at the round-2
-final tree below (§12 R-final). PENDING MEASUREMENT (final-tree runs).
+**Verification gates on the FINAL tree** (includes the Phase-B fix and the Phase-C instruments;
+round 1's landing tree `1bc464f` separately passed 710 passed / 26 skipped in round 1's own §12.17
+checklist):
 
-**PR body.** One PR, one body: round-1 body (report A15) + round-2 addendum carrying the Phase-B
-gate-transition table, the drift table verdict, and the round-2 commit list. PENDING MEASUREMENT
-(the gate table is §4's output; the body is assembled at close).
+| gate | command (§12) | result |
+|---|---|---|
+| tests | `python3 -m pytest tests/ --tb=no` | **725 passed, 26 skipped** (26 named environment skips, as in round 1) |
+| parity | `PYTHONPATH=src python3 scripts/replay_harness.py --parity` | `[PARITY] checked=36 matched=36 mismatched=0 vacuous=False` — every committed receipt replays byte-identically with the fix live |
+| lint | `python3 -m ruff check scripts src tests --output-format=concise` | **14 errors, all pre-existing on the branch** (16 on `5cbb14b`, minus the 2 F821s round 1 fixed; round 2 adds zero) |
+| lane isolation | `python3 scripts/verify_lane_hash_isolation.py --day 2026-12-14` | `PASS: every lane outside --expected-moving is byte-identical across the two runs; moved lanes: none` |
+
+**PR body (paste-ready).** Title: `lane optimisation: round 1 landing + the calibration gate leak closed (forward-only) + two candidates killed`. Body:
+
+```markdown
+## Round 1 (commits 25252fe..1bc464f, report-only fold 22878c6)
+Eight pre-registered constant-change tests, zero adoptions; full report at
+reports/lane_optimisation_2026-12-14.md (self-contained, incl. the git-am patch series in §12.19).
+
+## Round 2 (e6cfacd..HEAD)
+- Round-1 reproduction: 4/4 finals counts exact, OT share +0.0045pp, OT train home-win share
+  −0.00052 — in tolerance; "55,864 seeded ML rows" downgraded to unverified (true value 55,118;
+  round 1's own manifest table sums to 51,864 — the headline was a stale/mis-summed aggregate).
+- Phase B — the calibration gate leak (measured, pre-registered rule, 13 lanes x 8 gates):
+
+| lane | obs A/B | legs | elig A→B | chg | research_only flip | per-gate flips A/B (brier, cal-suff, roi-np, roi-ins, EV*, worse-book, edge-cap, band) |
+|---|---|---|---|---|---|---|
+| nfl | 1,922/102 | 84 | 51→66 | +29.4% | no | 0/0, 0/0, 0/0, 0/0, 17/0, 0/0, 0/0, 0/0 |
+| cfb [LOW SAMPLE] | 7,606/60 | 6 | 2→3 | +50% | no | 0/0, 0/0, 0/0, 0/0, 1/0, 0/0, 0/0, 0/0 |
+| ncaa_m | 18,288/2,782 | 1,082 | 157→157 | 0% | no | 0/0, 0/0, 0/0, 0/0, 34/29, 0/0, 22/34, 0/0 |
+| nba | 3,494/438 | 168 | 48→46 | −4.2% | no | 0/0, 0/0, 0/0, 0/0, 4/6, 0/0, 1/0, 0/0 |
+| nhl | 12,090/528 | 210 | 90→90 | 0% | no | 0/0, 0/0, 0/0, 0/0, 3/0, 0/0, 3/3, 0/0 |
+| ncaa_w | 15,530/92 | 138 | 55→55 | 0% | no | all 0/0 |
+| eng.1/esp.1/ger.1/ita.1/fra.1/uefa.champions | 0/0 | 56–63 | unchanged | 0% | no | all 0/0 (no warehouse calibration rows at all) |
+| wnba | — | 0 | — | missing | — | no receipt candidate pool |
+
+Verdict: MATERIAL (nfl, cfb) → the fix ships: CALIBRATION_INCLUDES_SEEDED_ROWS = False at
+src/bullion/store.py, forward-only via CALIBRATION_SEEDED_ROWS_FADE_FROM = "2026-12-14"
+(receipts frozen before the date replay byte-identically — parity 36/36, vacuous=False;
+nothing on an unseeded warehouse changes; no receipt touched). Flip the constant only as a
+deliberate, pre-registered experiment.
+- Phase C: seasonal home offset KILLED (2 plan-rule abandonments + holdout significantly worse
+  in ncaa_m); OT support CONFIRMED (1,313 finals, 100.0% at |margin|=1 and total=reg+1) —
+  engine unchanged.
+- Gates at the final tree: pytest 725 passed / 26 skipped; parity 36/36 vacuous=False;
+  ruff 14 (all pre-existing); verify_lane_hash_isolation PASS (moved lanes: none).
+- Do NOT merge without reading reports/lane_optimisation_round2_2026-12-14.md §4–§9.
+```
 
 ## 3. Round 1 reproduction and drift table (including what could NOT be reproduced)
 
@@ -167,7 +230,63 @@ A/B, per-segment Brier A/B (segment = `league, market, period, source`), the 13-
 transition table (`brier_above_lane_cap`, `calibration_not_sufficient_for_accas`,
 `prior_roi_not_positive`, `prior_roi_insufficient_sample`, `non_positive_expected_value*`,
 `worse_than_book`, `edge_above_sanity_cap`, `price_outside_ticket_band`), and the per-lane supply
-verdict. PENDING MEASUREMENT.
+verdict.
+
+**Results (§12 R-gate; full JSON committed at `localdata/_backfill/gate_leak_audit.json`, 41.7 KB).**
+
+Calibration population actually seen by the runner at the latest receipt day (arm A vs arm B):
+
+| lane | obs A (with seeds) | obs B (live only) | receipt days | candidate-pool legs |
+|---|---|---|---|---|
+| ncaa_m | 18,288 | 2,782 | 5 | 1,082 |
+| nhl | 12,090 | 528 | 5 | 210 |
+| cfb | 7,606 | 60 | 1 | 6 [LOW SAMPLE] |
+| ncaa_w | 15,530 | 92 | 4 | 138 |
+| nba | 3,494 | 438 | 4 | 168 |
+| nfl | 1,922 | 102 | 2 | 84 |
+| six soccer lanes | 0 | 0 | 1–3 each | 56–63 each |
+| wnba | — | — | 0 | 0 (missing) |
+
+Moneyline-segment Brier at the latest receipt day, both arms (the leak's direct effect on what
+calibration believes):
+
+| segment | A (with seeds) brier / n_games / sufficient | B (live only) brier / n_games / sufficient |
+|---|---|---|
+| nhl moneyline | 0.2404 / 5,869 / True | 0.2319 / 88 / True |
+| ncaa_m moneyline | 0.1853 / 8,100 / True | 0.2192 / 347 / True |
+| nba moneyline | 0.2164 / 1,601 / True | 0.2436 / 73 / True |
+| nfl moneyline | 0.2296 / 919 / True | 0.2537 / 17 / **False** |
+| cfb moneyline | 0.1845 / 3,783 / True | 0.1746 / 10 / **False** |
+| ncaa_w espn_bpi moneyline | 0.0754 / 19 / False | identical (seed rows are a different surface) |
+| soccer moneyline | None / 0 / False | identical (no warehouse rows at all) |
+
+**Gate-transition table** — per gate, legs moving blocked→eligible under the fix (`A_only`) vs
+eligible→blocked (`B_only`); `EV*` sums both EV variants; full 9-reason detail in the committed JSON:
+
+| lane | brier | cal-suff | roi-np | roi-ins | EV* | worse-book | edge-cap | price-band | eligible A→B (chg) | research_only flip |
+|---|---|---|---|---|---|---|---|---|---|---|
+| nfl | 0/0 | 0/0 | 0/0 | 0/0 | **17/0** | 0/0 | 0/0 | 0/0 | 51→66 (+29.4%) | no |
+| cfb [LOW SAMPLE] | 0/0 | 0/0 | 0/0 | 0/0 | **1/0** | 0/0 | 0/0 | 0/0 | 2→3 (+50%) | no |
+| ncaa_m | 0/0 | 0/0 | 0/0 | 0/0 | 34/29 | 0/0 | 22/34 | 0/0 | 157→157 (0%) | no |
+| nba | 0/0 | 0/0 | 0/0 | 0/0 | 4/6 | 0/0 | 1/0 | 0/0 | 48→46 (−4.2%) | no |
+| nhl | 0/0 | 0/0 | 0/0 | 0/0 | 3/0 | 0/0 | 3/3 | 0/0 | 90→90 (0%) | no |
+| ncaa_w | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 55→55 (0%) | no |
+| 6 soccer lanes | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 | unchanged (0%) | no |
+| wnba | — | — | — | — | — | — | — | — | missing | — |
+
+**Mechanism, read off the tables.** The leak never flipped a Brier/sufficiency HARD gate on a leg
+(brier 0/0, cal-suff 0/0 everywhere): what it moved is the calibrated probability, which flips EV
+(`EV*`) and the edge sanity cap. nfl is the one-directional case: with seeds, calibration looks
+sufficient (n=919) and its EV refuses 17 legs; without seeds, live-only calibration is
+insufficient (n=17), the EV gate correctly downgrades to provisional ("model uncertain"), and
+those legs return to the cold-start state production already gives genuinely cold lanes. cfb is
+the same story on a 6-leg pool. ncaa_m shows 63 churn flips with zero net change; nhl/nba churn
+small. `prior_roi_*` and `price_outside_ticket_band` never flip — they read settled receipts and
+stored prices, exactly as the pre-registration predicted.
+
+**Materiality verdict: MATERIAL** (pre-registered rule fires on nfl +29.4%; cfb +50% on a
+[LOW SAMPLE] n=6 pool — reported with that flag, not hidden behind it). No lane flips
+research_only. Per the pre-registration, the §5 fix ships.
 
 ## 5. The fix (or the measurement-only verdict), with tests and forward-only date if applicable
 
@@ -190,7 +309,20 @@ Pre-registered design, shipped **only** if §4's verdict is material. Four requi
 
 **Kill conditions (from the charter, binding):** the fix changes any lane's live eligibility on an
 unseeded warehouse, or breaks parity, or rewrites a receipt → revert it and report the attempt in
-§9. PENDING MEASUREMENT (existence and shape of the fix are decided by §4's verdict only).
+§9.
+
+**Shipped (§12 R-fix):** exactly the pre-registered design, in `src/bullion/store.py` —
+`CALIBRATION_INCLUDES_SEEDED_ROWS = False` (docstring states why, including the measured nfl/cfb
+effects) and `CALIBRATION_SEEDED_ROWS_FADE_FROM = "2026-12-14"` (newest receipt day at fix time was
+2026-12-13, so no existing receipt is re-decided). Filter:
+`AND (f.provenance IS NULL OR f.provenance = 'live')`, applied only on/after the fade date.
+Tests: `tests/test_calibration_provenance_gate.py`, 7 tests — the charter's two-row test (one
+`live`, one `walk_forward_seed`: after the fade date only the live row returns; before it, both),
+the explicit-flip case, the **unseeded-warehouse default-preserving proof** (all-live rows:
+identical output under either setting), the fade-date equivalence check, and the result-delay
+untouched check. All four charter properties verified: default-preserving (parity 36/36
+`vacuous=False` + lane-hash isolation PASS at the final tree), explicit (named constant, docstring,
+flip = pre-registered experiment), tested, forward-only (fade date; no receipt rewritten).
 
 ## 6. New candidates (≤2), pre-registered blocks
 
@@ -230,6 +362,8 @@ the only new candidates; both blocks were fixed before measurement, and each car
 * **Cost**: one loop pass per lane (≈ round-1 counterfactual runtime each).
 * **Null**: `δ_m ≈ 0` after shrinkage, or Brier deltas null → the swing is in the fit's residual
   noise, and the honest verdict is "no time-varying term".
+* **Outcome (§12 R-seasonal)**: cf. §7 — cfb and ncaa_w ABANDONED by the pre-registered thin-bucket
+  rule; ncaa_m NULL with holdout significantly WORSE. Positive control passed. Killed (§9 K2).
 
 ### C1b — constant home-term for the swing window — **KILLED AT STAGE 1 (plan-level)**
 
@@ -266,15 +400,62 @@ measurement can rescue it; the kill is plan-level and final. *(This is §9's Sta
 * **Cost**: one SQL pass plus the positive-control run.
 * **Null**: support confirmed → verdict "no evidence the support is wrong on this warehouse";
   engine unchanged; recorded as a null with receipts.
+* **Outcome (§12 R-ot)**: SUPPORT_CONFIRMED — 1,313 OT-decided finals, margin distribution exactly
+  {−1: 624, +1: 689} (100.0% at |margin|=1), final total = regulation total + 1 on 100.0% of the
+  1,313 rows (periods_json coverage complete: 0 not-measurable), overtime_periods {1: 900, 2: 412,
+  4: 1} — the lone 4OT final still lands margin ±1, total +1: sudden-death structure intact even
+  in multi-OT. Resolution as pre-registered: SE at the bar 0.001947, violations ≥ ~0.66% detectable
+  at 80% power. Positive control passed (10 planted margin-2 finals flip the decision to
+  SUPPORT_VIOLATED and every planted row is listed). Engine unchanged; null recorded.
 
-*(Third lead — receipt-side power specification — is gated on BOTH candidates rejecting; it
-specifies honest power-raising, never adopts from under-powered rows. PENDING MEASUREMENT.)*
+*(Third lead — receipt-side power specification — was gated on BOTH candidates rejecting; both
+are now rejected (K2, K3), so the power specification is carried in §10 as measurement context
+with its explicit no-adoption rule. No third candidate was measured: the charter caps new
+candidates at two.)*
 
-## 7. Results — train vs holdout, intervals, hypotheses counted (k = ?)
+## 7. Results — train vs holdout, intervals, hypotheses counted (k = 3)
 
-PENDING MEASUREMENT. Every population gets point estimate + interval, train and holdout side by
-side, paired on identical fixture keys; the holdout tail was never used for any selection. §12
-counts the hypotheses co-tested (k) including Phase B's, and each result names its round-1 prior.
+Every population gets point estimate + interval, train and holdout side by side, paired on
+identical fixture keys; the holdout tail was never used for any selection. Hypotheses co-tested:
+**k = 3** — (1) Phase-B leak materiality, (2) C1a seasonal-offset Brier improvement, (3) C2 OT
+support confirmation. Positive controls are controls, not hypotheses. Each result vs its round-1
+prior: (1) has no round-1 measurement (round 1's red team checked parity/isolation only); (2)
+carries round 1's 0-for-8 prior; (3) carries the engine's own rules-based assertion.
+
+**C1a — seasonal month-of-season home-edge offset** (`localdata/_backfill/seasonal_*.json`):
+
+| lane | verdict | n | holdout_from | full d_brier (95% CI) | holdout d_brier (95% CI) | MDE80 |
+|---|---|---|---|---|---|---|
+| cfb | ABANDONED (plan rule: January holds 1 train fixture after the neutral-bowl filter) | — | — | — | — | — |
+| ncaa_m | **NULL — significantly worse on holdout** | 7,129 | 2026-11-10 | +0.00157 (−0.00130, +0.00443) | **+0.01419 (+0.00666, +0.02175)** | 0.00989 |
+| ncaa_w | ABANDONED (plan rule: April holds 3 train fixtures) | — | — | — | — | — |
+
+The ncaa_m offsets the fit produced: November **+11.18** points of home margin, December +5.80,
+January −3.62, February −2.61, March −1.73 (train n per bucket 1,331/1,105/1,556/1,366/281).
+Two independent readings, both damning: (a) the decision rule fails — full-population CI includes
+0 and the holdout CI excludes 0 on the WORSENING side at ≈1.4× MDE80; (b) the offsets themselves
+are physically absurd (no real home-advantage swing is worth 11 points in one month and −3.6 the
+next). The mechanism: the monthly residual is dominated by the fit's own learning curve (early-
+season ratings are thin, so residuals are large and biased), not by home advantage — round 1's
+±7pp home-RATE swing is a statement about published probabilities, and pushing a correction into
+the fit's home edge overcorrects exactly where evidence is thinnest. Holdout sign agrees with the
+full-population point estimate (both worsening), so the failure is consistent, not a split
+verdict.
+
+**Positive control (δ = +1.0 forced on every month, ncaa_m)**: the wrapper demonstrably reaches
+the producer — holdout d_brier −0.00100 (CI −0.00195, −0.00065) excludes 0, discrimination delta
+−0.00521 (CI −0.00553, −0.00488) is ~5× its own SE — and its direction FLIPS between train
+(+0.00051, worse) and holdout (−0.00100, better). That flip is itself the seasonal signature the
+candidate hunted, seen cleanly: a constant edge bump helps some months and hurts others. It is
+evidence the instrument works, not a finding for adoption — the fitted variant that follows the
+same machinery through the honest decision rule is killed above.
+
+**C2 — OT support**: SUPPORT_CONFIRMED (numbers in §6's outcome block). The engine's
+`{1: 1.0}` is exactly what the warehouse shows; the round-1 OT-share null (22.28% observed vs
+22% docstring) and this support confirmation together close the OT question on this warehouse.
+
+**Phase B**: materiality measured (§4); the fix's own eligibility effects are its pre-registered
+subject, not a side effect (the round-2 kill criterion).
 
 ## 8. Red team — Stage 1 (attacks written before running) and Stage 2 (audit after)
 
@@ -356,13 +537,43 @@ of the change → kill.
 
 ### Stage 2 — audit the results (after running)
 
-PENDING MEASUREMENT. Will answer: round-1's eight vectors (leakage / forking paths / backfill
-bias / Brier-vs-money shrinkage share / structural damage / parity + receipts / operational /
-strongest counter-argument) against the round-2 results, PLUS: **provenance** (every number names
-the provenance of its rows; a reader can tell which rows entered each population), **side-effect**
-(did anything change a lane's ticket supply that was not the pre-registered subject of a change —
-checked for Phase-C instruments too), **reproducibility** (clean clone + reproduction pack must
-obtain every number; any that cannot are labelled `unverified`, not evidence).
+**Provenance.** Every db-side number names its rows: finals and seeded counts are
+`games`/`forecast_snapshots` queries with the predicates quoted in §3; the gate audit's two arms
+differ by exactly one predicate (`AND (f.provenance IS NULL OR f.provenance = 'live')`); the
+seasonal populations are the seeder's scored fixtures (provenance-independent — the loop scores
+finals, not forecast rows) minus neutral sites; C2's population is `overtime_periods > 0` finals.
+The baseline-check mismatches (e.g. ncaa_m 326/1,082 legs beyond 0.01, max 0.080; soccer lanes up
+to 0.023 despite zero warehouse calibration rows ever) are disclosed as receipt-freeze-vs-now
+drift and reconstruction notes, not hidden: the transition table's two arms share one pipeline,
+so they cannot inherit that drift.
+
+**Side-effect.** The round's only eligibility-affecting change is the Phase-B fix, whose
+eligibility effects ARE its pre-registered subject (measured in §4, table in the PR body). The
+Phase-C instruments ship no engine change (verified: `git diff 5cbb14b..HEAD -- src/bullion/`
+touches only `store.py`'s calibration reader); replay parity 36/36 and lane-hash isolation
+(moved lanes: none) at the final tree prove no lane's frozen supply moved.
+
+**Reproducibility.** §12 publishes the pack (`repro_pack_round2.json`: per-lane counts,
+walk-forward/OT audit JSONs, per-population fixture-key hashes and paired point estimates) and
+every R-command. A clean clone + the pack reproduces every committed-evidence number; numbers that
+depend on the gitignored warehouse carry its sha256. The round-1 headline that fails this test is
+already downgraded (§3).
+
+**Round-1's eight vectors, applied to the round-2 results.** Leakage: the seasonal offsets are
+fitted on train days only and frozen before holdout (verified in the instrument's code path); the
+OT audit reads only settled finals; no producer reads outcomes. Forking paths: the seasonal
+design's one computable-way choice was fixed in Stage 1; the OT audit's raw-score choice likewise.
+Backfill bias: the leak itself WAS the backfill-bias question — measured, not assumed. Brier-vs-
+money shrinkage: no candidate improved Brier at all, so the shrinkage share is moot; the Phase-B
+fix's direction is away from market-anchored seeded calibration, and it changes EV eligibility in
+the cold-start direction production already defines — disclosed in §4's mechanism paragraph.
+Structural damage: none — `src/bullion/` diff is the store reader + two constants. Parity +
+receipts: 36/36 `vacuous=False`, receipts untouched. Operational: the fix is two constants and one
+filter in a reader; rollout risk is the fade date, which is pinned and testable. Strongest
+counter-argument: "the nfl +29.4% says the fix makes things worse" — the reply is in §4's
+mechanism paragraph: those 17 legs return to the cold-start provisional state the gates define for
+any genuinely cold lane; shipping the leak to keep them gated would mean calibrated decisions
+rest on rows that are not live evidence.
 
 ## 9. Proposals killed and why
 
@@ -370,21 +581,95 @@ obtain every number; any that cannot are labelled `unverified`, not evidence).
   measurement: the round-1 monthly level error changes sign across the window, so a constant
   necessarily worsens the opposite-sign months; the charter names this exact move as task failure.
   No measurement was needed or run; the kill is design-level and final.
-* *(Further kills from measured results are appended at close; at least one Stage-1 kill exists by
-  construction — K1.)*
+* **K2 — C1a time-varying month-of-season offset (the round's headline lead).** Three failures,
+  two of them at plan-rule level: cfb and ncaa_w ABANDONED by the pre-registered thin-bucket rule
+  (1 and 3 train fixtures in a month bucket — the neutral-bowl filter makes cfb's Dec/Jan buckets
+  structurally empty, a population-wrongness blind spot Stage 1 should have caught and the rule
+  did catch); ncaa_m measured and significantly WORSE on holdout (+0.0142, CI excludes 0, ≈1.4×
+  MDE80). The two-sport requirement makes the candidate unadoptable even before the measurement.
+* **K3 — C2's implicit proposal (change the OT goal-distribution support).** Killed by
+  confirmation: the warehouse agrees with `{1: 1.0}` on 100.0% of 1,313 OT finals at the 0.995
+  bar, with a passed positive control proving the instrument could have said otherwise. A null
+  that closes a question, not an adoption.
+* **Self-caught instrument weakness (recorded, not a kill):** the C2 positive control's first
+  version planted ONE violating row — 0.08%, inside the rule's own 0.5% resolution, so it could
+  not trip the aggregate decision by construction. It was strengthened to 10 planted rows (0.76%)
+  and re-run BEFORE any real null was trusted. The Stage-1 attack ("which instrument has never
+  returned non-null") found it; the fix was mechanical.
 
 ## 10. What is still not measurable, and the n required
 
-PENDING MEASUREMENT (carries round-1's open items forward and adds Phase-B/C resolution limits).
+* **Post-fix live behaviour.** Everything in §4 is a counterfactual replay on the audited days;
+  the fix's LIVE eligibility effects on future slates (new candidate pools, new seeded rows
+  arriving under the fade gate) need post-fade ticks. One week of frozen receipts suffices to
+  verify §11's check; nothing smaller is meaningful.
+* **cfb seasonal structure.** Untestable as registered: after the neutral filter, cfb's Dec/Jan
+  train buckets hold 1 fixture (Jan) and 32 (Dec). Either restrict the offset set to Sep–Nov
+  (≥699 train fixtures per bucket) or collect another season of home-site January finals; as is,
+  the honest n required for a January bucket at shrinkage k=25 is ≈50+ train fixtures.
+* **Receipt-side power (unchanged from round 1, still binding).** Round 1's MDEs on priced rows
+  are 0.019–0.076; nothing small can be detected there. For a 0.005 Brier effect at 80% power on
+  the paired statistic, the population needs roughly the se implied by §7's bootstrap: ncaa_m's
+  full-population se (0.00353) would need to fall to ~0.0018 — about 4× the priced-row population.
+  No proposal may be adopted from under-powered rows; none was.
+* **Soccer calibration.** The six soccer lanes hold ZERO rows in `forecast_snapshots` (any
+  provenance) — there is no calibration to leak and nothing for the fix to change; their receipts'
+  gates run on raw probabilities in both arms. Making soccer calibratable at all is a separate
+  warehouse question, not a round-2 item.
+* **wnba.** No receipts and no warehouse rows (off-season + no backfill); a Phase-B row for wnba
+  is structurally `missing`, not zero.
+* **NHL OT home-win share as a tuning target.** Round 1's null (0.5129 train, engine prior 0.52
+  survived) plus this round's support confirmation: the remaining OT parameter is structural, not
+  statistical — no n makes it worth re-nudging.
 
 ## 11. Recommended next action (one, concrete, reversible)
 
-PENDING MEASUREMENT (decided at close from §4's verdict and §7's results; one action, reversible).
+**Land the PR (reviewer pushes `arena/lane-opt-20261214` from §12 R-push; do not merge without
+reading §4–§9), let one scheduled tick run past the fade date, then re-run
+`python3 scripts/gate_leak_audit.py` on the new warehouse and compare its arm-B predictions
+against the fresh frozen receipts: if any lane's live eligible-leg count differs from the audit's
+arm-B figure by more than 10% on the new days, flip
+`CALIBRATION_SEEDED_ROWS_FADE_FROM` forward one week and re-verify parity — a one-constant revert,
+fully reversible, touching no receipt.** This closes the loop the charter demands: the fix's live
+behaviour gets measured against its own counterfactual prediction, with the revert path
+pre-agreed.
 
 ## 12. Reproduction pack (paths, hashes, commands, seeds)
 
-Holds: the command ledger (R-numbers, exact argv, run order — measurement commands only after this
-commit), the reproduction-pack JSON path and schema (per-lane counts, paired point estimates,
-fixture-key hashes, commands; < 100 KB, committed), the db identity hash, the scratch-copy
-protocol, and the seeds (`20261214`, draws 10000). PENDING MEASUREMENT (ledger and pack assembled
-as commands run).
+**Warehouse identity.** `localdata/bullion.db`, sha256
+`09d82b3e71ae418ce14eb356c90e1f638db4c0c629719a2b793a205d3b4d8488`, last modified `2026-12-14T06:50Z`
+(before every round-2 command). Phase B ran on a SQLite-backup copy at `/tmp/bullion_gateleak_copy.db`;
+nothing in this round wrote the original.
+
+**Committed evidence artifacts** (all < 100 KB, no datasets, no `bullion.db`):
+
+| path | bytes | content |
+|---|---|---|
+| `localdata/_backfill/repro_pack_round2.json` | 12,273 | per-lane counts (finals / OT finals / seeded+live rows), the walk-forward ML audit JSON (7 lanes), the NHL OT audit JSON, the OT train-split home-win share, per-population fixture-key sha256 + paired point estimates for the four round-1 counterfactual populations, commands, seeds |
+| `localdata/_backfill/gate_leak_audit.json` | 41,656 | the full Phase-B audit: 13 lanes, obs A/B, per-segment Brier A/B (all segments), per-gate transitions, research_only days, baseline check |
+| `localdata/_backfill/seasonal_positive_control_ncaa_m.json` | 618 | C1a positive control (δ=+1.0) |
+| `localdata/_backfill/seasonal_cfb.json` / `seasonal_ncaa_m.json` / `seasonal_ncaa_w.json` | 536–903 | C1a outcomes (two abandonments, one measured null-worse) with the fitted offsets |
+
+**Command ledger** (R-numbers continue round 1; every measurement command ran after the Stage-1
+commit `e6cfacd`, `2026-12-14T08:55:51Z`):
+
+| # | command | result anchor |
+|---|---|---|
+| R-pack | `python3 scripts/round2_repro_pack.py --db localdata/bullion.db --out localdata/_backfill/repro_pack_round2.json` | §3 drift table + pack |
+| R-def | inline SQL (seeded-row definitions; quoted verbatim in §3's finding) | §3 seeded-rows finding |
+| R-gate | `python3 scripts/gate_leak_audit.py` | §4 tables + verdict |
+| R-fix | `python3 -m pytest tests/test_calibration_provenance_gate.py -q` | §5 (7 passed) |
+| R-final | `python3 -m pytest tests/ --tb=no` | **725 passed, 26 skipped** |
+| R-parity | `PYTHONPATH=src python3 scripts/replay_harness.py --parity` | `[PARITY] checked=36 matched=36 mismatched=0 vacuous=False` |
+| R-ruff | `python3 -m ruff check scripts src tests --output-format=concise` | 14 errors, all pre-existing on the branch |
+| R-iso | `python3 scripts/verify_lane_hash_isolation.py --day 2026-12-14` | `PASS: every lane outside --expected-moving is byte-identical across the two runs; moved lanes: none` |
+| R-ot | `python3 scripts/nhl_ot_support_audit.py` (positive control runs first, asserts before the real audit) | §6/§7 C2 |
+| R-seasonal | `python3 scripts/seasonal_home_counterfactual.py --league {cfb,ncaa_m,ncaa_w} --out localdata/_backfill/seasonal_<lane>.json`; control: `--league ncaa_m --positive-control` | §7 C1a |
+| R-push | `git push -u origin arena/lane-opt-20261214 && gh pr create --base main --head arena/lane-opt-20261214 --title "lane optimisation: round 1 landing + the calibration gate leak closed (forward-only) + two candidates killed" --body-file pr_body.txt` (body = §2's paste-ready block; without gh: `https://github.com/6ixtyn9-sudo/Bullion/pull/new/arena/lane-opt-20261214`) | §2 |
+
+**Seeds and conventions.** Bootstrap draws 10,000, seed `20261214` (round-1 conventions); the
+80/20 day split is `split_days` from `scripts/walk_forward_ml_audit.py` (`holdout_share=0.20`,
+days sorted, cutoff = floor(0.8·len(days))); the seasonal shrinkage constant is k=25; the OT
+support bar is 0.995 with the binomial resolution stated in §6. Cross-warehouse comparison: take
+the pack's per-lane counts and `fixture_key_hash` values, run the same three commands on any
+warehouse, and diff — same hashes mean same populations, different hashes mean drift to explain.
