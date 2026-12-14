@@ -62,6 +62,10 @@ PICK_KEYS_BY_VERSION = {
         "grade_status", "outcome", "paper_only",
     }),
 }
+# v5 changed what lives INSIDE eligibility (the staleness probe), not the pick
+# row itself, so the top-level shape is v4's, restated by reference rather than
+# copied — the pin still fails if a key is added or dropped.
+PICK_KEYS_BY_VERSION[5] = PICK_KEYS_BY_VERSION[4]
 
 
 def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
@@ -194,6 +198,48 @@ NESTED_KEYS_BY_VERSION = {
             # that it priced from empty.
             "hard_reasons", "provisional_reasons", "provisional_sample_gate_bypassed",
             "allow_provisional",
+        }),
+        "price_evidence": frozenset({
+            "book", "observed_utc", "selected_decimal_price",
+        }),
+        "book": frozenset({
+            "book", "frozen", "game_id", "line", "main_line", "market",
+            "observed_utc", "operational_validation", "period", "pre_match",
+            "price_provenance", "provider", "selected_decimal_price", "side_prices",
+            "source_modified_utc", "source_permission",
+        }),
+        "prediction": frozenset({
+            "frozen", "model", "observed_utc", "provider",
+        }),
+        "model_fit": frozenset(),
+    },
+    # v5 adds the staleness probe to eligibility; pick keys unchanged.
+    5: {
+        "calibration": frozenset({
+            "base_rate_brier", "beats_book", "book_benchmark_implausible",
+            "book_benchmark_se", "book_benchmark_threshold", "book_brier",
+            "brier_cap", "brier_delta_vs_book", "brier_score", "calibration_inputs",
+            "calibration_version", "minimum_samples", "n", "n_book_games", "n_games",
+            "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
+            "skill_vs_base_rate", "status", "sufficient_for_accas",
+            "brier_population", "paired_population", "verdict_authority",
+            "opening_book_brier", "paired_model_brier_vs_open",
+            "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
+        }),
+        "eligibility": frozenset({
+            "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",
+            "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
+            "model_brier", "prior_roi_cold_start_provisional", "reasons",
+            "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
+            # v4 cold-start provisional audit: sample-size gates may be bypassed
+            # with a flag instead of refusing the leg, so the card is explicit
+            # that it priced from empty.
+            "hard_reasons", "provisional_reasons", "provisional_sample_gate_bypassed",
+            "allow_provisional",
+            # v5 staleness probe: a band that stopped receiving settled picks
+            # degrades from a hard refusal to a flagged probe, so a lane can
+            # earn its way back. The flag and the band's age travel on the row.
+            "prior_roi_stale_probe", "prior_roi_age_days",
         }),
         "price_evidence": frozenset({
             "book", "observed_utc", "selected_decimal_price",

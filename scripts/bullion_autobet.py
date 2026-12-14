@@ -101,6 +101,11 @@ class Rule:
     min_leg_odds: float = 1.30
     max_claimed_ev: float = 0.15
     max_per_league: int = 1
+    #: A lane whose own realised record has proven it (shrunk cell edge above
+    #: zero at the verdict z) may put this many legs in one ticket instead of
+    #: ``max_per_league``. Merit, not volume: a lane earns the extra slot with a
+    #: record, and a lane with no record or a losing one keeps the flat cap.
+    proven_lane_legs: int = 2
     tickets_per_freeze: int = 3
     allow_singles: bool = True
     midday_freeze_hour: int = 10
@@ -110,7 +115,7 @@ class Rule:
     night_freeze_hour: float = 23.5
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24):
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24):
         self.min_ev = min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
@@ -123,6 +128,7 @@ class Rule:
         self.min_leg_odds = min_leg_odds
         self.max_claimed_ev = max_claimed_ev
         self.max_per_league = max_per_league
+        self.proven_lane_legs = proven_lane_legs
         self.tickets_per_freeze = tickets_per_freeze
         self.allow_singles = allow_singles
         self.midday_freeze_hour = midday_freeze_hour
@@ -351,6 +357,23 @@ CARDS = (
 )
 
 
+def _leg_cap(leg: dict, stats: Dict[Tuple[str, str], CellStat], rule: Rule) -> int:
+    """Legs this lane may put in ONE ticket: the flat cap, or two if proven.
+
+    ``lower_bound_pp`` is the cell's own record at the verdict z, so the extra
+    slot is earned by evidence and not by how many fixtures a league happens to
+    play. Size is deliberately not the trigger: ncaa_m plays the most games in
+    this warehouse and was the lane that most needed holding to one.
+    """
+    base = rule.max_per_league
+    if not rule.proven_lane_legs or rule.proven_lane_legs <= base:
+        return base
+    stat = stats.get((leg["league"], leg["market"]))
+    if stat is not None and stat.lower_bound_pp > 0.0:
+        return rule.proven_lane_legs
+    return base
+
+
 def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule, spec: CardSpec, a: float = 1.0):
     for leg in legs:
         leg["p_adj"], leg["ev"] = adjusted_value(leg, stats.get((leg["league"], leg["market"])))
@@ -384,9 +407,11 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
             break
         if combined * leg["price"] > rule.max_combined:
             continue
-        # Diversification: cap picks per league to avoid ncaam saturation
-        if rule.max_per_league is not None and rule.max_per_league > 0:
-            if sum(1 for c in chosen if c["league"] == leg["league"]) >= rule.max_per_league:
+        # Diversification: cap picks per league, raised only where that lane's
+        # own realised record has proven an edge over the market.
+        cap = _leg_cap(leg, stats, rule)
+        if cap is not None and cap > 0:
+            if sum(1 for c in chosen if c["league"] == leg["league"]) >= cap:
                 continue
         cutoffs = [c["cutoff"] for c in chosen] + [leg["cutoff"]]
         tips = [c["tip"] for c in chosen] + [leg["tip"]]
@@ -712,6 +737,7 @@ def main(argv=None) -> None:
     parser.add_argument("--min-leg-odds", type=float, default=Rule.min_leg_odds)
     parser.add_argument("--max-claimed-ev", type=float, default=Rule.max_claimed_ev)
     parser.add_argument("--max-per-league", type=int, default=Rule.max_per_league, help="max legs from same league per ticket (1 = no saturation)")
+    parser.add_argument("--proven-lane-legs", type=int, default=Rule.proven_lane_legs, help="legs per ticket allowed from a lane whose record is proven (<= --max-per-league disables)")
     parser.add_argument("--tickets-per-freeze", type=int, default=Rule.tickets_per_freeze, help="tickets per card per freeze (default 3)")
     parser.add_argument("--allow-singles", action=argparse.BooleanOptionalAction, default=Rule.allow_singles)
     parser.add_argument("--midday-freeze-hour", type=int, default=Rule.midday_freeze_hour)
@@ -723,7 +749,7 @@ def main(argv=None) -> None:
     parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
-    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, proven_lane_legs=args.proven_lane_legs, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour)
     localdata = Path(args.localdata)
     pool, _ = load_pool(localdata, rule)
     if not pool:
