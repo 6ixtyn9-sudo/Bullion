@@ -1183,8 +1183,14 @@ def test_a_green_market_in_a_red_lane_lifts_nothing():
     assert gaps == []
 
 
-def test_a_mixed_market_ticket_splits_its_profit_between_its_markets(tmp_path):
-    """A ticket from two markets credits each with half, never all of it."""
+def test_a_mixed_market_ticket_speaks_for_neither_market(tmp_path):
+    """A ticket from two markets cannot credit either one with its result.
+
+    It used to split evenly, which reads neutral and is not: on a mixed ticket
+    the blocked market collects half of whatever the market that actually earned
+    it produced. Most settled tickets here are mixed (nba 58%, ncaa_m 67%), so
+    "half of the neighbour's win" was the normal case, not the corner.
+    """
     from bullion.tickets import settled_ticket_profit_by_market
 
     lane_dir = tmp_path / "ncaa_m"
@@ -1204,6 +1210,13 @@ def test_a_mixed_market_ticket_splits_its_profit_between_its_markets(tmp_path):
                     {
                         "stake_units": 1.0,
                         "effective_decimal_odds": 1.9,
+                        "profit_units": 0.9,
+                        "leg_outcomes": ["win"],
+                        "legs": [{"market": "total"}],
+                    },
+                    {
+                        "stake_units": 1.0,
+                        "effective_decimal_odds": 2.0,
                         "profit_units": -1.0,
                         "leg_outcomes": ["loss"],
                         "legs": [{"market": "moneyline"}],
@@ -1214,5 +1227,23 @@ def test_a_mixed_market_ticket_splits_its_profit_between_its_markets(tmp_path):
     }
     (lane_dir / "auto_tickets_performance.json").write_text(json.dumps(report))
     profit = settled_ticket_profit_by_market(tmp_path, "ncaa_m")
-    assert profit["total"] == pytest.approx(1.0)
-    assert profit["moneyline"] == pytest.approx(0.0)
+    # The mixed 3.00 winner contributes nothing to either market.
+    assert profit["total"] == pytest.approx(0.9)
+    assert profit["moneyline"] == pytest.approx(-1.0)
+
+
+def test_the_override_reads_flat_units_not_the_staked_bank(tmp_path):
+    """A market's sign must not be an artefact of the sizing rule.
+
+    Six days of compounding took esp.1 from 100u to 254u staked while its flat
+    record was +0.70u. Reading the bank would let stake path decide admission.
+    """
+    from bullion.runner import _market_profit_override
+
+    bands = {"total": _band("non_positive", -0.05)}
+    gaps: list = []
+    out = _market_profit_override(
+        "esp.1", bands, lane_profit=0.70, market_profit={"total": 0.83}, gaps=gaps
+    )
+    assert out["total"]["status"] == "provisional_lane_profit_override"
+    assert out["total"]["market_profit_units"] == 0.83

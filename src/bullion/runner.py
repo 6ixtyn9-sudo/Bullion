@@ -1012,16 +1012,14 @@ def run_lane(
     _lane_profit: float | None = None
     _market_profit: Dict[str, float] = {}
     try:
-        from bullion.tickets import (
-            PAPER_BANK_UNITS,
-            _current_paper_bank,
-            settled_ticket_profit_by_market,
-        )
+        from bullion.tickets import settled_ticket_profit_by_market
 
-        # _current_paper_bank returns settled bank = base + realised P&L
-        _lane_bank = _current_paper_bank(localdata, league.lane)
-        _lane_profit = _lane_bank - PAPER_BANK_UNITS
+        # FLAT units, not the bank. A staked P&L answers "how did the sizing
+        # rule do"; this rule asks "did this market earn its way back", which is
+        # a claim about picks. The two disagree violently here — esp.1 is +0.70u
+        # flat against a staked +154u — and the flat number is the honest one.
         _market_profit = settled_ticket_profit_by_market(localdata, league.lane)
+        _lane_profit = sum(_market_profit.values())
         _market_profit_override(
             league.key,
             prior_roi_by_market,
@@ -1206,6 +1204,7 @@ def run_lane(
                     "gate.market_trails_closing_line",
                     f"market {_m} model Brier {_cb.get('model_brier')} vs book "
                     f"{_cb.get('book_brier')} over {_cb.get('n')} graded picks "
+                    f"from {_cb.get('n_games')} fixtures "
                     f"(delta {_cb.get('delta'):+.4f}, 90% interval "
                     f"[{_cb.get('lower'):+.4f}, {_cb.get('upper'):+.4f}]) "
                     f"→ refused whatever the ROI band says",
@@ -1217,7 +1216,8 @@ def run_lane(
                     league.key,
                     "gate.calibration_authority",
                     f"market {_m} delta {_cb.get('delta'):+.4f} over "
-                    f"{_cb.get('n')} graded picks beats the closing line "
+                    f"{_cb.get('n')} graded picks from {_cb.get('n_games')} "
+                    f"fixtures beats the closing line "
                     f"→ admits a leg the ROI band refused",
                 )
             )
@@ -1559,6 +1559,7 @@ def _market_profit_override(
     result.
     """
     if lane_profit is None or lane_profit <= 0:
+        # A lane that is not ahead on its own record has nothing to lend.
         return bands
     for market, band in list(bands.items()):
         if band.get("status") != "non_positive":
@@ -1578,8 +1579,8 @@ def _market_profit_override(
                 league_key,
                 "gate.lane_profit_override",
                 f"market {market} non_positive ({band.get('roi')}) but its own "
-                f"settled tickets are +{own:.2f}u (lane +{lane_profit:.2f}u) "
-                f"→ provisional",
+                f"single-market tickets are +{own:.2f}u flat (lane "
+                f"+{lane_profit:.2f}u flat) → provisional",
             )
         )
     return bands
