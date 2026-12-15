@@ -273,13 +273,13 @@ def _position_realised_profit(pos: Dict[str, Any]) -> Optional[float]:
     if stored is None:
         return None
     try:
-        stake = float(pos.get("stake_units") or 1.0)
+        stake = _position_stake(pos)
         eff = pos.get("effective_decimal_odds")
         outcomes = pos.get("leg_outcomes")
         if outcomes is None:
             outcomes = [leg.get("outcome") for leg in pos.get("legs") or []]
         if any(o == "loss" for o in outcomes or []):
-            expected = -stake
+            expected = -stake if stake else 0.0
         elif outcomes and all(o == "push" for o in outcomes):
             expected = 0.0
         elif any(o is None for o in outcomes or []):
@@ -2636,10 +2636,10 @@ def _settle_position(position: Dict[str, Any]) -> None:
             return
         effective_odds *= price
     position["effective_decimal_odds"] = round(effective_odds, 4)
-    stake = float(position.get("stake_units") or 1.0)
+    stake = _position_stake(position)
     if any(item == "loss" for item in outcomes):
         position["grade_status"] = "loss"
-        position["profit_units"] = -stake
+        position["profit_units"] = -stake if stake else 0.0
     elif any(item is None for item in outcomes):
         position["grade_status"] = "pending"
         position["profit_units"] = None
@@ -3246,6 +3246,15 @@ def _leg_score(leg: Dict[str, Any], games_by_id: Optional[Dict[str, Any]]) -> st
 
 
 def _position_stake(position: Dict[str, Any]) -> float:
+    """The units a position actually risked - ``0.0`` for a publication.
+
+    A missing or unusable ``stake_units`` is a legacy flat receipt: one paper
+    unit. An explicit ``0.0`` is a publication, which was graded but moved no
+    money. ``or 1.0`` cannot tell those apart, because zero is falsy; that is how
+    nhl's zero-stake loss on 2026-12-14 booked a phantom -1.00, and how a
+    zero-stake win would have credited a unit of profit that was never at risk -
+    including inside the record the lane-profit override reads.
+    """
     stake = position.get("stake_units")
     return float(stake) if isinstance(stake, (int, float)) and not isinstance(stake, bool) else 1.0
 
