@@ -11,6 +11,7 @@ tick must never re-derive.
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,12 @@ from bullion.espn import EspnClient
 from bullion.models import LEAGUES, Game, et_day, sast_day
 from bullion.runner import run_lane
 from bullion.store import Store
-from bullion.tickets import SCAN_TICKS_UTC, decision_cutoff, freeze_receipt
+from bullion.tickets import (
+    SCAN_TICKS_UTC,
+    decision_cutoff,
+    freeze_receipt,
+    parse_utc,
+)
 
 from .test_freeze_window import Board, _event
 from .test_runner import DAY, _probe_report, _seed_history
@@ -53,18 +59,27 @@ def test_a_saturday_night_tip_and_a_sunday_matinee_land_on_different_et_days():
     assert league.schedule_day(sunday_matinee) == "2026-11-29"
 
     # Saturday freezes at the last scheduled scan that still leaves the card
-    # pre-tip (23:15Z, 3h45 before the 03:00Z tip), not at some first-tip-of-the
+    # 2.75 hours clear of the 03:00Z tip (22:15Z), not at some first-tip-of-the
     # SAST-day hour borrowed from Sunday's matinee.
+    # The 2.75h lead is a floor, not a target: the 03:00Z tip's deadline is
+    # 00:15Z and the last scan before it is 23:15Z, so the card gets 3h45m.
     assert decision_cutoff(league, "2026-11-28", [saturday_night]) == (
         "2026-11-28T23:15:00Z"
     )
-    # Sunday's 12:00 EST matinee (17:00Z) freezes at the 15:15Z scan.
+    # Sunday's 12:00 EST matinee (17:00Z) freezes at the 14:15Z scan.
     assert decision_cutoff(league, "2026-11-29", [sunday_matinee]) == (
-        "2026-11-29T15:15:00Z"
+        "2026-11-29T14:15:00Z"
     )
 
 
-def test_a_weekday_19_00_est_tip_freezes_at_the_last_pre_tip_scan():
+def test_a_weekday_19_00_est_tip_freezes_2_75h_out_for_an_evening_delivery():
+    """The overnight US lanes buy delivery with lead, not with a wall-clock hour.
+
+    At 23:15Z the card lands at 01:15 in Johannesburg. At 21:15Z it lands at
+    23:15, and the cost is bounded by price arrival: 49% of the nba pool's legs
+    already had a price 2.5 hours before tip, against 0% at 6.75 hours. That
+    measurement is why the lead is hours and not a publication hour.
+    """
     league = LEAGUES["ncaa_m"]
     tip = "2026-12-03T00:00:00Z"  # Wed 19:00 EST == Thu 02:00 SAST
 
@@ -72,13 +87,12 @@ def test_a_weekday_19_00_est_tip_freezes_at_the_last_pre_tip_scan():
     assert league.schedule_day(tip) == "2026-12-02"
 
     cutoff = decision_cutoff(league, "2026-12-02", [tip])
-    assert cutoff == "2026-12-02T23:15:00Z", "last scan before the 00:00Z tip"
+    assert cutoff == "2026-12-02T21:15:00Z", "last scan 2.75h before the 00:00Z tip"
 
     # The cutoff is a scan slot, and the card is still entirely pre-tip at it.
     assert cutoff in {f"2026-12-02T{tick}:00Z" for tick in SCAN_TICKS_UTC}
     assert cutoff < tip
-    # The preceding slot is earlier than the cutoff: it would have frozen stale.
-    assert "2026-12-02T22:15:00Z" < cutoff
+    assert league.cutoff_lead_hours == pytest.approx(2.75)
 
 
 def test_soccer_keeps_the_sast_calendar():
@@ -375,6 +389,7 @@ def test_every_cutoff_is_a_scan_slot_and_strictly_before_the_first_tip():
     slots = sorted(
         f"{day}T{tick}:00Z" for day in ("2026-12-04", "2026-12-05") for tick in SCAN_TICKS_UTC
     )
+    lead = timedelta(hours=league.cutoff_lead_hours)
     for hour in range(0, 24):
         for minute in (0, 15, 30, 45):
             tip = f"2026-12-05T{hour:02d}:{minute:02d}:00Z"
@@ -382,9 +397,12 @@ def test_every_cutoff_is_a_scan_slot_and_strictly_before_the_first_tip():
             assert cutoff is not None
             assert cutoff < tip, (tip, cutoff)
             assert cutoff in slots, (tip, cutoff)
-            # It is the *last* such scan: the next slot is at/after the tip.
+            # It is the *last* scan that still honours the league's lead: the
+            # next slot is past the deadline the lead sets.
+            deadline = parse_utc(tip) - lead
+            assert parse_utc(cutoff) <= deadline, (tip, cutoff)
             later = [slot for slot in slots if slot > cutoff]
-            assert not later or later[0] >= tip, (tip, cutoff, later[:1])
+            assert not later or parse_utc(later[0]) > deadline, (tip, cutoff, later[:1])
 
 
 def test_cutoff_is_none_without_a_scheduled_fixture():
@@ -428,10 +446,14 @@ def test_an_early_dispatch_for_its_own_cutoff_says_the_card_is_unreachable(tmp_p
     board = Board([_event("e0", "2026-11-28T19:00:00Z")])
     # Cutoff is 17:15Z; this run is the 17:15 tick arriving early, and the next
     # slot (19:15Z) is past the 19:00Z tip.
-    run = _run_lane(tmp_path, board, as_of="2026-11-28T17:14:00Z")
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T15:14:00Z")
     assert run.status == "pre_cutoff_scan"
-    fields = [gap.field for gap in run.gaps]
-    assert "slate.next_scan_after_tip" in fields
+    # With a 2.75h lead the next slot (17:15Z) is still before the 19:00Z tip, so
+    # an early dispatch no longer puts the card out of reach -- the warning that
+    # existed for the thin 15-minute cutoff would now be crying wolf.
+    assert not [
+        gap for gap in run.gaps if gap.field == "slate.next_scan_after_tip"
+    ], "the lead leaves a usable slot before the tip"
     assert not _locks(tmp_path), "nothing may freeze on the early scan"
 
 
@@ -444,7 +466,7 @@ def test_a_scan_with_a_later_usable_slot_stays_quiet(tmp_path):
 
 def test_a_freeze_records_how_late_it_landed(tmp_path):
     board = Board([_event("e0", "2026-11-28T19:00:00Z")])
-    run = _run_lane(tmp_path, board, as_of="2026-11-28T17:20:00Z")
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T15:20:00Z")
     assert run.status in {"frozen_ticket", "frozen_no_bet"}
     assert run.diagnostics["cutoff_margin_minutes"] == 5.0
 
@@ -457,9 +479,11 @@ def test_a_scan_hours_before_its_cutoff_does_not_cry_wolf(tmp_path):
     the cutoff slot's own early dispatch may look past it.
     """
     board = Board([_event("e0", "2026-11-28T14:30:00Z")])
-    run = _run_lane(tmp_path, board, as_of="2026-11-28T10:15:00Z")
+    run = _run_lane(tmp_path, board, as_of="2026-11-28T06:15:00Z")
     assert run.status == "pre_cutoff_scan"
-    assert run.cutoff_utc == "2026-11-28T14:15:00Z"
+    # 14:30Z tip minus the 2.75h lead is an 11:45Z deadline, so the last slot
+    # that honours it is 10:15Z.
+    assert run.cutoff_utc == "2026-11-28T10:15:00Z"
     assert not [gap for gap in run.gaps if gap.field.startswith("slate.")]
 
 

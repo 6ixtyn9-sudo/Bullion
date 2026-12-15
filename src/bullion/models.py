@@ -142,6 +142,14 @@ class League:
     #: Regulation periods when the sport default is wrong for a lane: NCAA men's
     #: basketball is two 20-minute halves, not four quarters.
     regulation_periods_override: Optional[int] = None
+    #: How far before the first tip the card must be frozen, in hours. ``None``
+    #: keeps the default: as late as possible, ``CUTOFF_MIN_LEAD_MINUTES`` before
+    #: the tip. The overnight US lanes set it higher so the card is delivered in
+    #: the South African evening instead of 01:15; the value is bounded by price
+    #: arrival, not by taste -- at a 6.75-hour lead the NBA pool is empty and NHL
+    #: holds a tenth of its legs, while at 2.75 hours NBA keeps 49% and NCAA men
+    #: 87%. See ``cutoff_lead_hours`` on the lanes below for the measurement.
+    cutoff_lead_hours: Optional[float] = None
     #: ESPN's own numeric league id, used only as a fail-closed identity check
     #: against a scoreboard payload's ``leagues[]`` block.
     espn_league_id: Optional[str] = None
@@ -192,7 +200,14 @@ class League:
 LEAGUES: Dict[str, League] = {
     league.key: league
     for league in (
-        League("nhl", "NHL", Sport.HOCKEY, "hockey/nhl", cutoff_hour_sast=25.5),
+        League(
+            "nhl",
+            "NHL",
+            Sport.HOCKEY,
+            "hockey/nhl",
+            cutoff_hour_sast=25.5,
+            cutoff_lead_hours=2.75,
+        ),
         League(
             "nfl", "NFL", Sport.FOOTBALL, "football/nfl", cutoff_hour_sast=25.5, predictor=True
         ),
@@ -223,6 +238,7 @@ LEAGUES: Dict[str, League] = {
             cutoff_hour_sast=19.5,
             predictor=True,
             espn_league_id="46",
+            cutoff_lead_hours=2.75,
         ),
         League(
             "ncaa_m",
@@ -234,6 +250,7 @@ LEAGUES: Dict[str, League] = {
             espn_league_id="41",
             scoreboard_groups=50,
             regulation_periods_override=2,
+            cutoff_lead_hours=2.75,
         ),
         League(
             "ncaa_w",
@@ -247,6 +264,7 @@ LEAGUES: Dict[str, League] = {
             #: wrong competition and the identity guard would never fire.
             espn_league_id="54",
             scoreboard_groups=50,
+            cutoff_lead_hours=2.75,
         ),
         League(
             "wnba",

@@ -24,7 +24,9 @@ from bullion.store import Store
 from .factories import close, event, offer, summary
 
 DAY = "2026-11-28"
-CUTOFF_SAST = "2026-11-28T17:15:00Z"
+# The nhl lane now freezes 2.75h before the first tip (23:15 SAST delivery), so
+# a 19:00Z tip takes the 15:15Z scan rather than the 17:15Z one.
+CUTOFF_SAST = "2026-11-28T15:15:00Z"
 
 
 def _offers() -> list:

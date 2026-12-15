@@ -2250,16 +2250,26 @@ def decision_cutoff(league: League, day: str, scheduled_utc: Iterable[str]) -> O
     hours of price movement too late.
 
     So the cutoff is anchored to the card's earliest tip instead of to a wall
-    clock hour: it is the latest *scheduled scan* that still starts
-    ``CUTOFF_MIN_LEAD_MINUTES`` before that tip. Freshness is maximised subject
-    to the scan schedule, which is the only thing that can guarantee a scan
-    exists between the cutoff and the tip.
+    clock hour: it is the latest *scheduled scan* that still starts the league's
+    lead before that tip. Freshness is maximised subject to the scan schedule,
+    which is the only thing that can guarantee a scan exists between the cutoff
+    and the tip.
+
+    ``league.cutoff_lead_hours`` buys delivery at the cost of that freshness, for
+    lanes whose cards would otherwise freeze in the middle of the South African
+    night. The default is as fresh as the schedule allows; the lead is bounded by
+    when prices actually arrive, which is why it is hours rather than a wall-clock
+    publication hour -- freezing the NBA card six hours before tip finds an empty
+    pool.
     """
     tips = [to_utc_z(value) for value in scheduled_utc]
     if not tips:
         return None
+    lead_minutes = CUTOFF_MIN_LEAD_MINUTES
+    if getattr(league, "cutoff_lead_hours", None):
+        lead_minutes = float(league.cutoff_lead_hours) * 60.0
     earliest_tip = parse_utc(min(tips))
-    deadline = earliest_tip - timedelta(minutes=CUTOFF_MIN_LEAD_MINUTES)
+    deadline = earliest_tip - timedelta(minutes=lead_minutes)
     candidates = [
         parse_utc(f"{slot_day}T{tick}:00Z")
         for slot_day in _scan_days(deadline)
