@@ -335,6 +335,11 @@ def settled_ticket_profit_by_market(localdata: Path, lane: str) -> Dict[str, flo
             if not isinstance(pos, dict):
                 continue
             legs = [leg for leg in pos.get("legs") or [] if isinstance(leg, dict)]
+            if _position_stake(pos) <= 0:
+                # A publication is not a ticket: it risked nothing, so it cannot
+                # speak for whether its market earned its way back. Its evidence
+                # is the graded pick, which settled_pick_history_by_market reads.
+                continue
             markets = {str(leg.get("market")) for leg in legs if leg.get("market")}
             if len(markets) != 1:
                 continue
@@ -2727,10 +2732,17 @@ def settle_lane(
         )
     settled = [pos for day in history for pos in day["positions"] if pos["profit_units"] is not None]
     pending = [pos for day in history for pos in day["positions"] if pos["profit_units"] is None]
-    profit = sum(float(pos["profit_units"]) for pos in settled)
-    staked = sum(float(pos["stake_units"]) for pos in settled)
-    wins = sum(pos["grade_status"] == "win" for pos in settled)
-    losses = sum(pos["grade_status"] == "loss" for pos in settled)
+    # Only a position that carried a stake is a bet. A publication is graded and
+    # kept in the history - its legs are evidence about the lane's picks - but it
+    # cannot win, lose, or pay anything, because nothing was risked. Counting it
+    # made Spain read 7W/2L when it was 6W/1L, and let a zero-stake win advertise
+    # a hit rate no money stood behind.
+    backed = [pos for pos in settled if _position_stake(pos) > 0]
+    published = len(settled) - len(backed)
+    profit = sum(float(pos["profit_units"]) for pos in backed)
+    staked = sum(_position_stake(pos) for pos in backed)
+    wins = sum(pos["grade_status"] == "win" for pos in backed)
+    losses = sum(pos["grade_status"] == "loss" for pos in backed)
     # Derive stake_policy from most recent receipt if available, else flat
     recent = None
     for path in sorted(lane_dir.glob("auto_tickets_*_decision.json")):
@@ -2748,21 +2760,22 @@ def settle_lane(
     report = {
         "schema_version": PERFORMANCE_SCHEMA,
         "league": league.receipt_league,
-        "settled_positions": len(settled),
+        "settled_positions": len(backed),
+        "published_positions": published,
         "pending_positions": len(pending),
         "wins": wins,
         "losses": losses,
-        "pushes": sum(pos["grade_status"] == "push" for pos in settled),
+        "pushes": sum(pos["grade_status"] == "push" for pos in backed),
         "hit_rate": (wins / (wins + losses)) if (wins + losses) else None,
         "settled_stake_units": staked,
         "profit_units": round(profit, 6),
         "roi": (profit / staked) if staked else None,
         "stake_policy": stake_label,
-        "low_sample_flag": len(settled) < 30,
+        "low_sample_flag": len(backed) < 30,
         "low_sample_note": (
             "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported"
-            if len(settled) < 30
-            else "sample >= 30 settled positions"
+            if len(backed) < 30
+            else "sample >= 30 staked positions"
         ),
         "history": history,
     }
@@ -3722,7 +3735,7 @@ def render_performance(
     roi_text = "n/a" if roi is None else f"{float(roi):+.1%}"
     if record:
         hit_text = "" if hit_rate is None else f" ({float(hit_rate):.1%} hit)"
-        lines.append(f"RECORD   {record}{hit_text} · ROI {roi_text}")
+        lines.append(f"RECORD   {record}{hit_text} · ROI {roi_text} · stakes only")
     elif settled_positions:
         lines.append(f"RECORD   no win/loss decisions yet · ROI {roi_text}")
     else:
@@ -3747,6 +3760,12 @@ def render_performance(
             f"{len(settled_positions)} settled positions",
         ]
     )
+    published = int(report.get("published_positions") or 0)
+    if published:
+        lines.append(
+            f"PAPER    {published} position(s) graded with no stake - counted in "
+            f"LEGS and BRIER, never in RECORD, BANK or ROI"
+        )
     # Exactly ONE summary line: the leg-level grade rows this used to print were
     # the dated card's job, and duplicating them here made the two disagree.
     if report.get("selected_leg_book_brier") is not None:
