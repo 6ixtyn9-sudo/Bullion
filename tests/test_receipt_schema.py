@@ -69,6 +69,7 @@ PICK_KEYS_BY_VERSION[5] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[6] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[7] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[8] = PICK_KEYS_BY_VERSION[4]
+PICK_KEYS_BY_VERSION[9] = PICK_KEYS_BY_VERSION[4]
 
 
 def test_pick_row_keys_are_pinned_to_receipt_version(tmp_path):
@@ -336,6 +337,17 @@ NESTED_KEYS_BY_VERSION[8] = {
         }
     )
     for field, keys in NESTED_KEYS_BY_VERSION[7].items()
+}
+
+
+# v9 the stake veto: which provisional override bought a leg a place on the card
+# without buying it a stake. A zero that cannot say why it is zero is the failure
+# this whole round was about, so the reason travels with the number.
+NESTED_KEYS_BY_VERSION[9] = {
+    field: frozenset(keys) if field != "eligibility" else frozenset(
+        set(keys) | {"admission_stake_vetoed_by"}
+    )
+    for field, keys in NESTED_KEYS_BY_VERSION[8].items()
 }
 
 

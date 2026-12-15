@@ -1134,11 +1134,11 @@ def test_nba_lane_runs_end_to_end_and_invents_no_edge_on_a_fair_board(tmp_path):
     # no edge at all. Refusing the day is the honest answer; the provisional flags
     # are still what let the legs reach the pool, they just no longer reach a card.
     assert run.status == "frozen_no_bet", run.reason
-    assert run.reason == "no_position_covers_the_siblings_it_would_share_the_day_with"
+    assert run.reason == "no_position_may_carry_a_stake"
     assert run.candidate_pool > 0, "the priced board must reach the candidate pool"
     assert run.eligible_legs == 6
     assert run.tickets == 0
-    assert "ticket.coverage" in {gap.field for gap in run.gaps}
+    assert "ticket.no_stakable_position" in {gap.field for gap in run.gaps}
     pp = tmp_path / "nba" / f"auto_tickets_{DAY}_no_bet.json"
     assert pp.exists()
     assert not (tmp_path / "nba" / f"auto_tickets_{DAY}_decision.json").exists()
