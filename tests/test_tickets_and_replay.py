@@ -3768,3 +3768,28 @@ def test_the_stake_does_not_decide_eligibility(monkeypatch, tmp_path):
     weights = _dial_weights(card)
     assert weights == [0.0, 0.0]
     assert _allocate_live_stakes(card, 100.0, "daily_pct", 0.25, 0.25, weights, 0.0) == [0.0, 0.0]
+
+
+def test_an_override_buys_a_place_on_the_card_not_a_stake():
+    """Both override reasons are real, and both are one coin-flip from nothing.
+
+    ncaa_m's shadow unlock sat 0.65 standard errors from zero; nhl's lane-profit
+    override rested on +2.60 flat units across seven settled tickets. Each bought
+    a market back onto the card, and each is exactly the kind of evidence that
+    must not be allowed to size a bet. So an override stakes nothing — while a
+    lane with simply not enough evidence yet keeps its stake, because that is the
+    only door a new lane has.
+    """
+    from bullion.tickets import provisional_stake_veto
+
+    assert (
+        provisional_stake_veto(["calibration_not_sufficient_for_accas", "prior_roi_shadow_unlock"])
+        == "prior_roi_shadow_unlock"
+    )
+    assert (
+        provisional_stake_veto(["prior_roi_not_positive_but_lane_profit_positive"])
+        == "prior_roi_not_positive_but_lane_profit_positive"
+    )
+    # Not a verdict against the lane, only the absence of one: esp.1 lives here.
+    assert provisional_stake_veto(["prior_roi_insufficient_sample"]) is None
+    assert provisional_stake_veto([]) is None

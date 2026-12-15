@@ -60,6 +60,7 @@ from .models import (
 )
 from .store import RESULT_AVAILABLE_AFTER_HOURS, Store
 from .tickets import (
+    _dial_weights,
     DEFAULT_ACCA_LIMIT,
     DEFAULT_MAX_COMBINED_ODDS,
     DEFAULT_MAX_LEGS,
@@ -1528,7 +1529,7 @@ def run_lane(
         selection_policy["sigma_model"] = "anchored_orthogonal"
     # A position must be able to pay for the siblings it would share the day
     # with, or it is not a bet at this stake: see ``_enforce_day_coverage``.
-    tickets, singles, coverage_dropped = _enforce_day_coverage(
+    tickets, singles, coverage_dropped = _enforce_stakable_coverage(
         tickets,
         singles,
         limit=int(selection_policy.get("limit") or 3),
@@ -1557,6 +1558,46 @@ def run_lane(
                 ),
             )
         )
+    # A card where every position was admitted by an override stakes nothing.
+    # Publishing it as a ticket would be doubly wrong: a decision receipt is
+    # write-once, so a day that never carried money would lock itself shut, and
+    # the card would tell a reader that bets were placed when none were. The
+    # evidence is not lost — the pool rows stay in the pass, with the override
+    # that vetoed each stake named on the row.
+    _card_weights = _dial_weights([*tickets, *singles])
+    all_publications = (
+        bool(tickets or singles)
+        and _card_weights is not None
+        and not any(weight > 0 for weight in _card_weights)
+    )
+    if all_publications:
+        gaps.append(
+            CoverageGap(
+                league.key,
+                "ticket.no_stakable_position",
+                "%d position(s) admitted by override, every stake vetoed: %s"
+                % (
+                    len(tickets) + len(singles),
+                    ", ".join(
+                        sorted(
+                            {
+                                str(reason)
+                                for position in [*tickets, *singles]
+                                for leg in position.get("legs") or []
+                                for reason in (
+                                    (leg.get("eligibility") or {}).get(
+                                        "admission_stake_vetoed_by"
+                                    )
+                               ,)
+                                if reason
+                            }
+                        )
+                    ),
+                ),
+            )
+        )
+        tickets, singles = [], []
+        run.tickets = 0
     decision_state = {
         "status": "frozen" if tickets else "frozen_no_bet",
         "planned_cutoff_utc": cutoff,
@@ -1567,7 +1608,11 @@ def run_lane(
         "probe_captured_utc": permission.captured_utc,
     }
     no_bet_reason = _no_bet_reason(permission_markets, permission.reason)
-    if coverage_dropped and not (tickets or singles):
+    if all_publications:
+        # Nothing on the card could carry money; say that rather than reporting a
+        # cutoff problem that never happened.
+        no_bet_reason = "no_position_may_carry_a_stake"
+    elif coverage_dropped and not (tickets or singles):
         # The card was priceable but nothing on it could pay for its siblings.
         # Say that, rather than reporting a cutoff problem that never happened.
         no_bet_reason = "no_position_covers_the_siblings_it_would_share_the_day_with"
@@ -1842,6 +1887,48 @@ def _await_cutoff(
         return as_of_utc, 0.0
     sleep(gap + 1.0)
     return to_utc_z(clock()), gap + 1.0
+
+
+def _enforce_stakable_coverage(
+    tickets: Sequence[dict],
+    singles: Sequence[dict],
+    *,
+    limit: int,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Apply the coverage rule to the positions that will carry money.
+
+    A position admitted by an override stakes nothing (see
+    ``PROVISIONAL_STAKE_VETO_REASONS``). It is still published and still graded,
+    but it is not a bet, so it must not be counted when deciding whether the
+    bets can pay for each other: a card with one backed acca at 2.5 and two
+    zero-staked publications does not need that acca to cover two losers, and
+    holding it to 3.0 would refuse a card that carries no such risk.
+
+    The order is therefore: who may carry money, then who can pay for whom. The
+    slot divisor is untouched by this — the card's ``limit`` still divides the
+    day, so a publication leaves its share unspent rather than inflating the
+    bets beside it.
+    """
+    accas = list(tickets or [])
+    ones = list(singles or [])
+    weights = _dial_weights([*accas, *ones])
+    if weights is None:
+        # Legacy receipts carry no dial field at all; nothing here can tell a
+        # publication from a bet, so the whole card is judged as before.
+        return _enforce_day_coverage(accas, ones, limit=limit)
+    split = len(accas)
+    money_accas = [t for t, w in zip(accas, weights[:split]) if w > 0]
+    pub_accas = [t for t, w in zip(accas, weights[:split]) if w <= 0]
+    money_singles = [t for t, w in zip(ones, weights[split:]) if w > 0]
+    pub_singles = [t for t, w in zip(ones, weights[split:]) if w <= 0]
+    kept_accas, kept_singles, dropped = _enforce_day_coverage(
+        money_accas, money_singles, limit=limit
+    )
+    return (
+        [*kept_accas, *pub_accas],
+        [*kept_singles, *pub_singles],
+        dropped,
+    )
 
 
 def _enforce_day_coverage(

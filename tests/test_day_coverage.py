@@ -97,3 +97,69 @@ def test_a_full_card_of_three_at_three_keeps_everything():
         [_acca(3.0), _acca(3.0), _acca(3.0)], [], limit=LIMIT
     )
     assert len(tickets) == 3 and dropped == []
+
+
+# ---------------------------------------------------------------------------
+# Coverage counts money, not paper (2026-12-14)
+# ---------------------------------------------------------------------------
+
+
+def _position(odds, *, dial, legs=2):
+    return {
+        "leg_count": legs,
+        "combined_decimal_odds": odds,
+        "legs": [{"eligibility": {"admission_stake": dial}} for _ in range(legs)],
+    }
+
+
+def test_a_publication_does_not_shrink_the_card_it_sits_on():
+    """One 2.5 that may carry money, two that may not: no cover is owed, so keep it.
+
+    Counting publications as siblings would demand 3.0 from a bet that has
+    nothing beside it to cover and would throw away a legitimate card.
+    """
+    from bullion.runner import _enforce_stakable_coverage
+
+    money = _position(2.5, dial=0.01)
+    papers = [_position(2.5, dial=0.0), _position(2.5, dial=0.0)]
+    tickets, singles, dropped = _enforce_stakable_coverage([money, *papers], [], limit=3)
+    assert len(tickets) == 3, "publications stay on the card"
+    assert dropped == []
+    staked = [t for t in tickets if t["legs"][0]["eligibility"]["admission_stake"] > 0]
+    assert len(staked) == 1, "and only one of them can carry money"
+
+
+def test_two_backed_positions_must_cover_each_other_whatever_sits_beside_them():
+    """Two 2.4s and a publication: 2.4 clears the 2.0 bar for a two-bet day."""
+    from bullion.runner import _enforce_stakable_coverage
+
+    tickets, _, dropped = _enforce_stakable_coverage(
+        [_position(2.4, dial=0.02), _position(2.6, dial=0.02), _position(5.0, dial=0.0)],
+        [],
+        limit=3,
+    )
+    assert len(tickets) == 3 and dropped == []
+
+
+def test_a_backed_position_that_cannot_pay_for_its_siblings_is_dropped():
+    from bullion.runner import _enforce_stakable_coverage
+
+    tickets, _, dropped = _enforce_stakable_coverage(
+        [_position(1.7, dial=0.02), _position(3.4, dial=0.02), _position(4.0, dial=0.02)],
+        [],
+        limit=3,
+    )
+    assert [t["combined_decimal_odds"] for t in tickets] == [3.4, 4.0]
+    assert [t["combined_decimal_odds"] for t in dropped] == [1.7]
+
+
+def test_a_card_without_dial_fields_is_judged_as_before():
+    """Legacy receipts: nothing can tell a publication from a bet, so nothing does."""
+    from bullion.runner import _enforce_stakable_coverage
+
+    legacy = [
+        {"leg_count": 2, "combined_decimal_odds": 2.5, "legs": [{}, {}]},
+        {"leg_count": 2, "combined_decimal_odds": 4.0, "legs": [{}, {}]},
+    ]
+    tickets, _, dropped = _enforce_stakable_coverage(legacy, [], limit=3)
+    assert len(tickets) == 2 and dropped == []

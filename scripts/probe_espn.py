@@ -70,7 +70,7 @@ MAX_PATHS = 120
 MARKETS = ("moneyline", "moneyline_draw", "spread", "total")
 
 
-def report_age_hours(path: Path) -> Optional[float]:
+def report_age_hours(path: Path, *, now: Optional[datetime] = None) -> Optional[float]:
     """Age in hours of a committed probe report, or ``None`` when unusable.
 
     ``None`` covers absent, unparsable and untimestamped alike, because all three
@@ -89,7 +89,7 @@ def report_age_hours(path: Path) -> Optional[float]:
         stamp = parse_utc(str(captured))
     except (TypeError, ValueError):
         return None
-    return (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0
+    return ((now or datetime.now(timezone.utc)) - stamp).total_seconds() / 3600.0
 
 
 def report_captured_day(path: Path, *, today: Optional[str] = None) -> Optional[str]:
@@ -177,10 +177,13 @@ def refresh_needed(
     today's fixtures existed cannot describe today's fixtures. So the report is
     only "nothing to refresh" when it is BOTH young enough and from today.
     """
-    age_hours = report_age_hours(path)
+    instant = now or datetime.now(timezone.utc)
+    # Age measured against the caller's instant, not the wall clock. Reading
+    # ``datetime.now()`` here made ``refresh_needed(..., now=...)`` disagree with
+    # its own argument and turned a two-hour-old report into a thirty-hour one.
+    age_hours = report_age_hours(path, now=instant)
     if age_hours is None:
         return True, "absent or unreadable"
-    instant = now or datetime.now(timezone.utc)
     try:
         from zoneinfo import ZoneInfo
 

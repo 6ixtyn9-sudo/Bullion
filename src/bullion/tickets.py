@@ -56,7 +56,7 @@ NO_BET_SCHEMA = "magolide.no_bet_decision"
 # fields (``hard_reasons``, ``provisional_reasons``,
 # ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
 # ``eligibility`` so a lane can price from empty without forging strict history.
-RECEIPT_SCHEMA_VERSION = 8
+RECEIPT_SCHEMA_VERSION = 9
 
 MIN_LEG_ODDS = 1.20
 MAX_LEG_ODDS = 3.00
@@ -816,6 +816,40 @@ def _normal_cdf(z: float) -> float:
     return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
+#: Provisional reasons that let a leg onto a card but not into the bank.
+#:
+#: Both mean "the lane's own settled record says no, and something overrode it":
+#: ``prior_roi_shadow_unlock`` (the picks it wanted and the gate refused were
+#: winning) and ``prior_roi_not_positive_but_lane_profit_positive`` (the lane is
+#: green on flat units overall). Either can be true by accident — ncaa_m's unlock
+#: sat 0.65 standard errors from zero, nhl's override rested on +2.60u across
+#: seven settled tickets — so they buy a place on the card and a graded record,
+#: which is what an override is for, and not a stake, which is what it is not.
+#:
+#: Deliberately not in this set: ``prior_roi_insufficient_sample``. That is not a
+#: verdict against the lane, it is the absence of one, and it is the only door a
+#: new lane can come through. Zeroing it would mean no lane ever acquires the
+#: picks that would let it earn a verdict. esp.1 sits behind that door today.
+PROVISIONAL_STAKE_VETO_REASONS = frozenset(
+    {
+        "prior_roi_shadow_unlock",
+        "prior_roi_not_positive_but_lane_profit_positive",
+    }
+)
+
+
+def provisional_stake_veto(provisional_reasons: Sequence[str]) -> Optional[str]:
+    """The reason that forbids a stake, or ``None`` when the leg may be staked.
+
+    One place decides this, and the card records which reason it was
+    (``admission_stake_vetoed_by``) so a zero is never unexplained.
+    """
+    for reason in provisional_reasons or ():
+        if reason in PROVISIONAL_STAKE_VETO_REASONS:
+            return str(reason)
+    return None
+
+
 def admission_stake(
     *,
     probability: float,
@@ -1128,6 +1162,11 @@ def gate_forecast(
         hard_reasons.append("market_trails_closing_line")
     cold_start = roi_status == "cold_start"
     shadow_unlocked = roi_status == "shadow_unlocked" and not hard_reasons
+    # An override buys a place on the card, never a stake. Resolved here, after
+    # every provisional reason is known and before the dial is asked, so the two
+    # cannot disagree: the stake is zero and the reason it is zero travels with
+    # the leg.
+    _stake_veto = provisional_stake_veto(provisional_reasons)
     # The dial. It runs after every hard refusal, so a leg that has already been
     # vetoed for a data reason gets zero without the arithmetic, and a leg that
     # has not is sized by the two authorities: calibration for confidence, the
@@ -1177,8 +1216,15 @@ def gate_forecast(
             cold_start=cold_start,
             shadow_unlocked=shadow_unlocked,
         ),
-        "admission_stake": dial["stake"],
-        "admission_stake_reason": dial["reason"],
+        "admission_stake": (
+            dial["stake"] if _stake_veto is None else 0.0
+        ),
+        "admission_stake_reason": (
+            dial["reason"] if _stake_veto is None else "provisional_override_no_stake"
+        ),
+        # Which override bought the leg a place on the card without buying it a
+        # stake. Absent when the leg may carry money.
+        "admission_stake_vetoed_by": _stake_veto,
         "admission_confidence": dial["confidence"],
         "admission_posterior_edge": dial["posterior_edge"],
         "admission_claimed_edge": dial["claimed_edge"],
