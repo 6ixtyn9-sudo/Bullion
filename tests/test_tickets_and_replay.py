@@ -3793,3 +3793,64 @@ def test_an_override_buys_a_place_on_the_card_not_a_stake():
     # Not a verdict against the lane, only the absence of one: esp.1 lives here.
     assert provisional_stake_veto(["prior_roi_insufficient_sample"]) is None
     assert provisional_stake_veto([]) is None
+
+
+# ---------------------------------------------------------------------------
+# A publication moves no money (2026-12-14)
+# ---------------------------------------------------------------------------
+
+
+def _leg(outcome, price=2.0):
+    return {"outcome": outcome, "book": {"selected_decimal_price": price}}
+
+
+def test_a_zero_stake_loss_books_nothing():
+    """nhl's 2026-12-14 publication lost and the ledger charged it -1.00u.
+
+    ``stake_units`` was 0.0; ``or 1.0`` is falsy-blind, so a bet that risked
+    nothing was settled as a one-unit bet. A publication is graded, not paid.
+    """
+    from bullion.tickets import _settle_position
+
+    position = {"legs": [_leg("loss")], "stake_units": 0.0}
+    _settle_position(position)
+    assert position["grade_status"] == "loss"
+    assert position["profit_units"] == 0.0
+
+
+def test_a_zero_stake_win_credits_nothing():
+    """The mirror image, and the dangerous half: a win must not mint profit.
+
+    That profit would flow into ``settled_ticket_profit_by_market``, which is what
+    the lane-profit override reads — so a publication could help buy a market back
+    in with money it never put up.
+    """
+    from bullion.tickets import _settle_position, _position_realised_profit
+
+    position = {"legs": [_leg("win", 3.0)], "stake_units": 0.0}
+    _settle_position(position)
+    assert position["grade_status"] == "win"
+    assert position["profit_units"] == 0.0
+    assert _position_realised_profit({**position, "profit_units": 2.0}) == 0.0
+
+
+def test_a_real_stake_still_settles_normally():
+    from bullion.tickets import _settle_position
+
+    lost = {"legs": [_leg("loss")], "stake_units": 2.5}
+    _settle_position(lost)
+    assert lost["profit_units"] == -2.5
+
+    won = {"legs": [_leg("win", 3.0)], "stake_units": 4.0}
+    _settle_position(won)
+    assert won["profit_units"] == 8.0
+
+
+def test_a_receipt_with_no_stake_field_keeps_its_legacy_unit():
+    """Flat one-unit receipts predate stake_units; absent is not zero."""
+    from bullion.tickets import _settle_position, _position_stake
+
+    assert _position_stake({}) == 1.0
+    position = {"legs": [_leg("loss")]}
+    _settle_position(position)
+    assert position["profit_units"] == -1.0
