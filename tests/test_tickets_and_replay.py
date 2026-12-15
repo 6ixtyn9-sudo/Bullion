@@ -3854,3 +3854,69 @@ def test_a_receipt_with_no_stake_field_keeps_its_legacy_unit():
     position = {"legs": [_leg("loss")]}
     _settle_position(position)
     assert position["profit_units"] == -1.0
+
+
+def _two_position_receipt(tmp_path, league, rows, *, publication_stake=0.0):
+    """Freeze one staked ticket, then add a second position that staked nothing."""
+    import json as _json
+
+    receipt, tickets = _freeze(tmp_path, rows, league=league)
+    assert receipt is not None and tickets
+    path = tmp_path / league.lane / f"auto_tickets_{DAY}_decision.json"
+    data = _json.loads(path.read_text(encoding="utf-8"))
+    paper = _json.loads(_json.dumps(data["accas"][0]))
+    paper["stake_units"] = publication_stake
+    paper["ticket_id"] = str(paper.get("ticket_id") or "") + "-paper"
+    data["singles"] = [paper]
+    path.write_text(_json.dumps(data), encoding="utf-8")
+    return receipt, data
+
+
+def test_a_publication_is_graded_but_never_enters_the_record_or_the_bank(tmp_path):
+    """True money and a true record: only a stake can win, lose, or pay.
+
+    Spain's ledger read 7W/2L because two zero-stake singles were booked as a win
+    and a loss. The legs stay (they are evidence about picks), the money does not.
+    """
+    league, rows = _pool(tmp_path, n=4)
+    _two_position_receipt(tmp_path, league, rows)
+    games = {game.game_id: game for game in (_game(index, final="win") for index in range(4))}
+    report = settle_lane(tmp_path, league, games)
+
+    assert report["settled_positions"] == 1, "one staked position"
+    assert report["published_positions"] == 1
+    assert report["wins"] == 1
+    assert report["losses"] == 0
+    assert report["profit_units"] == pytest.approx(1.95**2 - 1), "the publication adds nothing"
+    ledger = (tmp_path / league.lane / "auto_tickets_performance.txt").read_text()
+    assert "stakes only" in ledger
+    assert "PAPER    1 position(s) graded with no stake" in ledger
+
+
+def test_a_publication_cannot_speak_for_its_market(tmp_path):
+    """The lane-profit override reads this: only a staked ticket may credit a market."""
+    league, rows = _pool(tmp_path, n=4)
+    _two_position_receipt(tmp_path, league, rows)
+    games = {game.game_id: game for game in (_game(index, final="win") for index in range(4))}
+    settle_lane(tmp_path, league, games)
+
+    import json as _json
+
+    path = tmp_path / league.lane / "auto_tickets_performance.json"
+    report = _json.loads(path.read_text(encoding="utf-8"))
+    report["history"][0]["positions"].append(
+        {
+            "ticket_type": "single",
+            "stake_units": 0.0,
+            "legs": [{"market": "spread", "outcome": "win"}],
+            "leg_outcomes": ["win"],
+            "effective_decimal_odds": 3.0,
+            "grade_status": "win",
+            "profit_units": 0.0,
+        }
+    )
+    path.write_text(_json.dumps(report), encoding="utf-8")
+    from bullion.tickets import settled_ticket_profit_by_market
+
+    by_market = settled_ticket_profit_by_market(tmp_path, league.lane)
+    assert "spread" not in by_market, "a zero-stake win must not credit a market"
