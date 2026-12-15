@@ -1,9 +1,9 @@
-"""Price drift: the instrument that decides whether an earlier freeze is free.
+"""Price drift, read from the two endpoints the store already defines.
 
-The question is not "do prices move" — they do. It is "do they move by more than
-the edge the model claims", because that share is what an earlier freeze would
-spend on the wait. These tests pin the arithmetic, not the warehouse: the real
-numbers can only come from CI, where the SQLite db lives.
+The instrument answers "what would an earlier freeze cost" without measuring any
+prices itself: the opening and closing readers already exist, already carry the
+same tip bound, and are already what the calibration book scores the model
+against. These tests pin the reuse, and the bound it rests on.
 """
 from __future__ import annotations
 
@@ -27,24 +27,11 @@ def drift():
     return module
 
 
-def _game(*, game_id="g1", league="nba", tip="2026-12-15T00:00:00Z"):
-    return Game(
-        game_id=game_id,
-        league=league,
-        season="2026",
-        home_team_id="h",
-        away_team_id="a",
-        home_name="Home",
-        away_name="Away",
-        scheduled_utc=tip,
-    )
-
-
-def _quote(*, observed, home, away, game_id="g1", market="spread", line=-2.0, book="espn"):
+def _quote(*, observed, home, away, line=-2.0, book="espn", game_id="g1"):
     return BookQuote(
         game_id=game_id,
         book=book,
-        market=market,
+        market="spread",
         observed_utc=observed,
         side_prices={"home": home, "away": away},
         line=line,
@@ -52,70 +39,80 @@ def _quote(*, observed, home, away, game_id="g1", market="spread", line=-2.0, bo
     )
 
 
-def _store(tmp_path, quotes, *, league="nba", games=("g1",)):
+def _store(tmp_path, quotes, *, league="nba"):
     store = Store(tmp_path / "bullion.db")
+    games = {quote.game_id for quote in quotes} or {"g1"}
     for game_id in games:
-        store.upsert_game(_game(game_id=game_id, league=league))
+        store.upsert_game(
+            Game(
+                game_id=game_id,
+                league=league,
+                season="2026",
+                home_team_id="h",
+                away_team_id="a",
+                home_name="Home",
+                away_name="Away",
+                scheduled_utc="2026-12-15T00:00:00Z",
+            )
+        )
     store.record_quotes(quotes, league)
     return store
 
 
-def test_a_price_held_seven_hours_costs_the_move_it_makes(drift, tmp_path):
-    """Early 1.90, close 1.95: the wait cost 2.6% of the price, on that side."""
+def test_drift_is_read_from_the_open_and_the_close(drift, tmp_path):
+    """Open 1.90/1.95, close 1.95/1.90: the line travelled 2.6% on its longest side."""
     store = _store(
         tmp_path,
         [
-            _quote(observed="2026-12-14T17:00:00Z", home=1.90, away=1.95),
+            _quote(observed="2026-12-14T09:15:00Z", home=1.90, away=1.95),
+            _quote(observed="2026-12-14T17:15:00Z", home=1.92, away=1.93),
             _quote(observed="2026-12-14T23:45:00Z", home=1.95, away=1.90),
         ],
     )
-    series = drift.snapshot_series(store, "nba", days=3650)
-    rows = drift.drift_for_lead(series, 7.0)
+    rows = drift.drift_rows(store, "nba")
     assert len(rows) == 1
-    # both sides moved 0.05/1.90..1.95 -> the larger fractional move is the max
     assert rows[0]["drift"] == pytest.approx(0.05 / 1.90, rel=1e-3)
-    assert rows[0]["hours_held"] == pytest.approx(6.75, abs=0.01)
+    assert rows[0]["opening"]["home"] == pytest.approx(1.90)
+    assert rows[0]["closing"]["home"] == pytest.approx(1.95)
 
 
-def test_a_pinned_price_reads_as_zero_drift(drift, tmp_path):
+def test_a_line_that_never_moved_reads_zero(drift, tmp_path):
     store = _store(
         tmp_path,
         [
-            _quote(observed="2026-12-14T17:00:00Z", home=1.90, away=1.95),
+            _quote(observed="2026-12-14T09:15:00Z", home=1.90, away=1.95),
             _quote(observed="2026-12-14T23:45:00Z", home=1.90, away=1.95),
         ],
     )
-    rows = drift.drift_for_lead(drift.snapshot_series(store, "nba", days=3650), 7.0)
+    assert drift.drift_rows(store, "nba")[0]["drift"] == 0.0
+
+
+def test_a_single_snapshot_is_no_movement_not_missing_evidence(drift, tmp_path):
+    """The opening reader's own contract: open == close, and the drift is zero."""
+    store = _store(tmp_path, [_quote(observed="2026-12-14T23:45:00Z", home=1.90, away=1.95)])
+    rows = drift.drift_rows(store, "nba")
+    assert len(rows) == 1
     assert rows[0]["drift"] == 0.0
 
 
-def test_a_fixture_with_one_snapshot_is_not_a_measurement(drift, tmp_path):
-    """Nothing moved because nothing was observed twice — not a zero-drift day."""
-    store = _store(
-        tmp_path, [_quote(observed="2026-12-14T23:45:00Z", home=1.90, away=1.95)]
-    )
-    assert drift.snapshot_series(store, "nba", days=3650) == []
-
-
-def test_prices_after_the_tip_never_count(drift, tmp_path):
-    """A post-tip snapshot is not a close, however late the freeze would be."""
+def test_a_post_tip_snapshot_cannot_become_a_close(drift, tmp_path):
     store = _store(
         tmp_path,
         [
-            _quote(observed="2026-12-14T17:00:00Z", home=1.90, away=1.95),
+            _quote(observed="2026-12-14T09:15:00Z", home=1.90, away=1.95),
             _quote(observed="2026-12-15T00:30:00Z", home=2.10, away=1.80),
         ],
     )
-    series = drift.snapshot_series(store, "nba", days=3650)
-    observed = [moment for item in series for moment, _ in item["snapshots"]]
-    assert "2026-12-15T00:30:00Z" not in observed, "the post-tip row is filtered by SQL"
-    assert drift.drift_for_lead(series, 7.0) == []
+    rows = drift.drift_rows(store, "nba")
+    assert rows[0]["drift"] == 0.0, "the post-tip row is excluded by the store's own bound"
 
 
-def test_the_summary_reports_the_share_that_eats_the_edge(drift):
-    rows = [{"game_id": f"g{i}", "drift": value, "hours_held": 7.0, "lead_hours": 7.0}
-            for i, value in enumerate([0.001, 0.005, 0.02, 0.05])]
-    summary = drift.summarise(rows, edge=0.03)["7"]
+def test_the_share_over_the_edge_is_what_the_wait_would_spend(drift):
+    rows = [
+        {"game_id": f"g{i}", "market": "spread", "drift": value}
+        for i, value in enumerate([0.001, 0.005, 0.02, 0.05])
+    ]
+    summary = drift.summarise(rows, edge=0.03)
     assert summary["observations"] == 4
     assert summary["share_over_edge"] == pytest.approx(0.25)
     assert summary["share_over_1pct"] == pytest.approx(0.5)
@@ -123,13 +120,13 @@ def test_the_summary_reports_the_share_that_eats_the_edge(drift):
 
 
 def test_an_absent_warehouse_says_so_instead_of_printing_zero(tmp_path, capsys):
-    """The db lives in the CI cache. A laptop answer is 'absent', not '0.00%'."""
-    spec = importlib.util.spec_from_file_location("price_drift_main", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    assert spec and spec.loader
-    spec.loader.exec_module(module)
-    code = module.main(["--db", str(tmp_path / "missing.db"), "--json"])
-    assert code == 0
+    code = SCRIPT.exists() and importlib.util.spec_from_file_location(
+        "price_drift_main", SCRIPT
+    )
+    module = importlib.util.module_from_spec(code)
+    assert code and code.loader
+    code.loader.exec_module(module)
+    assert module.main(["--db", str(tmp_path / "missing.db"), "--json"]) == 0
     out = capsys.readouterr().out
     assert '"present": false' in out
     assert "Actions cache" in out
