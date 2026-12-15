@@ -3422,7 +3422,32 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "1df210d1d9b5531573ae": "win",
+        "21d72a62985ac2ac17a5": "loss",
+        "27fb98b4022671d8f99e": "win",
+        "2c4993d953e6a9975817": "loss",
+        "39877a455e08c3135213": "loss",
+        "42edcfb8d2da6b8c0901": "win",
+        "53181ecf567d88177334": "loss",
+        "583fdb5d8213d3177345": "loss",
+        "59bb711c81d82be6ef95": "loss",
+        "63dafeb066b6d750275e": "win",
+        "746250d714db749b88bf": "loss",
+        "78778cadca6a1383497f": "win",
+        "7e53100a8d0247610ed8": "win",
+        "820fbc086fb4f2edcee1": "loss",
+        "833caa249a2c7e9cef9f": "win",
+        "88e1c3ee2a152e0cffed": "win",
+        "8a097c109505f5990e38": "win",
+        "97a10ad643ba14367de2": "win",
+        "99703d3384aa9d2a5fcf": "loss",
+        "9d81b929b64484f33e97": "loss",
+        "cb48d1544a156dda5252": "loss",
+        "cf0afeaccaed5bbe6cdd": "loss",
+        "f2d5bbfbdb6e374a0729": "win",
+        "f50da4cafe607d2801f3": "win"
+      },
       "date": "2026-12-14",
       "decision_id": "49d837d9ee67931c2bfd",
       "frozen_at": "2026-12-14T23:15:45Z",
@@ -3435,11 +3460,11 @@
           "combined_decimal_odds": 2.437,
           "effective_decimal_odds": 2.437,
           "estimated_joint_win_probability": 0.51725248,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
-            null
+            "loss",
+            "loss"
           ],
           "legs": [
             {
@@ -3584,7 +3609,7 @@
               "forecast_id": "cf0afeaccaed5bbe6cdd",
               "freeze_age_hours": 1.24,
               "game_id": "401892928",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Montreal Canadiens",
               "league": "nhl",
               "line": -1.5,
@@ -3607,7 +3632,7 @@
                 "sigma_total": null,
                 "surface": "nhl_poisson"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "cf0afeaccaed5bbe6cdd",
@@ -3773,7 +3798,7 @@
               "forecast_id": "cb48d1544a156dda5252",
               "freeze_age_hours": 3.74,
               "game_id": "401892930",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "San Jose Sharks",
               "league": "nhl",
               "line": -1.5,
@@ -3796,7 +3821,7 @@
                 "sigma_total": null,
                 "surface": "nhl_poisson"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "cb48d1544a156dda5252",
@@ -3822,7 +3847,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -1.0,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -3831,23 +3856,23 @@
           "stake_units": 0.0,
           "ticket_id": "d60fbf82da40fc23630e",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 0
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.2857142857142857,
+  "hit_rate": 0.25,
   "league": "NHL",
-  "losses": 5,
+  "losses": 6,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 1,
-  "profit_units": -26.893726,
+  "pending_positions": 0,
+  "profit_units": -27.893726,
   "pushes": 0,
-  "roi": -0.46518878210056275,
+  "roi": -0.4824860796970566,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.254063,
+  "selected_leg_book_brier": 0.268049,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.299329,
@@ -3856,10 +3881,10 @@
       "n": 2
     },
     "spread": {
-      "book_brier": 0.251454,
-      "delta": 0.021777,
-      "model_brier": 0.273231,
-      "n": 13
+      "book_brier": 0.269517,
+      "delta": 0.03806,
+      "model_brier": 0.307577,
+      "n": 15
     },
     "total": {
       "book_brier": 0.225762,
@@ -3868,11 +3893,11 @@
       "n": 2
     }
   },
-  "selected_leg_brier_delta": 0.011641,
-  "selected_leg_games": 17,
-  "selected_leg_model_brier": 0.265704,
-  "selected_leg_n": 17,
-  "settled_positions": 7,
+  "selected_leg_brier_delta": 0.025563,
+  "selected_leg_games": 19,
+  "selected_leg_model_brier": 0.293612,
+  "selected_leg_n": 19,
+  "settled_positions": 8,
   "settled_stake_units": 57.812499,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 2
