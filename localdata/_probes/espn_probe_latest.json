@@ -354,14 +354,14 @@
       "url": "https://sports.core.api.espn.com/v2/sports/basketball/leagues/wnba/events?dates=2026&limit=1000&page=1"
     }
   },
-  "captured_utc": "2026-12-16T21:16:20Z",
+  "captured_utc": "2026-12-16T22:16:18Z",
   "leagues": {
     "cfb": {
       "book_normalisation": {},
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -393,49 +393,45 @@
         "named_book_pre_tip_scoreboard": {
           "moneyline": {
             "event_coverage": 1.0,
-            "events": 11,
-            "sample_size": 11,
+            "events": 14,
+            "sample_size": 14,
             "status": "ok"
           },
           "moneyline_draw": {
             "event_coverage": 0.0,
             "events": 0,
-            "sample_size": 11,
+            "sample_size": 14,
             "status": "ok"
           },
           "spread": {
             "event_coverage": 1.0,
-            "events": 11,
-            "sample_size": 11,
+            "events": 14,
+            "sample_size": 14,
             "status": "ok"
           },
           "total": {
             "event_coverage": 1.0,
-            "events": 11,
-            "sample_size": 11,
+            "events": 14,
+            "sample_size": 14,
             "status": "ok"
           }
         },
-        "pre_match_events": 11,
-        "sample_size": 11,
+        "pre_match_events": 14,
+        "sample_size": 14,
         "summary_sample_size": 8
       },
       "errors": [],
       "espn_path": "football/college-football",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -455,19 +451,23 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
-      "events": 13,
-      "events_with_odds_key": 11,
-      "events_with_offers": 11,
+      "events": 14,
+      "events_with_odds_key": 14,
+      "events_with_offers": 14,
       "label": "CFB",
       "markets": {
-        "moneyline": 11,
+        "moneyline": 14,
         "moneyline_draw": 0,
-        "spread": 11,
-        "total": 11
+        "spread": 14,
+        "total": 14
       },
-      "odds_offers": 11,
+      "odds_offers": 14,
       "offer_samples": [
         {
           "draw_paths": {
@@ -499,7 +499,7 @@
             "shortDisplayName"
           ],
           "overUnder": 56.5,
-          "point_spread_home_line": -3.5,
+          "point_spread_home_line": -3.0,
           "point_spread_sides": [
             "away",
             "displayName",
@@ -507,7 +507,7 @@
             "shortDisplayName"
           ],
           "provider": "DraftKings",
-          "spread": -3.5,
+          "spread": -3.0,
           "total_over_line": 56.5
         },
         {
@@ -539,7 +539,7 @@
             "home",
             "shortDisplayName"
           ],
-          "overUnder": 67.5,
+          "overUnder": 68.5,
           "point_spread_home_line": 2.5,
           "point_spread_sides": [
             "away",
@@ -549,7 +549,7 @@
           ],
           "provider": "DraftKings",
           "spread": 2.5,
-          "total_over_line": 67.5
+          "total_over_line": 68.5
         },
         {
           "draw_paths": {
@@ -594,31 +594,16 @@
         }
       ],
       "parse": {
-        "games": 13,
-        "gaps": [
-          {
-            "field": "pickcenter",
-            "game_id": "401874403",
-            "league": "cfb",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401874404",
-            "league": "cfb",
-            "reason": "no odds offers on event",
-            "state": "final"
-          }
-        ],
+        "games": 14,
+        "gaps": [],
         "quote_markets": [
           "moneyline",
           "spread",
           "total"
         ],
-        "quotes": 33
+        "quotes": 42
       },
-      "pre_events": 11,
+      "pre_events": 14,
       "predictor": {
         "attempts": 3,
         "errors": [],
@@ -888,12 +873,12 @@
         ]
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -1019,8 +1004,6 @@
         "offer.link"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261215&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261217&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261217&limit=500",
@@ -1030,15 +1013,16 @@
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261219&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261220&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261220&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261221&limit=500"
+        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261222&limit=500"
       ],
       "sport": "football",
       "state_histogram": {
-        "post": 2,
-        "pre": 11
+        "pre": 14
       },
       "summary": {
-        "attempts": 9,
+        "attempts": 8,
         "errors": [],
         "field_presence": [
           {
@@ -1053,11 +1037,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 3.22,
+              "hours_to_tip": 2.23,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -1357,11 +1341,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 42.72,
+              "hours_to_tip": 41.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -1661,11 +1645,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 46.22,
+              "hours_to_tip": 45.23,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -1966,11 +1950,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 51.72,
+              "hours_to_tip": 50.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -2273,11 +2257,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 67.72,
+              "hours_to_tip": 66.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -2579,11 +2563,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 71.22,
+              "hours_to_tip": 70.23,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -2884,11 +2868,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 71.72,
+              "hours_to_tip": 70.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -3187,11 +3171,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
+              "fetched_utc": "2026-12-16T22:16:27Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 75.22,
+              "hours_to_tip": 74.23,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -3480,294 +3464,6 @@
               "wallclockAvailable",
               "winprobability"
             ]
-          },
-          {
-            "competitor_linescores": [
-              {
-                "homeAway": "home",
-                "periods": 4
-              },
-              {
-                "homeAway": "away",
-                "periods": 4
-              }
-            ],
-            "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:31Z",
-              "has_close": true,
-              "has_current": true,
-              "has_open": true,
-              "hours_to_tip": -19.28,
-              "offers": 2,
-              "providers": [
-                "DraftKings",
-                "DraftKings - Live Odds"
-              ],
-              "scheduled_utc": "2026-12-16T02:00:00Z"
-            },
-            "game_id": "401874404",
-            "has_injuries": false,
-            "has_odds": true,
-            "has_odds_flag": null,
-            "has_pickcenter": true,
-            "has_predictor": false,
-            "header_paths": [
-              "header.competitions[0].id",
-              "header.competitions[0].uid",
-              "header.competitions[0].date",
-              "header.competitions[0].dateValid",
-              "header.competitions[0].neutralSite",
-              "header.competitions[0].conferenceCompetition",
-              "header.competitions[0].boxscoreAvailable",
-              "header.competitions[0].commentaryAvailable",
-              "header.competitions[0].liveAvailable",
-              "header.competitions[0].onWatchESPN",
-              "header.competitions[0].recent",
-              "header.competitions[0].wallclockAvailable",
-              "header.competitions[0].boxscoreSource",
-              "header.competitions[0].playByPlaySource",
-              "header.competitions[0].competitors",
-              "header.competitions[0].competitors[].id",
-              "header.competitions[0].competitors[].uid",
-              "header.competitions[0].competitors[].order",
-              "header.competitions[0].competitors[].homeAway",
-              "header.competitions[0].competitors[].winner",
-              "header.competitions[0].competitors[].team",
-              "header.competitions[0].competitors[].team.id",
-              "header.competitions[0].competitors[].team.guid",
-              "header.competitions[0].competitors[].team.uid",
-              "header.competitions[0].competitors[].team.location",
-              "header.competitions[0].competitors[].team.name",
-              "header.competitions[0].competitors[].team.nickname",
-              "header.competitions[0].competitors[].team.abbreviation",
-              "header.competitions[0].competitors[].team.displayName",
-              "header.competitions[0].competitors[].team.color",
-              "header.competitions[0].competitors[].team.alternateColor",
-              "header.competitions[0].competitors[].team.logos",
-              "header.competitions[0].competitors[].team.groups",
-              "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.links",
-              "header.competitions[0].competitors[].score",
-              "header.competitions[0].competitors[].linescores",
-              "header.competitions[0].competitors[].linescores[].displayValue",
-              "header.competitions[0].competitors[].record",
-              "header.competitions[0].competitors[].record[].type",
-              "header.competitions[0].competitors[].record[].summary",
-              "header.competitions[0].competitors[].record[].displayValue",
-              "header.competitions[0].competitors[].possession",
-              "header.competitions[0].status",
-              "header.competitions[0].status.type",
-              "header.competitions[0].status.type.id",
-              "header.competitions[0].status.type.name",
-              "header.competitions[0].status.type.state",
-              "header.competitions[0].status.type.completed",
-              "header.competitions[0].status.type.description",
-              "header.competitions[0].status.type.detail",
-              "header.competitions[0].status.type.shortDetail",
-              "header.competitions[0].broadcasts",
-              "header.competitions[0].broadcasts[].type",
-              "header.competitions[0].broadcasts[].type.id",
-              "header.competitions[0].broadcasts[].type.shortName",
-              "header.competitions[0].broadcasts[].market",
-              "header.competitions[0].broadcasts[].market.id",
-              "header.competitions[0].broadcasts[].market.type",
-              "header.competitions[0].broadcasts[].media",
-              "header.competitions[0].broadcasts[].media.shortName",
-              "header.competitions[0].broadcasts[].lang",
-              "header.competitions[0].broadcasts[].region",
-              "header.competitions[0].broadcasts[].isNational",
-              "header.competitions[0].boxscoreMinutes"
-            ],
-            "odds_paths": [],
-            "pickcenter_entries": 1,
-            "pickcenter_keys": [
-              "awayTeamOdds",
-              "details",
-              "footer",
-              "header",
-              "homeTeamOdds",
-              "link",
-              "links",
-              "moneyline",
-              "overOdds",
-              "overUnder",
-              "pointSpread",
-              "provider",
-              "spread",
-              "total",
-              "underOdds"
-            ],
-            "pickcenter_parse": {
-              "gaps": [],
-              "markets": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "markets_priced": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "observed_entry_keys": [
-                "awayTeamOdds",
-                "details",
-                "footer",
-                "header",
-                "homeTeamOdds",
-                "link",
-                "links",
-                "moneyline",
-                "overOdds",
-                "overUnder",
-                "pointSpread",
-                "provider",
-                "spread",
-                "total",
-                "underOdds"
-              ],
-              "pre_match_quotes": 0,
-              "quotes": 3,
-              "side_keys": {
-                "moneyline": [
-                  "away",
-                  "home"
-                ],
-                "spread": [
-                  "away",
-                  "home"
-                ],
-                "total": [
-                  "over",
-                  "under"
-                ]
-              }
-            },
-            "pickcenter_paths": [
-              "pickcenter[0].provider",
-              "pickcenter[0].provider.id",
-              "pickcenter[0].provider.name",
-              "pickcenter[0].provider.priority",
-              "pickcenter[0].provider.logos",
-              "pickcenter[0].provider.logos[].href",
-              "pickcenter[0].provider.logos[].rel",
-              "pickcenter[0].details",
-              "pickcenter[0].overUnder",
-              "pickcenter[0].spread",
-              "pickcenter[0].overOdds",
-              "pickcenter[0].underOdds",
-              "pickcenter[0].awayTeamOdds",
-              "pickcenter[0].awayTeamOdds.favorite",
-              "pickcenter[0].awayTeamOdds.underdog",
-              "pickcenter[0].awayTeamOdds.moneyLine",
-              "pickcenter[0].awayTeamOdds.spreadOdds",
-              "pickcenter[0].awayTeamOdds.team",
-              "pickcenter[0].awayTeamOdds.team.$ref",
-              "pickcenter[0].awayTeamOdds.teamId",
-              "pickcenter[0].awayTeamOdds.favoriteAtOpen",
-              "pickcenter[0].homeTeamOdds",
-              "pickcenter[0].homeTeamOdds.favorite",
-              "pickcenter[0].homeTeamOdds.underdog",
-              "pickcenter[0].homeTeamOdds.moneyLine",
-              "pickcenter[0].homeTeamOdds.spreadOdds",
-              "pickcenter[0].homeTeamOdds.team",
-              "pickcenter[0].homeTeamOdds.team.$ref",
-              "pickcenter[0].homeTeamOdds.teamId",
-              "pickcenter[0].homeTeamOdds.favoriteAtOpen",
-              "pickcenter[0].links",
-              "pickcenter[0].links[].language",
-              "pickcenter[0].links[].rel",
-              "pickcenter[0].links[].href",
-              "pickcenter[0].links[].text",
-              "pickcenter[0].links[].shortText",
-              "pickcenter[0].links[].isExternal",
-              "pickcenter[0].links[].isPremium",
-              "pickcenter[0].moneyline",
-              "pickcenter[0].moneyline.displayName",
-              "pickcenter[0].moneyline.shortDisplayName",
-              "pickcenter[0].moneyline.home",
-              "pickcenter[0].moneyline.home.close",
-              "pickcenter[0].moneyline.home.close.odds",
-              "pickcenter[0].moneyline.home.open",
-              "pickcenter[0].moneyline.home.open.odds",
-              "pickcenter[0].moneyline.away",
-              "pickcenter[0].moneyline.away.close",
-              "pickcenter[0].moneyline.away.close.odds",
-              "pickcenter[0].moneyline.away.open",
-              "pickcenter[0].moneyline.away.open.odds",
-              "pickcenter[0].pointSpread",
-              "pickcenter[0].pointSpread.displayName",
-              "pickcenter[0].pointSpread.shortDisplayName",
-              "pickcenter[0].pointSpread.home",
-              "pickcenter[0].pointSpread.home.close",
-              "pickcenter[0].pointSpread.home.close.line",
-              "pickcenter[0].pointSpread.home.close.odds",
-              "pickcenter[0].pointSpread.home.open",
-              "pickcenter[0].pointSpread.home.open.line",
-              "pickcenter[0].pointSpread.home.open.odds",
-              "pickcenter[0].pointSpread.away",
-              "pickcenter[0].pointSpread.away.close",
-              "pickcenter[0].pointSpread.away.close.line",
-              "pickcenter[0].pointSpread.away.close.odds",
-              "pickcenter[0].pointSpread.away.open",
-              "pickcenter[0].pointSpread.away.open.line",
-              "pickcenter[0].pointSpread.away.open.odds",
-              "pickcenter[0].total",
-              "pickcenter[0].total.displayName",
-              "pickcenter[0].total.shortDisplayName",
-              "pickcenter[0].total.over",
-              "pickcenter[0].total.over.close",
-              "pickcenter[0].total.over.close.line",
-              "pickcenter[0].total.over.close.odds",
-              "pickcenter[0].total.over.open",
-              "pickcenter[0].total.over.open.line",
-              "pickcenter[0].total.over.open.odds",
-              "pickcenter[0].total.under",
-              "pickcenter[0].total.under.close",
-              "pickcenter[0].total.under.close.line",
-              "pickcenter[0].total.under.close.odds",
-              "pickcenter[0].total.under.open",
-              "pickcenter[0].total.under.open.line",
-              "pickcenter[0].total.under.open.odds",
-              "pickcenter[0].link",
-              "pickcenter[0].link.text",
-              "pickcenter[0].link.language",
-              "pickcenter[0].link.rel",
-              "pickcenter[0].link.href",
-              "pickcenter[0].link.isExternal",
-              "pickcenter[0].link.isPremium",
-              "pickcenter[0].header",
-              "pickcenter[0].header.logo",
-              "pickcenter[0].header.logo.dark",
-              "pickcenter[0].header.logo.light",
-              "pickcenter[0].header.logo.exclusivesLogoDark",
-              "pickcenter[0].header.logo.exclusivesLogoLight",
-              "pickcenter[0].header.text",
-              "pickcenter[0].footer",
-              "pickcenter[0].footer.disclaimer"
-            ],
-            "scheduled_utc": "2026-12-16T02:00:00Z",
-            "status": "post",
-            "summary_parse": "ok",
-            "top_level_keys": [
-              "againstTheSpread",
-              "boxscore",
-              "broadcasts",
-              "drives",
-              "format",
-              "gameInfo",
-              "header",
-              "leaders",
-              "meta",
-              "news",
-              "odds",
-              "pickcenter",
-              "scoringPlays",
-              "standings",
-              "videos",
-              "wallclockAvailable",
-              "winprobability"
-            ]
           }
         ]
       }
@@ -3777,7 +3473,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -3839,19 +3535,15 @@
       "errors": [],
       "espn_path": "soccer/eng.1",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -3871,6 +3563,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 10,
@@ -4019,12 +3715,12 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.overUnder",
@@ -4139,8 +3835,6 @@
         "offer.details"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261217&limit=100",
@@ -4150,7 +3844,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {
@@ -4172,11 +3868,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 63.22,
+              "hours_to_tip": 62.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -4663,11 +4359,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.72,
+              "hours_to_tip": 64.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -5154,11 +4850,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.72,
+              "hours_to_tip": 64.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -5645,11 +5341,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.72,
+              "hours_to_tip": 64.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -6136,11 +5832,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 68.22,
+              "hours_to_tip": 67.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -6627,11 +6323,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 88.72,
+              "hours_to_tip": 87.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -7118,11 +6814,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 88.72,
+              "hours_to_tip": 87.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -7609,11 +7305,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:37Z",
+              "fetched_utc": "2026-12-16T22:16:32Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 88.72,
+              "hours_to_tip": 87.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -8096,7 +7792,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -8158,19 +7854,15 @@
       "errors": [],
       "espn_path": "soccer/esp.1",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -8190,6 +7882,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 10,
@@ -8338,12 +8034,12 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.overUnder",
@@ -8458,8 +8154,6 @@
         "offer.details"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261217&limit=100",
@@ -8469,7 +8163,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {
@@ -8491,11 +8187,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 63.72,
+              "hours_to_tip": 62.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -8981,11 +8677,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.97,
+              "hours_to_tip": 64.97,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -9471,11 +9167,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 68.22,
+              "hours_to_tip": 67.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -9960,11 +9656,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 70.72,
+              "hours_to_tip": 69.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -10450,11 +10146,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 87.72,
+              "hours_to_tip": 86.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -10939,11 +10635,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 89.97,
+              "hours_to_tip": 88.97,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -11428,11 +11124,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.22,
+              "hours_to_tip": 91.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -11917,11 +11613,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:42Z",
+              "fetched_utc": "2026-12-16T22:16:37Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.22,
+              "hours_to_tip": 91.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -12400,7 +12096,7 @@
     "fra.1": {
       "book_normalisation": {},
       "books": [],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "scoreboard_pre_match_events",
         "named_book_pre_tip": {
@@ -12461,19 +12157,15 @@
       "errors": [],
       "espn_path": "soccer/fra.1",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -12493,6 +12185,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 0,
@@ -12522,17 +12218,15 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261217&limit=100",
@@ -12542,7 +12236,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {},
@@ -12557,7 +12253,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -12619,19 +12315,15 @@
       "errors": [],
       "espn_path": "soccer/ger.1",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -12651,6 +12343,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 9,
@@ -12799,12 +12495,12 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.overUnder",
@@ -12919,8 +12615,6 @@
         "offer.details"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261217&limit=100",
@@ -12930,7 +12624,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {
@@ -12952,11 +12648,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 46.22,
+              "hours_to_tip": 45.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -13442,11 +13138,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.22,
+              "hours_to_tip": 64.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -13932,11 +13628,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.22,
+              "hours_to_tip": 64.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -14422,11 +14118,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.22,
+              "hours_to_tip": 64.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -14912,11 +14608,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 65.22,
+              "hours_to_tip": 64.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -15402,11 +15098,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 68.22,
+              "hours_to_tip": 67.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -15892,11 +15588,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 89.22,
+              "hours_to_tip": 88.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -16382,11 +16078,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:46Z",
+              "fetched_utc": "2026-12-16T22:16:41Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 91.22,
+              "hours_to_tip": 90.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -16868,7 +16564,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -16930,19 +16626,15 @@
       "errors": [],
       "espn_path": "soccer/ita.1",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -16962,6 +16654,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 10,
@@ -17110,12 +16806,12 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.overUnder",
@@ -17230,8 +16926,6 @@
         "offer.details"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261217&limit=100",
@@ -17241,7 +16935,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {
@@ -17263,11 +16959,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 44.22,
+              "hours_to_tip": 43.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -17753,11 +17449,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 46.47,
+              "hours_to_tip": 45.47,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -18243,11 +17939,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 64.72,
+              "hours_to_tip": 63.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -18733,11 +18429,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 67.72,
+              "hours_to_tip": 66.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -19224,11 +18920,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 70.47,
+              "hours_to_tip": 69.47,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -19715,11 +19411,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 86.22,
+              "hours_to_tip": 85.22,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -20205,11 +19901,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 88.72,
+              "hours_to_tip": 87.72,
               "offers": 2,
               "providers": [
                 "Bet 365",
@@ -20695,11 +20391,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:51Z",
+              "fetched_utc": "2026-12-16T22:16:45Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 88.72,
+              "hours_to_tip": 87.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -21180,7 +20876,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -21211,50 +20907,46 @@
         },
         "named_book_pre_tip_scoreboard": {
           "moneyline": {
-            "event_coverage": 0.25,
+            "event_coverage": 0.2364,
             "events": 13,
-            "sample_size": 52,
+            "sample_size": 55,
             "status": "ok"
           },
           "moneyline_draw": {
             "event_coverage": 0.0,
             "events": 0,
-            "sample_size": 52,
+            "sample_size": 55,
             "status": "ok"
           },
           "spread": {
-            "event_coverage": 0.25,
+            "event_coverage": 0.2364,
             "events": 13,
-            "sample_size": 52,
+            "sample_size": 55,
             "status": "ok"
           },
           "total": {
-            "event_coverage": 0.25,
+            "event_coverage": 0.2364,
             "events": 13,
-            "sample_size": 52,
+            "sample_size": 55,
             "status": "ok"
           }
         },
-        "pre_match_events": 52,
-        "sample_size": 52,
+        "pre_match_events": 55,
+        "sample_size": 55,
         "summary_sample_size": 8
       },
       "errors": [],
       "espn_path": "basketball/nba",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -21274,9 +20966,13 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
-      "events": 54,
+      "events": 55,
       "events_with_odds_key": 13,
       "events_with_offers": 13,
       "label": "NBA",
@@ -21416,22 +21112,8 @@
         }
       ],
       "parse": {
-        "games": 54,
+        "games": 55,
         "gaps": [
-          {
-            "field": "pickcenter",
-            "game_id": "401910115",
-            "league": "nba",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401910116",
-            "league": "nba",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
           {
             "field": "pickcenter",
             "game_id": "401910130",
@@ -21557,6 +21239,20 @@
             "league": "nba",
             "reason": "no odds offers on event",
             "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401910148",
+            "league": "nba",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401910149",
+            "league": "nba",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
           }
         ],
         "quote_markets": [
@@ -21566,7 +21262,7 @@
         ],
         "quotes": 39
       },
-      "pre_events": 52,
+      "pre_events": 55,
       "predictor": {
         "attempts": 3,
         "errors": [],
@@ -21773,12 +21469,12 @@
         ]
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -21904,8 +21600,6 @@
         "offer.link"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261215&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261217&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261217&limit=500",
@@ -21915,15 +21609,16 @@
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261219&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261220&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261220&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261221&limit=500"
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261222&limit=500"
       ],
       "sport": "basketball",
       "state_histogram": {
-        "post": 2,
-        "pre": 52
+        "pre": 55
       },
       "summary": {
-        "attempts": 9,
+        "attempts": 8,
         "errors": [],
         "field_presence": [
           {
@@ -21938,11 +21633,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.72,
+              "hours_to_tip": 1.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -22309,11 +22004,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.72,
+              "hours_to_tip": 1.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -22680,11 +22375,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.72,
+              "hours_to_tip": 1.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -23051,11 +22746,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.72,
+              "hours_to_tip": 1.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -23422,11 +23117,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.72,
+              "hours_to_tip": 1.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -23793,11 +23488,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 3.22,
+              "hours_to_tip": 2.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -24164,11 +23859,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 3.22,
+              "hours_to_tip": 2.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -24535,11 +24230,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
+              "fetched_utc": "2026-12-16T22:16:53Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 3.72,
+              "hours_to_tip": 2.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -24893,314 +24588,6 @@
               "wallclockAvailable",
               "winprobability"
             ]
-          },
-          {
-            "competitor_linescores": [
-              {
-                "homeAway": "home",
-                "periods": 4
-              },
-              {
-                "homeAway": "away",
-                "periods": 4
-              }
-            ],
-            "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:00Z",
-              "has_close": true,
-              "has_current": true,
-              "has_open": true,
-              "hours_to_tip": -17.28,
-              "offers": 1,
-              "providers": [
-                "DraftKings"
-              ],
-              "scheduled_utc": "2026-12-16T04:00:00Z"
-            },
-            "game_id": "401910116",
-            "has_injuries": true,
-            "has_odds": true,
-            "has_odds_flag": null,
-            "has_pickcenter": true,
-            "has_predictor": false,
-            "header_paths": [
-              "header.competitions[0].id",
-              "header.competitions[0].uid",
-              "header.competitions[0].date",
-              "header.competitions[0].neutralSite",
-              "header.competitions[0].conferenceCompetition",
-              "header.competitions[0].boxscoreAvailable",
-              "header.competitions[0].commentaryAvailable",
-              "header.competitions[0].liveAvailable",
-              "header.competitions[0].shotChartAvailable",
-              "header.competitions[0].timeoutsAvailable",
-              "header.competitions[0].possessionArrowAvailable",
-              "header.competitions[0].onWatchESPN",
-              "header.competitions[0].recent",
-              "header.competitions[0].wallclockAvailable",
-              "header.competitions[0].boxscoreSource",
-              "header.competitions[0].playByPlaySource",
-              "header.competitions[0].competitors",
-              "header.competitions[0].competitors[].id",
-              "header.competitions[0].competitors[].uid",
-              "header.competitions[0].competitors[].order",
-              "header.competitions[0].competitors[].homeAway",
-              "header.competitions[0].competitors[].winner",
-              "header.competitions[0].competitors[].team",
-              "header.competitions[0].competitors[].team.id",
-              "header.competitions[0].competitors[].team.guid",
-              "header.competitions[0].competitors[].team.uid",
-              "header.competitions[0].competitors[].team.location",
-              "header.competitions[0].competitors[].team.name",
-              "header.competitions[0].competitors[].team.abbreviation",
-              "header.competitions[0].competitors[].team.displayName",
-              "header.competitions[0].competitors[].team.color",
-              "header.competitions[0].competitors[].team.alternateColor",
-              "header.competitions[0].competitors[].team.logos",
-              "header.competitions[0].competitors[].team.links",
-              "header.competitions[0].competitors[].score",
-              "header.competitions[0].competitors[].linescores",
-              "header.competitions[0].competitors[].linescores[].displayValue",
-              "header.competitions[0].competitors[].record",
-              "header.competitions[0].competitors[].record[].type",
-              "header.competitions[0].competitors[].record[].summary",
-              "header.competitions[0].competitors[].record[].displayValue",
-              "header.competitions[0].competitors[].possession",
-              "header.competitions[0].status",
-              "header.competitions[0].status.type",
-              "header.competitions[0].status.type.id",
-              "header.competitions[0].status.type.name",
-              "header.competitions[0].status.type.state",
-              "header.competitions[0].status.type.completed",
-              "header.competitions[0].status.type.description",
-              "header.competitions[0].status.type.detail",
-              "header.competitions[0].status.type.shortDetail",
-              "header.competitions[0].broadcasts",
-              "header.competitions[0].broadcasts[].type",
-              "header.competitions[0].broadcasts[].type.id",
-              "header.competitions[0].broadcasts[].type.shortName",
-              "header.competitions[0].broadcasts[].market",
-              "header.competitions[0].broadcasts[].market.id",
-              "header.competitions[0].broadcasts[].market.type",
-              "header.competitions[0].broadcasts[].media",
-              "header.competitions[0].broadcasts[].media.shortName",
-              "header.competitions[0].broadcasts[].lang",
-              "header.competitions[0].broadcasts[].region",
-              "header.competitions[0].broadcasts[].isNational",
-              "header.competitions[0].series",
-              "header.competitions[0].series[].type",
-              "header.competitions[0].series[].title",
-              "header.competitions[0].series[].description",
-              "header.competitions[0].series[].summary",
-              "header.competitions[0].series[].completed",
-              "header.competitions[0].series[].totalCompetitions",
-              "header.competitions[0].series[].competitors",
-              "header.competitions[0].series[].competitors[].id",
-              "header.competitions[0].series[].competitors[].uid",
-              "header.competitions[0].series[].competitors[].wins",
-              "header.competitions[0].series[].competitors[].ties",
-              "header.competitions[0].series[].competitors[].team",
-              "header.competitions[0].series[].events",
-              "header.competitions[0].series[].events[].$ref",
-              "header.competitions[0].series[].events[].id",
-              "header.competitions[0].series[].startDate",
-              "header.competitions[0].boxscoreMinutes"
-            ],
-            "odds_paths": [],
-            "pickcenter_entries": 1,
-            "pickcenter_keys": [
-              "awayTeamOdds",
-              "details",
-              "footer",
-              "header",
-              "homeTeamOdds",
-              "link",
-              "links",
-              "moneyline",
-              "overOdds",
-              "overUnder",
-              "pointSpread",
-              "provider",
-              "showTeamLogos",
-              "spread",
-              "total",
-              "underOdds"
-            ],
-            "pickcenter_parse": {
-              "gaps": [],
-              "markets": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "markets_priced": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "observed_entry_keys": [
-                "awayTeamOdds",
-                "details",
-                "footer",
-                "header",
-                "homeTeamOdds",
-                "link",
-                "links",
-                "moneyline",
-                "overOdds",
-                "overUnder",
-                "pointSpread",
-                "provider",
-                "showTeamLogos",
-                "spread",
-                "total",
-                "underOdds"
-              ],
-              "pre_match_quotes": 0,
-              "quotes": 3,
-              "side_keys": {
-                "moneyline": [
-                  "away",
-                  "home"
-                ],
-                "spread": [
-                  "away",
-                  "home"
-                ],
-                "total": [
-                  "over",
-                  "under"
-                ]
-              }
-            },
-            "pickcenter_paths": [
-              "pickcenter[0].provider",
-              "pickcenter[0].provider.id",
-              "pickcenter[0].provider.name",
-              "pickcenter[0].provider.priority",
-              "pickcenter[0].provider.logos",
-              "pickcenter[0].provider.logos[].href",
-              "pickcenter[0].provider.logos[].rel",
-              "pickcenter[0].details",
-              "pickcenter[0].overUnder",
-              "pickcenter[0].spread",
-              "pickcenter[0].overOdds",
-              "pickcenter[0].underOdds",
-              "pickcenter[0].awayTeamOdds",
-              "pickcenter[0].awayTeamOdds.favorite",
-              "pickcenter[0].awayTeamOdds.underdog",
-              "pickcenter[0].awayTeamOdds.moneyLine",
-              "pickcenter[0].awayTeamOdds.spreadOdds",
-              "pickcenter[0].awayTeamOdds.team",
-              "pickcenter[0].awayTeamOdds.team.$ref",
-              "pickcenter[0].awayTeamOdds.teamId",
-              "pickcenter[0].awayTeamOdds.favoriteAtOpen",
-              "pickcenter[0].homeTeamOdds",
-              "pickcenter[0].homeTeamOdds.favorite",
-              "pickcenter[0].homeTeamOdds.underdog",
-              "pickcenter[0].homeTeamOdds.moneyLine",
-              "pickcenter[0].homeTeamOdds.spreadOdds",
-              "pickcenter[0].homeTeamOdds.team",
-              "pickcenter[0].homeTeamOdds.team.$ref",
-              "pickcenter[0].homeTeamOdds.teamId",
-              "pickcenter[0].homeTeamOdds.favoriteAtOpen",
-              "pickcenter[0].links",
-              "pickcenter[0].links[].language",
-              "pickcenter[0].links[].rel",
-              "pickcenter[0].links[].href",
-              "pickcenter[0].links[].text",
-              "pickcenter[0].links[].shortText",
-              "pickcenter[0].links[].isExternal",
-              "pickcenter[0].links[].isPremium",
-              "pickcenter[0].moneyline",
-              "pickcenter[0].moneyline.displayName",
-              "pickcenter[0].moneyline.shortDisplayName",
-              "pickcenter[0].moneyline.home",
-              "pickcenter[0].moneyline.home.close",
-              "pickcenter[0].moneyline.home.close.odds",
-              "pickcenter[0].moneyline.home.open",
-              "pickcenter[0].moneyline.home.open.odds",
-              "pickcenter[0].moneyline.away",
-              "pickcenter[0].moneyline.away.close",
-              "pickcenter[0].moneyline.away.close.odds",
-              "pickcenter[0].moneyline.away.open",
-              "pickcenter[0].moneyline.away.open.odds",
-              "pickcenter[0].pointSpread",
-              "pickcenter[0].pointSpread.displayName",
-              "pickcenter[0].pointSpread.shortDisplayName",
-              "pickcenter[0].pointSpread.home",
-              "pickcenter[0].pointSpread.home.close",
-              "pickcenter[0].pointSpread.home.close.line",
-              "pickcenter[0].pointSpread.home.close.odds",
-              "pickcenter[0].pointSpread.home.open",
-              "pickcenter[0].pointSpread.home.open.line",
-              "pickcenter[0].pointSpread.home.open.odds",
-              "pickcenter[0].pointSpread.away",
-              "pickcenter[0].pointSpread.away.close",
-              "pickcenter[0].pointSpread.away.close.line",
-              "pickcenter[0].pointSpread.away.close.odds",
-              "pickcenter[0].pointSpread.away.open",
-              "pickcenter[0].pointSpread.away.open.line",
-              "pickcenter[0].pointSpread.away.open.odds",
-              "pickcenter[0].total",
-              "pickcenter[0].total.displayName",
-              "pickcenter[0].total.shortDisplayName",
-              "pickcenter[0].total.over",
-              "pickcenter[0].total.over.close",
-              "pickcenter[0].total.over.close.line",
-              "pickcenter[0].total.over.close.odds",
-              "pickcenter[0].total.over.open",
-              "pickcenter[0].total.over.open.line",
-              "pickcenter[0].total.over.open.odds",
-              "pickcenter[0].total.under",
-              "pickcenter[0].total.under.close",
-              "pickcenter[0].total.under.close.line",
-              "pickcenter[0].total.under.close.odds",
-              "pickcenter[0].total.under.open",
-              "pickcenter[0].total.under.open.line",
-              "pickcenter[0].total.under.open.odds",
-              "pickcenter[0].link",
-              "pickcenter[0].link.text",
-              "pickcenter[0].link.language",
-              "pickcenter[0].link.rel",
-              "pickcenter[0].link.href",
-              "pickcenter[0].link.isExternal",
-              "pickcenter[0].link.isPremium",
-              "pickcenter[0].header",
-              "pickcenter[0].header.logo",
-              "pickcenter[0].header.logo.dark",
-              "pickcenter[0].header.logo.light",
-              "pickcenter[0].header.logo.exclusivesLogoDark",
-              "pickcenter[0].header.logo.exclusivesLogoLight",
-              "pickcenter[0].header.text",
-              "pickcenter[0].showTeamLogos",
-              "pickcenter[0].footer",
-              "pickcenter[0].footer.disclaimer"
-            ],
-            "scheduled_utc": "2026-12-16T04:00:00Z",
-            "status": "post",
-            "summary_parse": "ok",
-            "top_level_keys": [
-              "againstTheSpread",
-              "article",
-              "boxscore",
-              "broadcasts",
-              "format",
-              "gameInfo",
-              "header",
-              "injuries",
-              "leaders",
-              "meta",
-              "news",
-              "odds",
-              "pickcenter",
-              "plays",
-              "seasonseries",
-              "standings",
-              "videos",
-              "wallclockAvailable",
-              "winprobability"
-            ]
           }
         ]
       }
@@ -25210,7 +24597,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -25241,50 +24628,46 @@
         },
         "named_book_pre_tip_scoreboard": {
           "moneyline": {
-            "event_coverage": 0.13,
+            "event_coverage": 0.1008,
             "events": 39,
-            "sample_size": 300,
+            "sample_size": 387,
             "status": "ok"
           },
           "moneyline_draw": {
             "event_coverage": 0.0,
             "events": 0,
-            "sample_size": 300,
+            "sample_size": 387,
             "status": "ok"
           },
           "spread": {
-            "event_coverage": 0.1933,
+            "event_coverage": 0.1499,
             "events": 58,
-            "sample_size": 300,
+            "sample_size": 387,
             "status": "ok"
           },
           "total": {
-            "event_coverage": 0.1933,
+            "event_coverage": 0.1499,
             "events": 58,
-            "sample_size": 300,
+            "sample_size": 387,
             "status": "ok"
           }
         },
-        "pre_match_events": 300,
-        "sample_size": 300,
+        "pre_match_events": 387,
+        "sample_size": 387,
         "summary_sample_size": 8
       },
       "errors": [],
       "espn_path": "basketball/mens-college-basketball",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -25304,9 +24687,13 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
-      "events": 348,
+      "events": 390,
       "events_with_odds_key": 58,
       "events_with_offers": 58,
       "label": "NCAA Men D1",
@@ -25429,7 +24816,7 @@
             "home",
             "shortDisplayName"
           ],
-          "overUnder": 137.5,
+          "overUnder": 136.5,
           "point_spread_home_line": -21.5,
           "point_spread_sides": [
             "away",
@@ -25439,151 +24826,151 @@
           ],
           "provider": "DraftKings",
           "spread": -21.5,
-          "total_over_line": 137.5
+          "total_over_line": 136.5
         }
       ],
       "parse": {
-        "games": 346,
+        "games": 388,
         "gaps": [
           {
             "field": "pickcenter",
-            "game_id": "401909570",
+            "game_id": "401928400",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401920689",
+            "game_id": "401926786",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401921137",
+            "game_id": "401921101",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401920754",
+            "game_id": "401923450",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401921744",
+            "game_id": "401926115",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401919854",
+            "game_id": "401926828",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401929361",
+            "game_id": "401926163",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401928349",
+            "game_id": "401930159",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401926119",
+            "game_id": "401926232",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401926121",
+            "game_id": "401921179",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401924885",
+            "game_id": "401928792",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401920968",
+            "game_id": "401917944",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401916322",
+            "game_id": "401920724",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401929043",
+            "game_id": "401920755",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401926110",
+            "game_id": "401928401",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401922512",
+            "game_id": "401925825",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401922057",
+            "game_id": "401911386",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401921290",
+            "game_id": "401911235",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401921195",
+            "game_id": "401911463",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401920909",
+            "game_id": "401921828",
             "league": "ncaa_m",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           }
         ],
         "quote_markets": [
@@ -25593,7 +24980,7 @@
         ],
         "quotes": 155
       },
-      "pre_events": 300,
+      "pre_events": 387,
       "predictor": {
         "attempts": 3,
         "errors": [],
@@ -25857,12 +25244,12 @@
         ]
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -25988,8 +25375,6 @@
         "offer.link"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261215&limit=500&groups=50",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261216&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261216&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261217&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261217&limit=500&groups=50",
@@ -25999,12 +25384,14 @@
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261219&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261220&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261220&limit=500&groups=50",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50"
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261222&limit=500&groups=50"
       ],
       "sport": "basketball",
       "state_histogram": {
-        "post": 48,
-        "pre": 300
+        "post": 3,
+        "pre": 387
       },
       "summary": {
         "attempts": 9,
@@ -26022,11 +25409,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 1.72,
+              "hours_to_tip": 0.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -26327,11 +25714,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 1.72,
+              "hours_to_tip": 0.72,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:00:00Z"
@@ -26375,9 +25762,6 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.groups.parent",
-              "header.competitions[0].competitors[].team.groups.isConference",
-              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -26457,11 +25841,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 1.72,
+              "hours_to_tip": 0.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -26507,6 +25891,9 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
+              "header.competitions[0].competitors[].team.groups.parent",
+              "header.competitions[0].competitors[].team.groups.isConference",
+              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -26762,11 +26149,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.22,
+              "hours_to_tip": 1.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -26812,6 +26199,9 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
+              "header.competitions[0].competitors[].team.groups.parent",
+              "header.competitions[0].competitors[].team.groups.isConference",
+              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -27067,11 +26457,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 2.22,
+              "hours_to_tip": 1.22,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:30:00Z"
@@ -27183,11 +26573,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.22,
+              "hours_to_tip": 1.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -27488,11 +26878,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.22,
+              "hours_to_tip": 1.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -27793,11 +27183,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 2.22,
+              "hours_to_tip": 1.22,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -28104,11 +27494,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:05Z",
+              "fetched_utc": "2026-12-16T22:16:58Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": -4.28,
+              "hours_to_tip": -5.28,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T17:00:00Z"
@@ -28237,13 +27627,13 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
           "moneyline": {
-            "event_coverage": 0.0,
-            "events": 0,
+            "event_coverage": 0.125,
+            "events": 1,
             "sample_size": 8,
             "status": "ok"
           },
@@ -28254,64 +27644,60 @@
             "status": "ok"
           },
           "spread": {
-            "event_coverage": 0.25,
-            "events": 2,
+            "event_coverage": 0.375,
+            "events": 3,
             "sample_size": 8,
             "status": "ok"
           },
           "total": {
-            "event_coverage": 0.25,
-            "events": 2,
+            "event_coverage": 0.375,
+            "events": 3,
             "sample_size": 8,
             "status": "ok"
           }
         },
         "named_book_pre_tip_scoreboard": {
           "moneyline": {
-            "event_coverage": 0.0159,
+            "event_coverage": 0.0142,
             "events": 5,
-            "sample_size": 315,
+            "sample_size": 351,
             "status": "ok"
           },
           "moneyline_draw": {
             "event_coverage": 0.0,
             "events": 0,
-            "sample_size": 315,
+            "sample_size": 351,
             "status": "ok"
           },
           "spread": {
-            "event_coverage": 0.0317,
+            "event_coverage": 0.0285,
             "events": 10,
-            "sample_size": 315,
+            "sample_size": 351,
             "status": "ok"
           },
           "total": {
-            "event_coverage": 0.0317,
+            "event_coverage": 0.0285,
             "events": 10,
-            "sample_size": 315,
+            "sample_size": 351,
             "status": "ok"
           }
         },
-        "pre_match_events": 315,
-        "sample_size": 315,
+        "pre_match_events": 351,
+        "sample_size": 351,
         "summary_sample_size": 8
       },
       "errors": [],
       "espn_path": "basketball/womens-college-basketball",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -28331,9 +27717,13 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
-      "events": 356,
+      "events": 361,
       "events_with_odds_key": 10,
       "events_with_offers": 10,
       "label": "NCAA Women D1",
@@ -28457,7 +27847,7 @@
             "shortDisplayName"
           ],
           "overUnder": 146.5,
-          "point_spread_home_line": -12.5,
+          "point_spread_home_line": -14.5,
           "point_spread_sides": [
             "away",
             "displayName",
@@ -28465,152 +27855,152 @@
             "shortDisplayName"
           ],
           "provider": "DraftKings",
-          "spread": -12.5,
+          "spread": -14.5,
           "total_over_line": 146.5
         }
       ],
       "parse": {
-        "games": 350,
+        "games": 355,
         "gaps": [
           {
             "field": "pickcenter",
-            "game_id": "401912975",
+            "game_id": "401911514",
+            "league": "ncaa_w",
+            "reason": "no odds offers on event",
+            "state": "in_progress"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401918848",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401918913",
+            "game_id": "401927101",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401919652",
+            "game_id": "401912071",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401907172",
+            "game_id": "401911499",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401915892",
+            "game_id": "401909678",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401915601",
+            "game_id": "401932956",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401927944",
+            "game_id": "401911763",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401916160",
+            "game_id": "401918946",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401923477",
+            "game_id": "401938019",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
             "state": "final"
           },
           {
             "field": "pickcenter",
-            "game_id": "401918693",
+            "game_id": "401927923",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401929345",
+            "game_id": "401927043",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401919715",
+            "game_id": "401926949",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401919065",
+            "game_id": "401925627",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401918790",
+            "game_id": "401920145",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401913023",
+            "game_id": "401913820",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401927983",
+            "game_id": "401912073",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401926084",
+            "game_id": "401912074",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401919972",
+            "game_id": "401929118",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           },
           {
             "field": "pickcenter",
-            "game_id": "401918733",
+            "game_id": "401927033",
             "league": "ncaa_w",
             "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401915697",
-            "league": "ncaa_w",
-            "reason": "no odds offers on event",
-            "state": "final"
+            "state": "pre_tip"
           }
         ],
         "quote_markets": [
@@ -28620,97 +28010,12 @@
         ],
         "quotes": 25
       },
-      "pre_events": 315,
+      "pre_events": 351,
       "predictor": {
         "attempts": 3,
         "errors": [],
         "note": "",
         "samples": [
-          {
-            "away_team_id": "2515",
-            "expected_away": null,
-            "expected_home": null,
-            "game_id": "401911514",
-            "home_team_id": "236",
-            "paths": [
-              "predictor.$ref",
-              "predictor.name",
-              "predictor.shortName",
-              "predictor.lastModified",
-              "predictor.homeTeam",
-              "predictor.homeTeam.team",
-              "predictor.homeTeam.team.$ref",
-              "predictor.homeTeam.statistics",
-              "predictor.homeTeam.statistics[].name",
-              "predictor.homeTeam.statistics[].displayName",
-              "predictor.homeTeam.statistics[].description",
-              "predictor.homeTeam.statistics[].value",
-              "predictor.homeTeam.statistics[].displayValue",
-              "predictor.awayTeam",
-              "predictor.awayTeam.team",
-              "predictor.awayTeam.team.$ref",
-              "predictor.awayTeam.statistics",
-              "predictor.awayTeam.statistics[].name",
-              "predictor.awayTeam.statistics[].displayName",
-              "predictor.awayTeam.statistics[].description",
-              "predictor.awayTeam.statistics[].value",
-              "predictor.awayTeam.statistics[].displayValue"
-            ],
-            "payload_keys": [
-              "$ref",
-              "awayTeam",
-              "homeTeam",
-              "lastModified",
-              "name",
-              "shortName"
-            ],
-            "predicted_margin": null,
-            "prob_home": 0.6193,
-            "prob_tie": 0.0,
-            "sample_context": "pre",
-            "sides": {
-              "awayTeam": {
-                "stat_values": {
-                  "gameProjection": 38.07,
-                  "teamChanceLoss": 61.92999999999999,
-                  "teamChanceTie": 0.0
-                },
-                "statistics": [
-                  "matchupquality",
-                  "rawgamescore",
-                  "teampredwinpct",
-                  "teampredmov",
-                  "opponentpredwinpct",
-                  "gameProjection",
-                  "teamChanceLoss",
-                  "teamChanceTie"
-                ],
-                "team_id": null,
-                "team_ref": "http://sports.core.api.espn.com/v2/sports/basketball/leagues/womens-college-basketball/seasons/2027/teams/2515?lang=en&region=us"
-              },
-              "homeTeam": {
-                "stat_values": {
-                  "gameProjection": 61.92999999999999,
-                  "teamChanceLoss": 38.07,
-                  "teamChanceTie": 0.0
-                },
-                "statistics": [
-                  "matchupquality",
-                  "rawgamescore",
-                  "teampredwinpct",
-                  "teampredmov",
-                  "opponentpredwinpct",
-                  "gameProjection",
-                  "teamChanceLoss",
-                  "teamChanceTie"
-                ],
-                "team_id": null,
-                "team_ref": "http://sports.core.api.espn.com/v2/sports/basketball/leagues/womens-college-basketball/seasons/2027/teams/236?lang=en&region=us"
-              }
-            },
-            "stats_side": "home",
-            "tie_rule": ""
-          },
           {
             "away_team_id": "2808",
             "expected_away": null,
@@ -28880,16 +28185,101 @@
             },
             "stats_side": "home",
             "tie_rule": ""
+          },
+          {
+            "away_team_id": "2636",
+            "expected_away": null,
+            "expected_home": null,
+            "game_id": "401926949",
+            "home_team_id": "326",
+            "paths": [
+              "predictor.$ref",
+              "predictor.name",
+              "predictor.shortName",
+              "predictor.lastModified",
+              "predictor.homeTeam",
+              "predictor.homeTeam.team",
+              "predictor.homeTeam.team.$ref",
+              "predictor.homeTeam.statistics",
+              "predictor.homeTeam.statistics[].name",
+              "predictor.homeTeam.statistics[].displayName",
+              "predictor.homeTeam.statistics[].description",
+              "predictor.homeTeam.statistics[].value",
+              "predictor.homeTeam.statistics[].displayValue",
+              "predictor.awayTeam",
+              "predictor.awayTeam.team",
+              "predictor.awayTeam.team.$ref",
+              "predictor.awayTeam.statistics",
+              "predictor.awayTeam.statistics[].name",
+              "predictor.awayTeam.statistics[].displayName",
+              "predictor.awayTeam.statistics[].description",
+              "predictor.awayTeam.statistics[].value",
+              "predictor.awayTeam.statistics[].displayValue"
+            ],
+            "payload_keys": [
+              "$ref",
+              "awayTeam",
+              "homeTeam",
+              "lastModified",
+              "name",
+              "shortName"
+            ],
+            "predicted_margin": null,
+            "prob_home": 0.6892,
+            "prob_tie": 0.0,
+            "sample_context": "pre",
+            "sides": {
+              "awayTeam": {
+                "stat_values": {
+                  "gameProjection": 31.080000000000002,
+                  "teamChanceLoss": 68.92,
+                  "teamChanceTie": 0.0
+                },
+                "statistics": [
+                  "matchupquality",
+                  "rawgamescore",
+                  "teampredwinpct",
+                  "teampredmov",
+                  "opponentpredwinpct",
+                  "gameProjection",
+                  "teamChanceLoss",
+                  "teamChanceTie"
+                ],
+                "team_id": null,
+                "team_ref": "http://sports.core.api.espn.com/v2/sports/basketball/leagues/womens-college-basketball/seasons/2027/teams/2636?lang=en&region=us"
+              },
+              "homeTeam": {
+                "stat_values": {
+                  "gameProjection": 68.92,
+                  "teamChanceLoss": 31.080000000000002,
+                  "teamChanceTie": 0.0
+                },
+                "statistics": [
+                  "matchupquality",
+                  "rawgamescore",
+                  "teampredwinpct",
+                  "teampredmov",
+                  "opponentpredwinpct",
+                  "gameProjection",
+                  "teamChanceLoss",
+                  "teamChanceTie"
+                ],
+                "team_id": null,
+                "team_ref": "http://sports.core.api.espn.com/v2/sports/basketball/leagues/womens-college-basketball/seasons/2027/teams/326?lang=en&region=us"
+              }
+            },
+            "stats_side": "home",
+            "tie_rule": ""
           }
         ]
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -29015,8 +28405,6 @@
         "offer.header"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261215&limit=500&groups=50",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261216&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261216&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261217&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261217&limit=500&groups=50",
@@ -29026,12 +28414,15 @@
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261219&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261220&limit=500&groups=50",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261220&limit=500&groups=50",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50"
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261221&limit=500&groups=50",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/scoreboard?dates=20261222&limit=500&groups=50"
       ],
       "sport": "basketball",
       "state_histogram": {
-        "post": 41,
-        "pre": 315
+        "in": 1,
+        "post": 9,
+        "pre": 351
       },
       "summary": {
         "attempts": 9,
@@ -29049,138 +28440,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 0.71,
-              "offers": 0,
-              "providers": [],
-              "scheduled_utc": "2026-12-16T22:00:00Z"
-            },
-            "game_id": "401911514",
-            "has_injuries": false,
-            "has_odds": true,
-            "has_odds_flag": null,
-            "has_pickcenter": true,
-            "has_predictor": true,
-            "header_paths": [
-              "header.competitions[0].id",
-              "header.competitions[0].uid",
-              "header.competitions[0].date",
-              "header.competitions[0].neutralSite",
-              "header.competitions[0].conferenceCompetition",
-              "header.competitions[0].boxscoreAvailable",
-              "header.competitions[0].commentaryAvailable",
-              "header.competitions[0].liveAvailable",
-              "header.competitions[0].onWatchESPN",
-              "header.competitions[0].recent",
-              "header.competitions[0].wallclockAvailable",
-              "header.competitions[0].boxscoreSource",
-              "header.competitions[0].playByPlaySource",
-              "header.competitions[0].competitors",
-              "header.competitions[0].competitors[].id",
-              "header.competitions[0].competitors[].uid",
-              "header.competitions[0].competitors[].order",
-              "header.competitions[0].competitors[].homeAway",
-              "header.competitions[0].competitors[].team",
-              "header.competitions[0].competitors[].team.id",
-              "header.competitions[0].competitors[].team.guid",
-              "header.competitions[0].competitors[].team.uid",
-              "header.competitions[0].competitors[].team.location",
-              "header.competitions[0].competitors[].team.name",
-              "header.competitions[0].competitors[].team.nickname",
-              "header.competitions[0].competitors[].team.abbreviation",
-              "header.competitions[0].competitors[].team.displayName",
-              "header.competitions[0].competitors[].team.color",
-              "header.competitions[0].competitors[].team.alternateColor",
-              "header.competitions[0].competitors[].team.logos",
-              "header.competitions[0].competitors[].team.groups",
-              "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.links",
-              "header.competitions[0].competitors[].record",
-              "header.competitions[0].competitors[].record[].type",
-              "header.competitions[0].competitors[].record[].summary",
-              "header.competitions[0].competitors[].record[].displayValue",
-              "header.competitions[0].competitors[].possession",
-              "header.competitions[0].status",
-              "header.competitions[0].status.type",
-              "header.competitions[0].status.type.id",
-              "header.competitions[0].status.type.name",
-              "header.competitions[0].status.type.state",
-              "header.competitions[0].status.type.completed",
-              "header.competitions[0].status.type.description",
-              "header.competitions[0].status.type.detail",
-              "header.competitions[0].status.type.shortDetail",
-              "header.competitions[0].broadcasts",
-              "header.competitions[0].broadcasts[].type",
-              "header.competitions[0].broadcasts[].type.id",
-              "header.competitions[0].broadcasts[].type.shortName",
-              "header.competitions[0].broadcasts[].market",
-              "header.competitions[0].broadcasts[].market.id",
-              "header.competitions[0].broadcasts[].market.type",
-              "header.competitions[0].broadcasts[].media",
-              "header.competitions[0].broadcasts[].media.shortName",
-              "header.competitions[0].broadcasts[].lang",
-              "header.competitions[0].broadcasts[].region",
-              "header.competitions[0].broadcasts[].isNational",
-              "header.competitions[0].boxscoreMinutes"
-            ],
-            "odds_paths": [],
-            "pickcenter_entries": 0,
-            "pickcenter_keys": [],
-            "pickcenter_parse": {
-              "gaps": [
-                "pickcenter.absent"
-              ],
-              "markets": [],
-              "markets_priced": [],
-              "observed_entry_keys": [],
-              "pre_match_quotes": 0,
-              "quotes": 0,
-              "side_keys": {}
-            },
-            "pickcenter_paths": [],
-            "scheduled_utc": "2026-12-16T22:00:00Z",
-            "status": "pre",
-            "top_level_keys": [
-              "againstTheSpread",
-              "boxscore",
-              "broadcasts",
-              "format",
-              "gameInfo",
-              "header",
-              "lastFiveGames",
-              "leaders",
-              "meta",
-              "news",
-              "odds",
-              "pickcenter",
-              "predictor",
-              "standings",
-              "ticketsInfo",
-              "videos",
-              "wallclockAvailable",
-              "winprobability"
-            ]
-          },
-          {
-            "competitor_linescores": [
-              {
-                "homeAway": "home",
-                "periods": 0
-              },
-              {
-                "homeAway": "away",
-                "periods": 0
-              }
-            ],
-            "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
-              "has_close": false,
-              "has_current": false,
-              "has_open": false,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:00:00Z"
@@ -29305,16 +28569,143 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:00:00Z"
             },
             "game_id": "401927043",
+            "has_injuries": false,
+            "has_odds": true,
+            "has_odds_flag": null,
+            "has_pickcenter": true,
+            "has_predictor": true,
+            "header_paths": [
+              "header.competitions[0].id",
+              "header.competitions[0].uid",
+              "header.competitions[0].date",
+              "header.competitions[0].neutralSite",
+              "header.competitions[0].conferenceCompetition",
+              "header.competitions[0].boxscoreAvailable",
+              "header.competitions[0].commentaryAvailable",
+              "header.competitions[0].liveAvailable",
+              "header.competitions[0].onWatchESPN",
+              "header.competitions[0].recent",
+              "header.competitions[0].wallclockAvailable",
+              "header.competitions[0].boxscoreSource",
+              "header.competitions[0].playByPlaySource",
+              "header.competitions[0].competitors",
+              "header.competitions[0].competitors[].id",
+              "header.competitions[0].competitors[].uid",
+              "header.competitions[0].competitors[].order",
+              "header.competitions[0].competitors[].homeAway",
+              "header.competitions[0].competitors[].team",
+              "header.competitions[0].competitors[].team.id",
+              "header.competitions[0].competitors[].team.guid",
+              "header.competitions[0].competitors[].team.uid",
+              "header.competitions[0].competitors[].team.location",
+              "header.competitions[0].competitors[].team.name",
+              "header.competitions[0].competitors[].team.nickname",
+              "header.competitions[0].competitors[].team.abbreviation",
+              "header.competitions[0].competitors[].team.displayName",
+              "header.competitions[0].competitors[].team.color",
+              "header.competitions[0].competitors[].team.alternateColor",
+              "header.competitions[0].competitors[].team.logos",
+              "header.competitions[0].competitors[].team.groups",
+              "header.competitions[0].competitors[].team.groups.id",
+              "header.competitions[0].competitors[].team.links",
+              "header.competitions[0].competitors[].record",
+              "header.competitions[0].competitors[].record[].type",
+              "header.competitions[0].competitors[].record[].summary",
+              "header.competitions[0].competitors[].record[].displayValue",
+              "header.competitions[0].competitors[].possession",
+              "header.competitions[0].status",
+              "header.competitions[0].status.type",
+              "header.competitions[0].status.type.id",
+              "header.competitions[0].status.type.name",
+              "header.competitions[0].status.type.state",
+              "header.competitions[0].status.type.completed",
+              "header.competitions[0].status.type.description",
+              "header.competitions[0].status.type.detail",
+              "header.competitions[0].status.type.shortDetail",
+              "header.competitions[0].broadcasts",
+              "header.competitions[0].broadcasts[].type",
+              "header.competitions[0].broadcasts[].type.id",
+              "header.competitions[0].broadcasts[].type.shortName",
+              "header.competitions[0].broadcasts[].market",
+              "header.competitions[0].broadcasts[].market.id",
+              "header.competitions[0].broadcasts[].market.type",
+              "header.competitions[0].broadcasts[].media",
+              "header.competitions[0].broadcasts[].media.shortName",
+              "header.competitions[0].broadcasts[].lang",
+              "header.competitions[0].broadcasts[].region",
+              "header.competitions[0].broadcasts[].isNational",
+              "header.competitions[0].boxscoreMinutes"
+            ],
+            "odds_paths": [],
+            "pickcenter_entries": 0,
+            "pickcenter_keys": [],
+            "pickcenter_parse": {
+              "gaps": [
+                "pickcenter.absent"
+              ],
+              "markets": [],
+              "markets_priced": [],
+              "observed_entry_keys": [],
+              "pre_match_quotes": 0,
+              "quotes": 0,
+              "side_keys": {}
+            },
+            "pickcenter_paths": [],
+            "scheduled_utc": "2026-12-16T23:00:00Z",
+            "status": "pre",
+            "top_level_keys": [
+              "againstTheSpread",
+              "boxscore",
+              "broadcasts",
+              "format",
+              "gameInfo",
+              "header",
+              "lastFiveGames",
+              "leaders",
+              "meta",
+              "news",
+              "odds",
+              "pickcenter",
+              "predictor",
+              "standings",
+              "ticketsInfo",
+              "videos",
+              "wallclockAvailable",
+              "winprobability"
+            ]
+          },
+          {
+            "competitor_linescores": [
+              {
+                "homeAway": "home",
+                "periods": 0
+              },
+              {
+                "homeAway": "away",
+                "periods": 0
+              }
+            ],
+            "core_odds": {
+              "fetched_utc": "2026-12-16T22:17:03Z",
+              "has_close": false,
+              "has_current": false,
+              "has_open": false,
+              "hours_to_tip": 0.72,
+              "offers": 0,
+              "providers": [],
+              "scheduled_utc": "2026-12-16T23:00:00Z"
+            },
+            "game_id": "401926949",
             "has_injuries": false,
             "has_odds": true,
             "has_odds_flag": null,
@@ -29435,138 +28826,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 1.71,
-              "offers": 0,
-              "providers": [],
-              "scheduled_utc": "2026-12-16T23:00:00Z"
-            },
-            "game_id": "401926949",
-            "has_injuries": false,
-            "has_odds": true,
-            "has_odds_flag": null,
-            "has_pickcenter": true,
-            "has_predictor": true,
-            "header_paths": [
-              "header.competitions[0].id",
-              "header.competitions[0].uid",
-              "header.competitions[0].date",
-              "header.competitions[0].neutralSite",
-              "header.competitions[0].conferenceCompetition",
-              "header.competitions[0].boxscoreAvailable",
-              "header.competitions[0].commentaryAvailable",
-              "header.competitions[0].liveAvailable",
-              "header.competitions[0].onWatchESPN",
-              "header.competitions[0].recent",
-              "header.competitions[0].wallclockAvailable",
-              "header.competitions[0].boxscoreSource",
-              "header.competitions[0].playByPlaySource",
-              "header.competitions[0].competitors",
-              "header.competitions[0].competitors[].id",
-              "header.competitions[0].competitors[].uid",
-              "header.competitions[0].competitors[].order",
-              "header.competitions[0].competitors[].homeAway",
-              "header.competitions[0].competitors[].team",
-              "header.competitions[0].competitors[].team.id",
-              "header.competitions[0].competitors[].team.guid",
-              "header.competitions[0].competitors[].team.uid",
-              "header.competitions[0].competitors[].team.location",
-              "header.competitions[0].competitors[].team.name",
-              "header.competitions[0].competitors[].team.nickname",
-              "header.competitions[0].competitors[].team.abbreviation",
-              "header.competitions[0].competitors[].team.displayName",
-              "header.competitions[0].competitors[].team.color",
-              "header.competitions[0].competitors[].team.alternateColor",
-              "header.competitions[0].competitors[].team.logos",
-              "header.competitions[0].competitors[].team.groups",
-              "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.links",
-              "header.competitions[0].competitors[].record",
-              "header.competitions[0].competitors[].record[].type",
-              "header.competitions[0].competitors[].record[].summary",
-              "header.competitions[0].competitors[].record[].displayValue",
-              "header.competitions[0].competitors[].possession",
-              "header.competitions[0].status",
-              "header.competitions[0].status.type",
-              "header.competitions[0].status.type.id",
-              "header.competitions[0].status.type.name",
-              "header.competitions[0].status.type.state",
-              "header.competitions[0].status.type.completed",
-              "header.competitions[0].status.type.description",
-              "header.competitions[0].status.type.detail",
-              "header.competitions[0].status.type.shortDetail",
-              "header.competitions[0].broadcasts",
-              "header.competitions[0].broadcasts[].type",
-              "header.competitions[0].broadcasts[].type.id",
-              "header.competitions[0].broadcasts[].type.shortName",
-              "header.competitions[0].broadcasts[].market",
-              "header.competitions[0].broadcasts[].market.id",
-              "header.competitions[0].broadcasts[].market.type",
-              "header.competitions[0].broadcasts[].media",
-              "header.competitions[0].broadcasts[].media.shortName",
-              "header.competitions[0].broadcasts[].lang",
-              "header.competitions[0].broadcasts[].region",
-              "header.competitions[0].broadcasts[].isNational",
-              "header.competitions[0].boxscoreMinutes"
-            ],
-            "odds_paths": [],
-            "pickcenter_entries": 0,
-            "pickcenter_keys": [],
-            "pickcenter_parse": {
-              "gaps": [
-                "pickcenter.absent"
-              ],
-              "markets": [],
-              "markets_priced": [],
-              "observed_entry_keys": [],
-              "pre_match_quotes": 0,
-              "quotes": 0,
-              "side_keys": {}
-            },
-            "pickcenter_paths": [],
-            "scheduled_utc": "2026-12-16T23:00:00Z",
-            "status": "pre",
-            "top_level_keys": [
-              "againstTheSpread",
-              "boxscore",
-              "broadcasts",
-              "format",
-              "gameInfo",
-              "header",
-              "lastFiveGames",
-              "leaders",
-              "meta",
-              "news",
-              "odds",
-              "pickcenter",
-              "predictor",
-              "standings",
-              "ticketsInfo",
-              "videos",
-              "wallclockAvailable",
-              "winprobability"
-            ]
-          },
-          {
-            "competitor_linescores": [
-              {
-                "homeAway": "home",
-                "periods": 0
-              },
-              {
-                "homeAway": "away",
-                "periods": 0
-              }
-            ],
-            "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
-              "has_close": false,
-              "has_current": false,
-              "has_open": false,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:00:00Z"
@@ -29610,6 +28874,9 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
+              "header.competitions[0].competitors[].team.groups.parent",
+              "header.competitions[0].competitors[].team.groups.isConference",
+              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -29689,11 +28956,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -29739,9 +29006,6 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.groups.parent",
-              "header.competitions[0].competitors[].team.groups.isConference",
-              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -29989,11 +29253,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T23:00:00Z"
@@ -30037,9 +29301,6 @@
               "header.competitions[0].competitors[].team.logos",
               "header.competitions[0].competitors[].team.groups",
               "header.competitions[0].competitors[].team.groups.id",
-              "header.competitions[0].competitors[].team.groups.parent",
-              "header.competitions[0].competitors[].team.groups.isConference",
-              "header.competitions[0].competitors[].team.groups.slug",
               "header.competitions[0].competitors[].team.links",
               "header.competitions[0].competitors[].record",
               "header.competitions[0].competitors[].record[].type",
@@ -30119,11 +29380,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 1.71,
+              "hours_to_tip": 0.72,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -30407,6 +29668,310 @@
             "competitor_linescores": [
               {
                 "homeAway": "home",
+                "periods": 0
+              },
+              {
+                "homeAway": "away",
+                "periods": 0
+              }
+            ],
+            "core_odds": {
+              "fetched_utc": "2026-12-16T22:17:03Z",
+              "has_close": false,
+              "has_current": true,
+              "has_open": true,
+              "hours_to_tip": 0.72,
+              "offers": 1,
+              "providers": [
+                "DraftKings"
+              ],
+              "scheduled_utc": "2026-12-16T23:00:00Z"
+            },
+            "game_id": "401917756",
+            "has_injuries": false,
+            "has_odds": true,
+            "has_odds_flag": null,
+            "has_pickcenter": true,
+            "has_predictor": true,
+            "header_paths": [
+              "header.competitions[0].id",
+              "header.competitions[0].uid",
+              "header.competitions[0].date",
+              "header.competitions[0].neutralSite",
+              "header.competitions[0].conferenceCompetition",
+              "header.competitions[0].boxscoreAvailable",
+              "header.competitions[0].commentaryAvailable",
+              "header.competitions[0].liveAvailable",
+              "header.competitions[0].onWatchESPN",
+              "header.competitions[0].recent",
+              "header.competitions[0].wallclockAvailable",
+              "header.competitions[0].boxscoreSource",
+              "header.competitions[0].playByPlaySource",
+              "header.competitions[0].competitors",
+              "header.competitions[0].competitors[].id",
+              "header.competitions[0].competitors[].uid",
+              "header.competitions[0].competitors[].order",
+              "header.competitions[0].competitors[].homeAway",
+              "header.competitions[0].competitors[].team",
+              "header.competitions[0].competitors[].team.id",
+              "header.competitions[0].competitors[].team.guid",
+              "header.competitions[0].competitors[].team.uid",
+              "header.competitions[0].competitors[].team.location",
+              "header.competitions[0].competitors[].team.name",
+              "header.competitions[0].competitors[].team.nickname",
+              "header.competitions[0].competitors[].team.abbreviation",
+              "header.competitions[0].competitors[].team.displayName",
+              "header.competitions[0].competitors[].team.color",
+              "header.competitions[0].competitors[].team.alternateColor",
+              "header.competitions[0].competitors[].team.logos",
+              "header.competitions[0].competitors[].team.groups",
+              "header.competitions[0].competitors[].team.groups.id",
+              "header.competitions[0].competitors[].team.links",
+              "header.competitions[0].competitors[].record",
+              "header.competitions[0].competitors[].record[].type",
+              "header.competitions[0].competitors[].record[].summary",
+              "header.competitions[0].competitors[].record[].displayValue",
+              "header.competitions[0].competitors[].possession",
+              "header.competitions[0].status",
+              "header.competitions[0].status.type",
+              "header.competitions[0].status.type.id",
+              "header.competitions[0].status.type.name",
+              "header.competitions[0].status.type.state",
+              "header.competitions[0].status.type.completed",
+              "header.competitions[0].status.type.description",
+              "header.competitions[0].status.type.detail",
+              "header.competitions[0].status.type.shortDetail",
+              "header.competitions[0].broadcasts",
+              "header.competitions[0].broadcasts[].type",
+              "header.competitions[0].broadcasts[].type.id",
+              "header.competitions[0].broadcasts[].type.shortName",
+              "header.competitions[0].broadcasts[].market",
+              "header.competitions[0].broadcasts[].market.id",
+              "header.competitions[0].broadcasts[].market.type",
+              "header.competitions[0].broadcasts[].media",
+              "header.competitions[0].broadcasts[].media.shortName",
+              "header.competitions[0].broadcasts[].lang",
+              "header.competitions[0].broadcasts[].region",
+              "header.competitions[0].broadcasts[].isNational",
+              "header.competitions[0].boxscoreMinutes"
+            ],
+            "odds_paths": [],
+            "pickcenter_entries": 1,
+            "pickcenter_keys": [
+              "awayTeamOdds",
+              "details",
+              "footer",
+              "header",
+              "homeTeamOdds",
+              "link",
+              "links",
+              "moneyline",
+              "overOdds",
+              "overUnder",
+              "pointSpread",
+              "provider",
+              "spread",
+              "total",
+              "underOdds"
+            ],
+            "pickcenter_parse": {
+              "gaps": [],
+              "markets": [
+                "moneyline",
+                "spread",
+                "total"
+              ],
+              "markets_priced": [
+                "moneyline",
+                "spread",
+                "total"
+              ],
+              "observed_entry_keys": [
+                "awayTeamOdds",
+                "details",
+                "footer",
+                "header",
+                "homeTeamOdds",
+                "link",
+                "links",
+                "moneyline",
+                "overOdds",
+                "overUnder",
+                "pointSpread",
+                "provider",
+                "spread",
+                "total",
+                "underOdds"
+              ],
+              "pre_match_quotes": 3,
+              "quotes": 3,
+              "side_keys": {
+                "moneyline": [
+                  "away",
+                  "home"
+                ],
+                "spread": [
+                  "away",
+                  "home"
+                ],
+                "total": [
+                  "over",
+                  "under"
+                ]
+              }
+            },
+            "pickcenter_paths": [
+              "pickcenter[0].provider",
+              "pickcenter[0].provider.id",
+              "pickcenter[0].provider.name",
+              "pickcenter[0].provider.priority",
+              "pickcenter[0].provider.logos",
+              "pickcenter[0].provider.logos[].href",
+              "pickcenter[0].provider.logos[].rel",
+              "pickcenter[0].details",
+              "pickcenter[0].overUnder",
+              "pickcenter[0].spread",
+              "pickcenter[0].overOdds",
+              "pickcenter[0].underOdds",
+              "pickcenter[0].awayTeamOdds",
+              "pickcenter[0].awayTeamOdds.favorite",
+              "pickcenter[0].awayTeamOdds.underdog",
+              "pickcenter[0].awayTeamOdds.moneyLine",
+              "pickcenter[0].awayTeamOdds.spreadOdds",
+              "pickcenter[0].awayTeamOdds.team",
+              "pickcenter[0].awayTeamOdds.team.$ref",
+              "pickcenter[0].awayTeamOdds.teamId",
+              "pickcenter[0].awayTeamOdds.favoriteAtOpen",
+              "pickcenter[0].homeTeamOdds",
+              "pickcenter[0].homeTeamOdds.favorite",
+              "pickcenter[0].homeTeamOdds.underdog",
+              "pickcenter[0].homeTeamOdds.moneyLine",
+              "pickcenter[0].homeTeamOdds.spreadOdds",
+              "pickcenter[0].homeTeamOdds.team",
+              "pickcenter[0].homeTeamOdds.team.$ref",
+              "pickcenter[0].homeTeamOdds.teamId",
+              "pickcenter[0].homeTeamOdds.favoriteAtOpen",
+              "pickcenter[0].links",
+              "pickcenter[0].links[].language",
+              "pickcenter[0].links[].rel",
+              "pickcenter[0].links[].href",
+              "pickcenter[0].links[].text",
+              "pickcenter[0].links[].shortText",
+              "pickcenter[0].links[].isExternal",
+              "pickcenter[0].links[].isPremium",
+              "pickcenter[0].links[].tracking",
+              "pickcenter[0].links[].tracking.campaign",
+              "pickcenter[0].links[].tracking.tags",
+              "pickcenter[0].links[].tracking.tags.league",
+              "pickcenter[0].links[].tracking.tags.sport",
+              "pickcenter[0].links[].tracking.tags.gameId",
+              "pickcenter[0].links[].tracking.tags.betSide",
+              "pickcenter[0].links[].tracking.tags.betType",
+              "pickcenter[0].moneyline",
+              "pickcenter[0].moneyline.displayName",
+              "pickcenter[0].moneyline.shortDisplayName",
+              "pickcenter[0].moneyline.home",
+              "pickcenter[0].moneyline.home.close",
+              "pickcenter[0].moneyline.home.close.odds",
+              "pickcenter[0].moneyline.home.close.link",
+              "pickcenter[0].moneyline.home.close.link.language",
+              "pickcenter[0].moneyline.home.close.link.rel",
+              "pickcenter[0].moneyline.home.close.link.href",
+              "pickcenter[0].moneyline.home.close.link.text",
+              "pickcenter[0].moneyline.home.close.link.shortText",
+              "pickcenter[0].moneyline.home.close.link.isExternal",
+              "pickcenter[0].moneyline.home.close.link.isPremium",
+              "pickcenter[0].moneyline.home.close.link.tracking",
+              "pickcenter[0].moneyline.home.open",
+              "pickcenter[0].moneyline.home.open.odds",
+              "pickcenter[0].moneyline.away",
+              "pickcenter[0].moneyline.away.close",
+              "pickcenter[0].moneyline.away.close.odds",
+              "pickcenter[0].moneyline.away.close.link",
+              "pickcenter[0].moneyline.away.close.link.language",
+              "pickcenter[0].moneyline.away.close.link.rel",
+              "pickcenter[0].moneyline.away.close.link.href",
+              "pickcenter[0].moneyline.away.close.link.text",
+              "pickcenter[0].moneyline.away.close.link.shortText",
+              "pickcenter[0].moneyline.away.close.link.isExternal",
+              "pickcenter[0].moneyline.away.close.link.isPremium",
+              "pickcenter[0].moneyline.away.close.link.tracking",
+              "pickcenter[0].moneyline.away.open",
+              "pickcenter[0].moneyline.away.open.odds",
+              "pickcenter[0].pointSpread",
+              "pickcenter[0].pointSpread.displayName",
+              "pickcenter[0].pointSpread.shortDisplayName",
+              "pickcenter[0].pointSpread.home",
+              "pickcenter[0].pointSpread.home.close",
+              "pickcenter[0].pointSpread.home.close.line",
+              "pickcenter[0].pointSpread.home.close.odds",
+              "pickcenter[0].pointSpread.home.close.link",
+              "pickcenter[0].pointSpread.home.close.link.language",
+              "pickcenter[0].pointSpread.home.close.link.rel",
+              "pickcenter[0].pointSpread.home.close.link.href",
+              "pickcenter[0].pointSpread.home.close.link.text",
+              "pickcenter[0].pointSpread.home.close.link.shortText",
+              "pickcenter[0].pointSpread.home.close.link.isExternal",
+              "pickcenter[0].pointSpread.home.close.link.isPremium",
+              "pickcenter[0].pointSpread.home.close.link.tracking",
+              "pickcenter[0].pointSpread.home.open",
+              "pickcenter[0].pointSpread.home.open.line",
+              "pickcenter[0].pointSpread.home.open.odds",
+              "pickcenter[0].pointSpread.away",
+              "pickcenter[0].pointSpread.away.close",
+              "pickcenter[0].pointSpread.away.close.line",
+              "pickcenter[0].pointSpread.away.close.odds",
+              "pickcenter[0].pointSpread.away.close.link",
+              "pickcenter[0].pointSpread.away.close.link.language",
+              "pickcenter[0].pointSpread.away.close.link.rel",
+              "pickcenter[0].pointSpread.away.close.link.href",
+              "pickcenter[0].pointSpread.away.close.link.text",
+              "pickcenter[0].pointSpread.away.close.link.shortText",
+              "pickcenter[0].pointSpread.away.close.link.isExternal",
+              "pickcenter[0].pointSpread.away.close.link.isPremium",
+              "pickcenter[0].pointSpread.away.close.link.tracking",
+              "pickcenter[0].pointSpread.away.open",
+              "pickcenter[0].pointSpread.away.open.line",
+              "pickcenter[0].pointSpread.away.open.odds",
+              "pickcenter[0].total",
+              "pickcenter[0].total.displayName",
+              "pickcenter[0].total.shortDisplayName",
+              "pickcenter[0].total.over",
+              "pickcenter[0].total.over.close",
+              "pickcenter[0].total.over.close.line",
+              "pickcenter[0].total.over.close.odds",
+              "pickcenter[0].total.over.close.link",
+              "pickcenter[0].total.over.open",
+              "pickcenter[0].total.under",
+              "pickcenter[0].link"
+            ],
+            "scheduled_utc": "2026-12-16T23:00:00Z",
+            "status": "pre",
+            "top_level_keys": [
+              "againstTheSpread",
+              "boxscore",
+              "broadcasts",
+              "format",
+              "gameInfo",
+              "header",
+              "lastFiveGames",
+              "leaders",
+              "meta",
+              "news",
+              "odds",
+              "pickcenter",
+              "predictor",
+              "standings",
+              "ticketsInfo",
+              "videos",
+              "wallclockAvailable",
+              "winprobability"
+            ]
+          },
+          {
+            "competitor_linescores": [
+              {
+                "homeAway": "home",
                 "periods": 4
               },
               {
@@ -30415,11 +29980,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:17:11Z",
+              "fetched_utc": "2026-12-16T22:17:03Z",
               "has_close": false,
               "has_current": false,
               "has_open": false,
-              "hours_to_tip": -2.29,
+              "hours_to_tip": -3.28,
               "offers": 0,
               "providers": [],
               "scheduled_utc": "2026-12-16T19:00:00Z"
@@ -30547,7 +30112,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -30609,19 +30174,15 @@
       "errors": [],
       "espn_path": "football/nfl",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -30641,6 +30202,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 16,
@@ -31068,12 +30633,12 @@
         ]
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -31199,8 +30764,6 @@
         "offer.link"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261215&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261217&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261217&limit=500",
@@ -31210,7 +30773,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261219&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261220&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261220&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261221&limit=500"
+        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261222&limit=500"
       ],
       "sport": "football",
       "state_histogram": {
@@ -31232,11 +30797,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 27.98,
+              "hours_to_tip": 26.98,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -31593,11 +31158,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 72.73,
+              "hours_to_tip": 71.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -31951,11 +31516,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 76.06,
+              "hours_to_tip": 75.06,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -32309,11 +31874,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.73,
+              "hours_to_tip": 91.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -32667,11 +32232,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.73,
+              "hours_to_tip": 91.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -33025,11 +32590,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.73,
+              "hours_to_tip": 91.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -33383,11 +32948,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.73,
+              "hours_to_tip": 91.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -33741,11 +33306,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:25Z",
+              "fetched_utc": "2026-12-16T22:16:23Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 92.73,
+              "hours_to_tip": 91.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -34095,7 +33660,7 @@
       "books": [
         "DraftKings"
       ],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "summary_pickcenter_pre_match_events",
         "named_book_pre_tip": {
@@ -34126,50 +33691,46 @@
         },
         "named_book_pre_tip_scoreboard": {
           "moneyline": {
-            "event_coverage": 0.2791,
+            "event_coverage": 0.2222,
             "events": 12,
-            "sample_size": 43,
+            "sample_size": 54,
             "status": "ok"
           },
           "moneyline_draw": {
             "event_coverage": 0.0,
             "events": 0,
-            "sample_size": 43,
+            "sample_size": 54,
             "status": "ok"
           },
           "spread": {
-            "event_coverage": 0.2791,
+            "event_coverage": 0.2222,
             "events": 12,
-            "sample_size": 43,
+            "sample_size": 54,
             "status": "ok"
           },
           "total": {
-            "event_coverage": 0.2791,
+            "event_coverage": 0.2222,
             "events": 12,
-            "sample_size": 43,
+            "sample_size": 54,
             "status": "ok"
           }
         },
-        "pre_match_events": 43,
-        "sample_size": 43,
+        "pre_match_events": 54,
+        "sample_size": 54,
         "summary_sample_size": 8
       },
       "errors": [],
       "espn_path": "hockey/nhl",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -34189,6 +33750,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 54,
@@ -34335,83 +33900,6 @@
         "gaps": [
           {
             "field": "pickcenter",
-            "game_id": "401892931",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892932",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892934",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892935",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892936",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892933",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892937",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892938",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892939",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892940",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
-            "game_id": "401892941",
-            "league": "nhl",
-            "reason": "no odds offers on event",
-            "state": "final"
-          },
-          {
-            "field": "pickcenter",
             "game_id": "401891810",
             "league": "nhl",
             "reason": "no odds offers on event",
@@ -34472,6 +33960,83 @@
             "league": "nhl",
             "reason": "no odds offers on event",
             "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892962",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892963",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892964",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892965",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892966",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892967",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892968",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892969",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401891811",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892970",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
+          },
+          {
+            "field": "pickcenter",
+            "game_id": "401892971",
+            "league": "nhl",
+            "reason": "no odds offers on event",
+            "state": "pre_tip"
           }
         ],
         "quote_markets": [
@@ -34481,7 +34046,7 @@
         ],
         "quotes": 36
       },
-      "pre_events": 43,
+      "pre_events": 54,
       "predictor": {
         "attempts": 0,
         "errors": [],
@@ -34490,12 +34055,12 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [
         "offer.provider",
@@ -34621,8 +34186,6 @@
         "offer.link"
       ],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261217&limit=100",
@@ -34632,15 +34195,16 @@
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "hockey",
       "state_histogram": {
-        "post": 11,
-        "pre": 43
+        "pre": 54
       },
       "summary": {
-        "attempts": 9,
+        "attempts": 8,
         "errors": [],
         "field_presence": [
           {
@@ -34655,11 +34219,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 3.23,
+              "hours_to_tip": 2.23,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -35024,11 +34588,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 4.73,
+              "hours_to_tip": 3.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -35393,11 +34957,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 4.73,
+              "hours_to_tip": 3.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -35762,11 +35326,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 5.73,
+              "hours_to_tip": 4.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -36131,11 +35695,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 26.73,
+              "hours_to_tip": 25.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -36500,11 +36064,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 26.73,
+              "hours_to_tip": 25.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -36869,11 +36433,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 26.73,
+              "hours_to_tip": 25.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -37238,11 +36802,11 @@
               }
             ],
             "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
+              "fetched_utc": "2026-12-16T22:16:18Z",
               "has_close": false,
               "has_current": true,
               "has_open": true,
-              "hours_to_tip": 26.73,
+              "hours_to_tip": 25.73,
               "offers": 1,
               "providers": [
                 "DraftKings"
@@ -37594,330 +37158,6 @@
               "ticketsInfo",
               "wallclockAvailable"
             ]
-          },
-          {
-            "competitor_linescores": [
-              {
-                "homeAway": "home",
-                "periods": 3
-              },
-              {
-                "homeAway": "away",
-                "periods": 3
-              }
-            ],
-            "core_odds": {
-              "fetched_utc": "2026-12-16T21:16:20Z",
-              "has_close": true,
-              "has_current": true,
-              "has_open": true,
-              "hours_to_tip": -18.77,
-              "offers": 1,
-              "providers": [
-                "DraftKings"
-              ],
-              "scheduled_utc": "2026-12-16T02:30:00Z"
-            },
-            "game_id": "401892941",
-            "has_injuries": true,
-            "has_odds": true,
-            "has_odds_flag": null,
-            "has_pickcenter": true,
-            "has_predictor": false,
-            "header_paths": [
-              "header.competitions[0].id",
-              "header.competitions[0].uid",
-              "header.competitions[0].date",
-              "header.competitions[0].neutralSite",
-              "header.competitions[0].boxscoreAvailable",
-              "header.competitions[0].commentaryAvailable",
-              "header.competitions[0].liveAvailable",
-              "header.competitions[0].shotChartAvailable",
-              "header.competitions[0].onWatchESPN",
-              "header.competitions[0].recent",
-              "header.competitions[0].wallclockAvailable",
-              "header.competitions[0].boxscoreSource",
-              "header.competitions[0].playByPlaySource",
-              "header.competitions[0].competitors",
-              "header.competitions[0].competitors[].id",
-              "header.competitions[0].competitors[].uid",
-              "header.competitions[0].competitors[].order",
-              "header.competitions[0].competitors[].homeAway",
-              "header.competitions[0].competitors[].winner",
-              "header.competitions[0].competitors[].team",
-              "header.competitions[0].competitors[].team.id",
-              "header.competitions[0].competitors[].team.guid",
-              "header.competitions[0].competitors[].team.uid",
-              "header.competitions[0].competitors[].team.location",
-              "header.competitions[0].competitors[].team.name",
-              "header.competitions[0].competitors[].team.nickname",
-              "header.competitions[0].competitors[].team.abbreviation",
-              "header.competitions[0].competitors[].team.displayName",
-              "header.competitions[0].competitors[].team.color",
-              "header.competitions[0].competitors[].team.alternateColor",
-              "header.competitions[0].competitors[].team.logos",
-              "header.competitions[0].competitors[].team.links",
-              "header.competitions[0].competitors[].score",
-              "header.competitions[0].competitors[].linescores",
-              "header.competitions[0].competitors[].linescores[].displayValue",
-              "header.competitions[0].competitors[].record",
-              "header.competitions[0].competitors[].record[].type",
-              "header.competitions[0].competitors[].record[].summary",
-              "header.competitions[0].competitors[].record[].displayValue",
-              "header.competitions[0].competitors[].possession",
-              "header.competitions[0].status",
-              "header.competitions[0].status.type",
-              "header.competitions[0].status.type.id",
-              "header.competitions[0].status.type.name",
-              "header.competitions[0].status.type.state",
-              "header.competitions[0].status.type.completed",
-              "header.competitions[0].status.type.description",
-              "header.competitions[0].status.type.detail",
-              "header.competitions[0].status.type.shortDetail",
-              "header.competitions[0].status.featuredAthletes",
-              "header.competitions[0].status.featuredAthletes[].name",
-              "header.competitions[0].status.featuredAthletes[].displayName",
-              "header.competitions[0].status.featuredAthletes[].playerId",
-              "header.competitions[0].status.featuredAthletes[].athlete",
-              "header.competitions[0].status.featuredAthletes[].athlete.id",
-              "header.competitions[0].status.featuredAthletes[].athlete.uid",
-              "header.competitions[0].status.featuredAthletes[].athlete.guid",
-              "header.competitions[0].status.featuredAthletes[].athlete.fullName",
-              "header.competitions[0].status.featuredAthletes[].athlete.displayName",
-              "header.competitions[0].status.featuredAthletes[].athlete.shortName",
-              "header.competitions[0].status.featuredAthletes[].athlete.links",
-              "header.competitions[0].status.featuredAthletes[].athlete.headshot",
-              "header.competitions[0].status.featuredAthletes[].team",
-              "header.competitions[0].status.featuredAthletes[].team.id",
-              "header.competitions[0].status.featuredAthletes[].team.name",
-              "header.competitions[0].status.featuredAthletes[].team.nickname",
-              "header.competitions[0].status.featuredAthletes[].team.logos",
-              "header.competitions[0].broadcasts",
-              "header.competitions[0].broadcasts[].type",
-              "header.competitions[0].broadcasts[].type.id",
-              "header.competitions[0].broadcasts[].type.shortName",
-              "header.competitions[0].broadcasts[].market",
-              "header.competitions[0].broadcasts[].market.id",
-              "header.competitions[0].broadcasts[].market.type",
-              "header.competitions[0].broadcasts[].media",
-              "header.competitions[0].broadcasts[].media.shortName",
-              "header.competitions[0].broadcasts[].lang",
-              "header.competitions[0].broadcasts[].region",
-              "header.competitions[0].broadcasts[].isNational",
-              "header.competitions[0].series",
-              "header.competitions[0].series[].type",
-              "header.competitions[0].series[].title",
-              "header.competitions[0].series[].description",
-              "header.competitions[0].series[].summary",
-              "header.competitions[0].series[].completed",
-              "header.competitions[0].series[].totalCompetitions",
-              "header.competitions[0].series[].competitors",
-              "header.competitions[0].series[].competitors[].id",
-              "header.competitions[0].series[].competitors[].uid",
-              "header.competitions[0].series[].competitors[].wins",
-              "header.competitions[0].series[].competitors[].ties",
-              "header.competitions[0].series[].competitors[].team",
-              "header.competitions[0].series[].events",
-              "header.competitions[0].series[].events[].$ref",
-              "header.competitions[0].series[].events[].id",
-              "header.competitions[0].series[].startDate",
-              "header.competitions[0].boxscoreMinutes"
-            ],
-            "odds_paths": [],
-            "pickcenter_entries": 1,
-            "pickcenter_keys": [
-              "awayTeamOdds",
-              "details",
-              "footer",
-              "header",
-              "homeTeamOdds",
-              "link",
-              "links",
-              "moneyline",
-              "overOdds",
-              "overUnder",
-              "pointSpread",
-              "provider",
-              "showTeamLogos",
-              "spread",
-              "total",
-              "underOdds"
-            ],
-            "pickcenter_parse": {
-              "gaps": [],
-              "markets": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "markets_priced": [
-                "moneyline",
-                "spread",
-                "total"
-              ],
-              "observed_entry_keys": [
-                "awayTeamOdds",
-                "details",
-                "footer",
-                "header",
-                "homeTeamOdds",
-                "link",
-                "links",
-                "moneyline",
-                "overOdds",
-                "overUnder",
-                "pointSpread",
-                "provider",
-                "showTeamLogos",
-                "spread",
-                "total",
-                "underOdds"
-              ],
-              "pre_match_quotes": 0,
-              "quotes": 3,
-              "side_keys": {
-                "moneyline": [
-                  "away",
-                  "home"
-                ],
-                "spread": [
-                  "away",
-                  "home"
-                ],
-                "total": [
-                  "over",
-                  "under"
-                ]
-              }
-            },
-            "pickcenter_paths": [
-              "pickcenter[0].provider",
-              "pickcenter[0].provider.id",
-              "pickcenter[0].provider.name",
-              "pickcenter[0].provider.priority",
-              "pickcenter[0].provider.logos",
-              "pickcenter[0].provider.logos[].href",
-              "pickcenter[0].provider.logos[].rel",
-              "pickcenter[0].details",
-              "pickcenter[0].overUnder",
-              "pickcenter[0].spread",
-              "pickcenter[0].overOdds",
-              "pickcenter[0].underOdds",
-              "pickcenter[0].awayTeamOdds",
-              "pickcenter[0].awayTeamOdds.favorite",
-              "pickcenter[0].awayTeamOdds.underdog",
-              "pickcenter[0].awayTeamOdds.moneyLine",
-              "pickcenter[0].awayTeamOdds.spreadOdds",
-              "pickcenter[0].awayTeamOdds.team",
-              "pickcenter[0].awayTeamOdds.team.$ref",
-              "pickcenter[0].awayTeamOdds.teamId",
-              "pickcenter[0].awayTeamOdds.favoriteAtOpen",
-              "pickcenter[0].homeTeamOdds",
-              "pickcenter[0].homeTeamOdds.favorite",
-              "pickcenter[0].homeTeamOdds.underdog",
-              "pickcenter[0].homeTeamOdds.moneyLine",
-              "pickcenter[0].homeTeamOdds.spreadOdds",
-              "pickcenter[0].homeTeamOdds.team",
-              "pickcenter[0].homeTeamOdds.team.$ref",
-              "pickcenter[0].homeTeamOdds.teamId",
-              "pickcenter[0].homeTeamOdds.favoriteAtOpen",
-              "pickcenter[0].links",
-              "pickcenter[0].links[].language",
-              "pickcenter[0].links[].rel",
-              "pickcenter[0].links[].href",
-              "pickcenter[0].links[].text",
-              "pickcenter[0].links[].shortText",
-              "pickcenter[0].links[].isExternal",
-              "pickcenter[0].links[].isPremium",
-              "pickcenter[0].moneyline",
-              "pickcenter[0].moneyline.displayName",
-              "pickcenter[0].moneyline.shortDisplayName",
-              "pickcenter[0].moneyline.home",
-              "pickcenter[0].moneyline.home.close",
-              "pickcenter[0].moneyline.home.close.odds",
-              "pickcenter[0].moneyline.home.open",
-              "pickcenter[0].moneyline.home.open.odds",
-              "pickcenter[0].moneyline.away",
-              "pickcenter[0].moneyline.away.close",
-              "pickcenter[0].moneyline.away.close.odds",
-              "pickcenter[0].moneyline.away.open",
-              "pickcenter[0].moneyline.away.open.odds",
-              "pickcenter[0].pointSpread",
-              "pickcenter[0].pointSpread.displayName",
-              "pickcenter[0].pointSpread.shortDisplayName",
-              "pickcenter[0].pointSpread.home",
-              "pickcenter[0].pointSpread.home.close",
-              "pickcenter[0].pointSpread.home.close.line",
-              "pickcenter[0].pointSpread.home.close.odds",
-              "pickcenter[0].pointSpread.home.open",
-              "pickcenter[0].pointSpread.home.open.line",
-              "pickcenter[0].pointSpread.home.open.odds",
-              "pickcenter[0].pointSpread.away",
-              "pickcenter[0].pointSpread.away.close",
-              "pickcenter[0].pointSpread.away.close.line",
-              "pickcenter[0].pointSpread.away.close.odds",
-              "pickcenter[0].pointSpread.away.open",
-              "pickcenter[0].pointSpread.away.open.line",
-              "pickcenter[0].pointSpread.away.open.odds",
-              "pickcenter[0].total",
-              "pickcenter[0].total.displayName",
-              "pickcenter[0].total.shortDisplayName",
-              "pickcenter[0].total.over",
-              "pickcenter[0].total.over.close",
-              "pickcenter[0].total.over.close.line",
-              "pickcenter[0].total.over.close.odds",
-              "pickcenter[0].total.over.open",
-              "pickcenter[0].total.over.open.line",
-              "pickcenter[0].total.over.open.odds",
-              "pickcenter[0].total.under",
-              "pickcenter[0].total.under.close",
-              "pickcenter[0].total.under.close.line",
-              "pickcenter[0].total.under.close.odds",
-              "pickcenter[0].total.under.open",
-              "pickcenter[0].total.under.open.line",
-              "pickcenter[0].total.under.open.odds",
-              "pickcenter[0].link",
-              "pickcenter[0].link.text",
-              "pickcenter[0].link.language",
-              "pickcenter[0].link.rel",
-              "pickcenter[0].link.href",
-              "pickcenter[0].link.isExternal",
-              "pickcenter[0].link.isPremium",
-              "pickcenter[0].header",
-              "pickcenter[0].header.logo",
-              "pickcenter[0].header.logo.dark",
-              "pickcenter[0].header.logo.light",
-              "pickcenter[0].header.logo.exclusivesLogoDark",
-              "pickcenter[0].header.logo.exclusivesLogoLight",
-              "pickcenter[0].header.text",
-              "pickcenter[0].showTeamLogos",
-              "pickcenter[0].footer",
-              "pickcenter[0].footer.disclaimer"
-            ],
-            "scheduled_utc": "2026-12-16T02:30:00Z",
-            "status": "post",
-            "summary_parse": "ok",
-            "top_level_keys": [
-              "againstTheSpread",
-              "article",
-              "boxscore",
-              "broadcasts",
-              "format",
-              "gameInfo",
-              "header",
-              "injuries",
-              "leaders",
-              "meta",
-              "news",
-              "odds",
-              "onIce",
-              "pickcenter",
-              "plays",
-              "seasonseries",
-              "standings",
-              "videos",
-              "wallclockAvailable"
-            ]
           }
         ]
       }
@@ -37925,7 +37165,7 @@
     "uefa.champions": {
       "book_normalisation": {},
       "books": [],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "scoreboard_pre_match_events",
         "named_book_pre_tip": {
@@ -37986,19 +37226,15 @@
       "errors": [],
       "espn_path": "soccer/uefa.champions",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -38018,6 +37254,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 0,
@@ -38047,17 +37287,15 @@
         "skipped": true
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261215&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261216&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261217&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261217&limit=100",
@@ -38067,7 +37305,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261219&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261220&limit=100",
         "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261220&limit=100",
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261221&limit=100"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261221&limit=100",
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261222&limit=100"
       ],
       "sport": "soccer",
       "state_histogram": {},
@@ -38080,7 +37320,7 @@
     "wnba": {
       "book_normalisation": {},
       "books": [],
-      "captured_utc": "2026-12-16T21:16:20Z",
+      "captured_utc": "2026-12-16T22:16:18Z",
       "coverage": {
         "denominator": "scoreboard_pre_match_events",
         "named_book_pre_tip": {
@@ -38141,19 +37381,15 @@
       "errors": [],
       "espn_path": "basketball/wnba",
       "et_dates_only": [
-        "20261215",
         "20261216",
         "20261217",
         "20261218",
         "20261219",
         "20261220",
-        "20261221"
+        "20261221",
+        "20261222"
       ],
       "et_dates_requested": {
-        "2026-12-16": [
-          "20261215",
-          "20261216"
-        ],
         "2026-12-17": [
           "20261216",
           "20261217"
@@ -38173,6 +37409,10 @@
         "2026-12-21": [
           "20261220",
           "20261221"
+        ],
+        "2026-12-22": [
+          "20261221",
+          "20261222"
         ]
       },
       "events": 0,
@@ -38201,17 +37441,15 @@
         "samples": []
       },
       "sast_days_probed": [
-        "2026-12-16",
         "2026-12-17",
         "2026-12-18",
         "2026-12-19",
         "2026-12-20",
-        "2026-12-21"
+        "2026-12-21",
+        "2026-12-22"
       ],
       "scoreboard_offer_paths": [],
       "scoreboard_urls": [
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261215&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261216&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261217&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261217&limit=500",
@@ -38221,7 +37459,9 @@
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261219&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261220&limit=500",
         "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261220&limit=500",
-        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261221&limit=500"
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261221&limit=500",
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard?dates=20261222&limit=500"
       ],
       "sport": "basketball",
       "state_histogram": {},
@@ -38249,14 +37489,14 @@
     "ncaa_w",
     "wnba"
   ],
-  "sast_day": "2026-12-16",
+  "sast_day": "2026-12-17",
   "sast_days": [
-    "2026-12-16",
     "2026-12-17",
     "2026-12-18",
     "2026-12-19",
     "2026-12-20",
-    "2026-12-21"
+    "2026-12-21",
+    "2026-12-22"
   ],
   "schema_version": "bullion.espn_probe",
   "warnings": [
