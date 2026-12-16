@@ -2094,6 +2094,54 @@ def test_replay_spec_reads_option_1_keys_from_a_new_receipt(tmp_path):
     assert [ticket["acca_id"] for ticket in replayed] == [t["acca_id"] for t in tickets]
 
 
+def test_replay_rebuilds_nothing_when_the_dial_vetoed_every_stake(tmp_path):
+    """A card whose every position was admitted on a stake-vetoing reason publishes nothing.
+
+    2026-12-15 ncaa_m froze ``no_position_may_carry_a_stake`` with zero positions
+    while the pool still held 70 eligible legs. A replay that stopped at
+    selection rebuilt three tickets, so parity read ``expected=[] rebuilt=[3]``
+    and the gate went red on every tick -- and the replay record counted three
+    positions that were never staked. The filter reads the veto reason, which is
+    the same authority that zeroed the stake in the runner.
+    """
+    league, rows = _pool(tmp_path, n=4, price=2.20)
+    veto = "prior_roi_not_positive_but_lane_profit_positive"
+    for row in rows:
+        row.setdefault("eligibility", {})["admission_stake_vetoed_by"] = veto
+    freeze_receipt(
+        tmp_path,
+        league=league,
+        day=DAY,
+        captured_utc="2026-11-28T15:00:00Z",
+        candidate_pool=rows,
+        accas=[],
+        selection_policy={
+            "requested_legs": 2,
+            "limit": 3,
+            "min_leg_odds": 1.20,
+            "max_leg_odds": 3.00,
+            "price_weight": 0.15,
+            "allow_provisional": False,
+            "require_disjoint_legs": True,
+            "forbid_conflicting_game_sides": True,
+        },
+        decision_state={
+            "status": "frozen_no_bet",
+            "planned_cutoff_utc": "2026-11-28T14:00:00Z",
+        },
+    )
+    day = load_evidence(tmp_path)[0]
+    assert select_tickets(day, ReplaySpec()) == []
+    assert check_parity([day])["parity"] is True
+
+    # Without the veto the same card still rebuilds: this filters on the reason a
+    # stake was refused, not on the fact that nothing was published. A card
+    # published at zero stake (nhl 2026-12-14) must keep its position.
+    for row in day.candidate_pool:
+        (row.get("eligibility") or {}).pop("admission_stake_vetoed_by", None)
+    assert select_tickets(day, ReplaySpec())
+
+
 def test_harness_variant_parsing_accepts_option_1_keys():
     import importlib.util
 

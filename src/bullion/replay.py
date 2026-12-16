@@ -44,6 +44,7 @@ from .tickets import (
     GatePolicy,
     build_accas,
     eligible_rows,
+    provisional_stake_veto,
     row_price,
 )
 
@@ -349,6 +350,32 @@ def _filter_pool(pool: Sequence[Dict[str, Any]], spec: ReplaySpec) -> List[Dict[
     return out
 
 
+def _carries_a_stake(position: Dict[str, Any]) -> bool:
+    """True when at least one leg of the position may carry money.
+
+    The runner publishes nothing on a card whose every position was admitted on
+    a reason that forbids a stake (``tickets.PROVISIONAL_STAKE_VETO_REASONS``).
+    The receipt then holds zero positions while the same pool still yields
+    tickets, so a rebuild that stopped at selection disagreed with every such
+    receipt -- 2026-12-15 ncaa_m read ``expected=[] rebuilt=[3 accas]`` and
+    turned the parity gate red on every tick -- and counted three positions that
+    were never staked in the replay record.
+
+    A card published *at zero stake* is a different thing and still survives:
+    its legs carry no veto. Only the veto reason decides this; a zero dial
+    weight does not, because a weight can be zero without any override being
+    involved (nhl 2026-12-14 is published at 0.000000 units and parities fine).
+    """
+    legs = position.get("legs") or []
+    if not legs:
+        return False
+    return any(
+        provisional_stake_veto([(leg.get("eligibility") or {}).get("admission_stake_vetoed_by")])
+        is None
+        for leg in legs
+    )
+
+
 def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Dict[str, Any]]:
     # league filter at evidence level: if spec.leagues defined and this day's league not in it, skip
     if spec.leagues and str(day.league).lower() not in spec.leagues:
@@ -392,7 +419,7 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
                         "estimated_joint_win_probability": prob,
                         "provisional_sample_gate_bypassed": prov,
                     })
-                return singles
+                return [single for single in singles if _carries_a_stake(single)]
         return []
     tickets = build_accas(
         rows,
@@ -436,8 +463,8 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
                     "estimated_joint_win_probability": prob,
                     "provisional_sample_gate_bypassed": prov,
                 })
-            return singles
-    return tickets
+            return [single for single in singles if _carries_a_stake(single)]
+    return [ticket for ticket in tickets if _carries_a_stake(ticket)]
 
 
 def _signature(
