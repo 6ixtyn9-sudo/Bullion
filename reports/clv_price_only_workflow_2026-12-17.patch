@@ -1,0 +1,90 @@
+diff --git a/.github/workflows/bullion_daily.yml b/.github/workflows/bullion_daily.yml
+index 1bae8ad..8e264fc 100644
+--- a/.github/workflows/bullion_daily.yml
++++ b/.github/workflows/bullion_daily.yml
+@@ -21,6 +21,18 @@
+ #   23:15 SAST (21:15Z) -> EU soccer grading + US settlement (ET card already locked)
+ # (Runs are idempotent and write-once at cutoff.)
+ #
++# Capture-only ticks. The list above leaves 18:15 ET -> 01:15 ET unobserved, and
++# that window holds every NBA prime tip and most of a college card — so the last
++# price the warehouse holds for those fixtures is up to four hours before the
++# tip. Three dispatch entries close it, each with
++# client_payload.mode = "price_only":
++#   03:15 SAST (01:15Z) -> ~20:15 ET pre-tip snapshot
++#   05:15 SAST (03:15Z) -> ~22:15 ET pre-tip snapshot
++#   07:15 SAST (05:15Z) -> ~00:15 ET pre-tip snapshot
++# A price_only dispatch records quotes and stops: it must never reach the
++# runner. 03:15 SAST is the first tick of a new SAST day, so a full run there
++# would freeze the next card four hours before the 20:00 SAST cutoff design.
++#
+ # Payload: every repository_dispatch must carry client_payload.scheduled_for,
+ # the UTC instant the scheduler MEANT to fire (e.g. "2026-12-08T19:15:00Z").
+ # Tick identity (tick_slot_utc) and the queue lag (job_started - dispatched)
+@@ -95,6 +107,23 @@ jobs:
+           python3 -m pip install --upgrade pip
+           python3 -m pip install -e ".[dev]"
+ 
++      - name: "Price-only capture (dispatch mode: price_only)"
++        # The capture half of a lane run, for the three dispatch entries that
++        # cover 18:15-01:15 ET. Records a quote snapshot per fixture and stops:
++        # no selection, no staking, no receipt, no settlement. The lane runner
++        # records its own snapshots on the ten full ticks, so this step exists
++        # only to fill the hole, and only when the payload asks for it.
++        #
++        # continue-on-error like the probe: a price outage must not cost a tick
++        # its own work, and the timeout stops a slow feed delaying the save.
++        if: ${{ github.event.client_payload.mode == 'price_only' }}
++        id: prices
++        timeout-minutes: 8
++        continue-on-error: true
++        run: |
++          set -u
++          python3 scripts/price_tick.py --lanes nba,nfl,nhl,ncaa_m,ncaa_w,cfb
++
+       - name: Refresh probe evidence
+         # THE ONLY CAPTURE PATH. The standalone `schedule:` probe is retired: it
+         # was a GitHub cron, the mechanism this repo distrusts everywhere else,
+@@ -240,12 +269,14 @@ jobs:
+           key: bullion-db-${{ github.run_id }}-backfill
+ 
+       - name: Write tick heartbeat
++        if: ${{ github.event.client_payload.mode != 'price_only' }}
+         env:
+           SCHEDULED_FOR: ${{ github.event.client_payload.scheduled_for || '' }}
+         run: |
+           python3 scripts/write_heartbeat.py --localdata localdata
+ 
+       - name: Run daily lanes
++        if: ${{ github.event.client_payload.mode != 'price_only' }}
+         env:
+           LEAGUE: ${{ github.event.client_payload.league || inputs.league }}
+           DAY: ${{ github.event.client_payload.date || inputs.date }}
+@@ -266,6 +297,19 @@ jobs:
+             cat "${card}"
+           done
+ 
++      - name: CLV coverage (measurement only)
++        # Prints, per lane, how many settled legs have a pre-tip close in the
++        # warehouse and, where one is missing, which of the five reasons
++        # explains it. Read-only: opens the database, writes nothing. A lane
++        # below the n=30 gate prints its count; that count is the number to
++        # watch, not a verdict.
++        if: ${{ github.event.client_payload.mode != 'price_only' }}
++        continue-on-error: true
++        timeout-minutes: 3
++        run: |
++          set -u
++          python3 scripts/clv_report.py || true
++
+       - name: Commit localdata artifacts (never the SQLite warehouse)
+         # A single lane_error makes scripts/daily.py exit 1; without this the
+         # healthy lanes' receipts from the same tick would be discarded with it.
+@@ -295,6 +339,7 @@ jobs:
+           fi
+ 
+       - name: Replay parity gate (exits 1 on a frozen-price mismatch)
++        if: ${{ github.event.client_payload.mode != 'price_only' }}
+         run: python3 scripts/replay_harness.py --parity
+ 
+       - name: Warehouse integrity gate (final)
