@@ -1,0 +1,356 @@
+"""Closing-line value on our own settled picks — a reader, not a capture path.
+
+Why this module is small: the prices are already being captured. Every lane run
+calls ``Store.record_quotes`` (``runner.py:787`` on the scoreboard, and the
+``pickcenter`` fallback at ``runner.py:638``), so ``book_snapshots`` accumulates
+one timestamped, ``pre_match``-flagged row per fixture per tick, and nothing
+prunes it. What was missing was not evidence — it was the join between that
+evidence and the picks we actually froze.
+
+Nothing here defines a new notion of "the close". ``tickets.latest_quotes`` is
+the authority the live path already uses to reduce a fixture's snapshots to one
+price per ``(book, market)``; this module applies that same reduction to the
+snapshots that predate the tip, and reads the open as the *first* such
+snapshot. Frozen price comes from the receipt (``price_evidence``), never from
+the warehouse: a re-fetch must not be able to rewrite what we claim we took.
+
+Definitions, fixed here so the n>=30 read means one thing:
+
+``frozen``  ``price_evidence.selected_decimal_price`` on the settled leg.
+``open``    earliest ``pre_match`` snapshot strictly before the tip that quotes
+            the selection at ``leg.line`` (same book preferred).
+``close``   ``latest_quotes`` over those same pre-tip snapshots — the newest
+            quote we hold from before the tip (same book preferred).
+``clv``     ``frozen / close - 1`` — positive means we took a better number
+            than the market was holding when the window shut.
+``late``    ``frozen / open - 1``, the raw sign. Not direction-corrected: a
+            correction here would be a convention smuggled into a measurement.
+
+Coverage is counted, not inferred. Every leg lands in exactly one of
+``no_frozen`` / ``no_game`` / ``no_market`` / ``no_line`` / ``no_close_price``
+or ``with_close``, and the lane summary prints those counts beside the medians.
+That is deliberate: a zero can mean "no cover yet" or "the join is broken", and
+the two are indistinguishable unless the reader says which one it is. (A
+proposed version of this reader shipped the counters to a variable and never
+printed them; it reported zero closes forever and looked healthy.)
+
+There is no peeking rule inside the code. ``gate_met`` is reported per lane at
+``CLOSE_GATE_N`` legs; quoting a verdict before that is a decision about the
+number, not something a reader should enforce by hiding it.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from .models import BookQuote, parse_utc
+from .store import Store
+from .tickets import latest_quotes
+
+#: Legs with a real pre-tip close before a lane's medians are worth quoting.
+CLOSE_GATE_N = 30
+
+#: Receipt market strings, as frozen. ``BookQuote.market`` uses the same three.
+RECEIPT_MARKETS = ("moneyline", "spread", "total")
+
+#: ESPN spells it ``pointSpread``; the store stores receipt vocabulary.
+_MARKET_ALIASES = {"pointspread": "spread"}
+
+
+def normalise_market(value: Any) -> str:
+    """Receipt/store market vocabulary from either spelling."""
+    text = str(value or "").strip()
+    return _MARKET_ALIASES.get(text.lower(), text.lower())
+
+
+def _line_matches(quote_line: Optional[float], leg_line: Optional[float]) -> Optional[str]:
+    """How a snapshot's line relates to the frozen leg's line.
+
+    ``exact`` is the expected case (both are home-oriented handicaps or totals).
+    ``flipped`` is returned when the snapshot matches the mirrored handicap,
+    which would mean the two sides of the warehouse disagree about orientation
+    — surfaced rather than silently matched, so the first real run can tell us
+    which convention the frozen legs actually use.
+    """
+    if leg_line is None:
+        return "none" if quote_line is None else "extra"
+    if quote_line is None:
+        return None
+    if abs(float(quote_line) - float(leg_line)) < 1e-9:
+        return "exact"
+    if abs(float(quote_line) + float(leg_line)) < 1e-9:
+        return "flipped"
+    return None
+
+
+def _price(quote: BookQuote, selection: str) -> Optional[float]:
+    price = quote.price_for(selection)
+    return None if price is None else float(price)
+
+
+def _reduce(
+    quotes: Sequence[BookQuote], leg_line: Optional[float]
+) -> Tuple[List[BookQuote], Dict[str, int]]:
+    """Pre-tip snapshots of one market, reduced to the leg's line."""
+    counts = {"exact": 0, "flipped": 0, "extra": 0, "none": 0, "dropped": 0}
+    kept: List[BookQuote] = []
+    for quote in quotes:
+        verdict = _line_matches(quote.line, leg_line)
+        if verdict is None:
+            counts["dropped"] += 1
+            continue
+        counts[verdict] += 1
+        kept.append(quote)
+    return kept, counts
+
+
+def _prefer_book(
+    candidates: Iterable[BookQuote], selection: str, book: Optional[str]
+) -> Optional[BookQuote]:
+    """Same-book quote first; otherwise the first priced quote in input order."""
+    priced = [q for q in candidates if _price(q, selection) is not None]
+    if book:
+        same = [q for q in priced if q.book == book]
+        if same:
+            return same[0]
+    return priced[0] if priced else None
+
+
+@dataclass
+class LegCLV:
+    """One settled leg's price history. Every ``None`` has a reason beside it."""
+
+    league: str
+    game_id: str
+    market: str
+    selection: str
+    line: Optional[float]
+    book: Optional[str]
+    tip_utc: Optional[str]
+    frozen: Optional[float] = None
+    open_price: Optional[float] = None
+    open_utc: Optional[str] = None
+    close_price: Optional[float] = None
+    close_utc: Optional[str] = None
+    close_minutes_before_tip: Optional[float] = None
+    snapshots: int = 0
+    line_verdict: Optional[str] = None
+    book_matched: Optional[bool] = None
+    status: str = "no_close_price"  # or with_close | no_frozen | no_game | ...
+
+    #: Derived on demand so a leg with no close simply has no CLV.
+    @property
+    def clv(self) -> Optional[float]:
+        if self.frozen is None or not self.close_price:
+            return None
+        return self.frozen / self.close_price - 1.0
+
+    @property
+    def late(self) -> Optional[float]:
+        if self.frozen is None or not self.open_price:
+            return None
+        return self.frozen / self.open_price - 1.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "league": self.league,
+            "game_id": self.game_id,
+            "market": self.market,
+            "selection": self.selection,
+            "line": self.line,
+            "book": self.book,
+            "tip_utc": self.tip_utc,
+            "frozen": self.frozen,
+            "open_price": self.open_price,
+            "open_utc": self.open_utc,
+            "close_price": self.close_price,
+            "close_utc": self.close_utc,
+            "close_minutes_before_tip": self.close_minutes_before_tip,
+            "snapshots": self.snapshots,
+            "line_verdict": self.line_verdict,
+            "book_matched": self.book_matched,
+            "clv": None if self.clv is None else round(self.clv, 6),
+            "late": None if self.late is None else round(self.late, 6),
+            "status": self.status,
+        }
+
+
+def legs_from_receipts(localdata: Path, lanes: Iterable[str]) -> List[Dict[str, Any]]:
+    """Settled legs off the performance files: the population CLV is read on.
+
+    Only ``win``/``loss`` positions qualify: an unsettled leg has no outcome,
+    and CLV is a statement about the picks we made and graded.
+    """
+    legs: List[Dict[str, Any]] = []
+    for lane in lanes:
+        path = Path(localdata) / lane / "auto_tickets_performance.json"
+        if not path.exists():
+            continue
+        try:
+            perf = json.loads(path.read_text())
+        except ValueError:
+            continue
+        for day in perf.get("history") or []:
+            for position in day.get("positions") or []:
+                if position.get("grade_status") not in ("win", "loss"):
+                    continue
+                for leg in position.get("legs") or []:
+                    evidence = leg.get("price_evidence") or {}
+                    legs.append(
+                        {
+                            "league": leg.get("league") or lane,
+                            "game_id": str(leg.get("game_id") or ""),
+                            "market": normalise_market(leg.get("market")),
+                            "selection": str(leg.get("selection") or ""),
+                            "line": leg.get("line"),
+                            "book": evidence.get("book") or leg.get("book"),
+                            "frozen": evidence.get("selected_decimal_price"),
+                            "tip_utc": leg.get("scheduled_utc"),
+                        }
+                    )
+    return legs
+
+
+def leg_clv(leg: Dict[str, Any], quotes: Sequence[BookQuote]) -> LegCLV:
+    """Attach open/close to one leg. Never raises on thin evidence."""
+    row = LegCLV(
+        league=str(leg.get("league") or ""),
+        game_id=str(leg.get("game_id") or ""),
+        market=normalise_market(leg.get("market")),
+        selection=str(leg.get("selection") or ""),
+        line=leg.get("line"),
+        book=leg.get("book"),
+        tip_utc=leg.get("tip_utc"),
+        frozen=None if leg.get("frozen") is None else float(leg["frozen"]),
+    )
+    if row.frozen is None:
+        row.status = "no_frozen"
+        return row
+
+    pre_tip = [q for q in quotes if q.pre_match and q.market == row.market]
+    if row.tip_utc:
+        cutoff = parse_utc(row.tip_utc)
+        pre_tip = [q for q in pre_tip if parse_utc(q.observed_utc) < cutoff]
+    row.snapshots = len(pre_tip)
+    if not pre_tip:
+        row.status = "no_game" if not quotes else "no_market"
+        return row
+
+    reduced, counts = _reduce(pre_tip, row.line)
+    if not reduced:
+        row.status = "no_line"
+        return row
+    row.line_verdict = "exact" if counts["exact"] else "flipped"
+
+    ordered = sorted(reduced, key=lambda q: parse_utc(q.observed_utc))
+    close_pool = latest_quotes(ordered)
+    close = _prefer_book(close_pool, row.selection, row.book)
+    open_quote = _prefer_book(ordered, row.selection, row.book)
+
+    if open_quote is not None:
+        row.open_price = _price(open_quote, row.selection)
+        row.open_utc = open_quote.observed_utc
+    if close is None:
+        row.status = "no_close_price"
+        return row
+
+    row.close_price = _price(close, row.selection)
+    row.close_utc = close.observed_utc
+    row.book_matched = bool(row.book) and close.book == row.book
+    if row.tip_utc:
+        row.close_minutes_before_tip = round(
+            (parse_utc(row.tip_utc) - parse_utc(close.observed_utc)).total_seconds()
+            / 60.0,
+            1,
+        )
+    row.status = "with_close"
+    return row
+
+
+def _median(values: Sequence[float]) -> Optional[float]:
+    return round(statistics.median(values), 6) if values else None
+
+
+def _summarise(rows: Sequence[LegCLV]) -> Dict[str, Any]:
+    """One lane's coverage and medians. Counts first: they explain the zeros."""
+    counts: Dict[str, int] = {
+        "legs": len(rows),
+        "with_close": 0,
+        "no_frozen": 0,
+        "no_game": 0,
+        "no_market": 0,
+        "no_line": 0,
+        "no_close_price": 0,
+    }
+    clv: List[float] = []
+    late: List[float] = []
+    minutes: List[float] = []
+    snapshots: List[float] = []
+    book_matches = 0
+    flipped = 0
+    for row in rows:
+        counts[row.status] = counts.get(row.status, 0) + 1
+        snapshots.append(float(row.snapshots))
+        if row.line_verdict == "flipped":
+            flipped += 1
+        if row.status != "with_close":
+            continue
+        if row.clv is not None:
+            clv.append(row.clv)
+        if row.late is not None:
+            late.append(row.late)
+        if row.book_matched:
+            book_matches += 1
+        if row.close_minutes_before_tip is not None:
+            minutes.append(row.close_minutes_before_tip)
+    return {
+        **counts,
+        "with_open": sum(1 for row in rows if row.open_price is not None),
+        "median_clv": _median(clv),
+        "median_late": _median(late),
+        "median_snapshots": _median(snapshots),
+        "median_close_minutes_before_tip": _median(minutes),
+        "beat_close": sum(1 for v in clv if v > 0),
+        "book_matched": book_matches,
+        "line_flipped": flipped,
+        "gate_n": CLOSE_GATE_N,
+        "gate_met": counts["with_close"] >= CLOSE_GATE_N,
+    }
+
+
+def analyse(
+    store: Store,
+    localdata: Path,
+    lanes: Iterable[str],
+    *,
+    detail: bool = False,
+) -> Dict[str, Any]:
+    """CLV per lane over every settled leg in the given lanes."""
+    lane_list = list(lanes)
+    legs = legs_from_receipts(Path(localdata), lane_list)
+    quotes_cache: Dict[str, List[BookQuote]] = {}
+    rows: List[LegCLV] = []
+    for leg in legs:
+        game_id = leg["game_id"]
+        if game_id not in quotes_cache:
+            quotes_cache[game_id] = store.quotes_for_game(game_id)
+        rows.append(leg_clv(leg, quotes_cache[game_id]))
+
+    by_lane: Dict[str, List[LegCLV]] = {}
+    for row in rows:
+        by_lane.setdefault(row.league, []).append(row)
+
+    report: Dict[str, Any] = {
+        "gate_n": CLOSE_GATE_N,
+        "legs_total": len(rows),
+        "games_queried": len(quotes_cache),
+        "lanes": {lane: _summarise(lane_rows) for lane, lane_rows in sorted(by_lane.items())},
+        "totals": _summarise(rows),
+    }
+    if detail:
+        report["legs"] = [row.to_dict() for row in rows]
+    return report
