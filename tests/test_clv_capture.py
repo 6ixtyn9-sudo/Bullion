@@ -12,13 +12,18 @@ never again pass for coverage.
 
 from __future__ import annotations
 
+import importlib.util
 import json
+from pathlib import Path
 
 import pytest
 
 from bullion.clv import CLOSE_GATE_N, analyse, leg_clv, normalise_market
+from bullion.models import now_utc, sast_day
 from bullion.models import BookQuote, Game, Status
 from bullion.store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
 
 TIP = "2026-12-11T00:30:00Z"
 GAME = "401937110"
@@ -227,3 +232,68 @@ def test_market_vocabulary_is_one_vocabulary():
     assert normalise_market("total") == "total"
     assert normalise_market(None) == ""
 
+
+
+def _script():
+    spec = importlib.util.spec_from_file_location(
+        "bullion_clv_report_test", ROOT / "scripts" / "clv_report.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_evidence_lands_on_the_tree_not_only_in_a_log(tmp_path, capsys):
+    """A CI log expires and, on some networks, cannot be fetched at all.
+
+    The reader therefore leaves one JSON per SAST day behind, carrying the
+    per-leg rows the table summarises — committed by the step that already runs
+    after it, so no workflow change is involved.
+    """
+    db = tmp_path / "bullion.db"
+    store = Store(db)
+    _game(store)
+    store.record_quotes(
+        [_quote("2026-12-11T00:15:00Z", home=1.80, away=2.05)], league="nba"
+    )
+    store.close()
+    _receipts(tmp_path)
+
+    _script().main(
+        [
+            "--db", str(db),
+            "--localdata", str(tmp_path / "localdata"),
+            "--lanes", "nba",
+        ]
+    )
+    capsys.readouterr()
+
+    out = tmp_path / "localdata" / "_backfill" / f"clv_{sast_day(now_utc())}.json"
+    assert out.exists(), "the run left no evidence on the tree"
+    payload = json.loads(out.read_text())
+    assert payload["legs"][0]["status"] == "with_close"
+    assert payload["legs"][0]["clv"] == pytest.approx(0.03865, abs=1e-4)
+    assert payload["lanes"]["nba"]["with_close"] == 1
+
+
+def test_no_out_leaves_nothing_behind(tmp_path, capsys):
+    db = tmp_path / "bullion.db"
+    store = Store(db)
+    _game(store)
+    store.record_quotes(
+        [_quote("2026-12-11T00:15:00Z", home=1.80, away=2.05)], league="nba"
+    )
+    store.close()
+    _receipts(tmp_path)
+
+    _script().main(
+        [
+            "--db", str(db),
+            "--localdata", str(tmp_path / "localdata"),
+            "--lanes", "nba",
+            "--no-out",
+        ]
+    )
+    capsys.readouterr()
+    assert not (tmp_path / "localdata" / "_backfill").exists()
