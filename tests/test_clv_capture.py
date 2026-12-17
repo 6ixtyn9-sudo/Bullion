@@ -226,3 +226,4 @@ def test_market_vocabulary_is_one_vocabulary():
     assert normalise_market("pointSpread") == "spread"
     assert normalise_market("total") == "total"
     assert normalise_market(None) == ""
+
