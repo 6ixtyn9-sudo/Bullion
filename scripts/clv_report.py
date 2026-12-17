@@ -6,18 +6,27 @@ fixture per tick (``runner.py`` -> ``Store.record_quotes``), timestamped and
 ``pre_match``-flagged. This script only joins them to the settled receipts and
 prints what it found, including what it could not find and why.
 
-Nothing here writes. It opens the warehouse read-only, never touches a receipt,
-and exits 0 on an empty store: "no cover yet" is the expected answer on the
+It never touches a receipt and never writes to the warehouse; it opens read-only
+and exits 0 on an empty store. "No cover yet" is the expected answer on the
 first run, and it is a different answer from "the join is broken" only because
 the counters are printed beside the medians.
+
+It does leave evidence on the tree: one JSON per SAST day under
+``localdata/_backfill/clv_<day>.json``, carrying the per-leg rows behind the
+table. Printing to a CI log is not evidence anyone can check later — the log
+expires and, in some networks, cannot be fetched at all — and this repository's
+rule is that a number you cannot hand over the data and the script for is a
+number you cannot claim. The file is written by the ordinary
+"Commit localdata artifacts" step that already runs after it; no workflow change
+is involved. ``--no-out`` suppresses it for a local look.
 
 Definitions live in ``bullion.clv`` (frozen / open / close / clv / late).
 
 Examples
 --------
-    python3 scripts/clv_report.py                      # US lanes, summary
-    python3 scripts/clv_report.py --lanes nba --detail  # per-leg rows
-    python3 scripts/clv_report.py --json > /tmp/clv.json
+    python3 scripts/clv_report.py                      # US + soccer, summary
+    python3 scripts/clv_report.py --lanes nba --detail  # per-leg rows on stdout
+    python3 scripts/clv_report.py --json --no-out       # machine-readable, no file
 """
 from __future__ import annotations
 
@@ -30,6 +39,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
 from bullion.clv import analyse  # noqa: E402
+from bullion.models import now_utc, sast_day  # noqa: E402
 from bullion.store import Store  # noqa: E402
 
 US_LANES = ("nba", "nfl", "nhl", "ncaa_m", "ncaa_w", "cfb")
@@ -90,7 +100,17 @@ def main(argv=None) -> int:
         help="Comma list. Default: every lane with receipts.",
     )
     ap.add_argument("--json", action="store_true", help="Machine-readable output.")
-    ap.add_argument("--detail", action="store_true", help="Include per-leg rows.")
+    ap.add_argument("--detail", action="store_true", help="Include per-leg rows on stdout.")
+    ap.add_argument(
+        "--out",
+        default="",
+        help="Evidence file. Default: localdata/_backfill/clv_<SAST day>.json",
+    )
+    ap.add_argument(
+        "--no-out",
+        action="store_true",
+        help="Print only; leave nothing on the tree (a local look).",
+    )
     args = ap.parse_args(argv)
 
     db_path = Path(args.db)
@@ -109,13 +129,30 @@ def main(argv=None) -> int:
 
     store = Store(db_path)
     try:
-        report = analyse(store, Path(args.localdata), args.lanes.split(","), detail=args.detail)
+        # One pass, always with the per-leg rows: the table is a summary of the
+        # evidence, so the evidence has to be built before the summary is shown.
+        report = analyse(store, Path(args.localdata), args.lanes.split(","), detail=True)
     finally:
         store.close()
+
+    if not args.no_out:
+        out_path = Path(args.out) if args.out else (
+            Path(args.localdata) / "_backfill" / f"clv_{sast_day(now_utc())}.json"
+        )
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "captured_utc": now_utc(),
+            "warehouse": str(db_path),
+            **report,
+        }
+        out_path.write_text(json.dumps(payload, indent=1, sort_keys=False) + "\n")
+        print(f"evidence: {out_path}")
+
+    shown = report if args.detail else {k: v for k, v in report.items() if k != "legs"}
     if args.json:
-        print(json.dumps(report, indent=1, sort_keys=False))
+        print(json.dumps(shown, indent=1, sort_keys=False))
     else:
-        _print_summary(report)
+        _print_summary(shown)
     return 0
 
 
