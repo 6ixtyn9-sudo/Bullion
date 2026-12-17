@@ -359,7 +359,8 @@ def test_retirement_never_touches_live_rows_or_other_families(backfill, tmp_path
             observed_day="2026-10-04",
         )
         backfill.seed_walk_forward_ml(store, leagues=("cfb",))
-        # The v0 family is a DIFFERENT family: it coexists, untouched.
+        # The suffixed family is a DIFFERENT family: it coexists, untouched.
+        # (The tag below is a stored value, matched literally, not a label.)
         families = {row["source"] for row in _seeded_rows(store)}
         assert families == {"empirical_score", "empirical_score_v0"}
         rows = {

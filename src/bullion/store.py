@@ -237,16 +237,19 @@ class Store:
         """One-shot: retire basketball seed rows from the pre-F4 arithmetic.
 
         ``scripts/backfill.py`` writes one moneyline row per side per final under
-        the lane's surface tag. When that tag was briefly suffixed (``_v2``) both
-        generations landed in the warehouse, and ``forecast_id`` — the wager
+        the lane's surface tag. When that tag briefly carried a numeric suffix,
+        both generations landed in the warehouse, and ``forecast_id`` — the wager
         identity, which deliberately does not include the tag — means a plain
         relabel would collide on the primary key and the reseed would vanish into
         ``INSERT OR IGNORE``. So both generations are *deleted* and replayed.
 
-        Self-terminating: the guard looks for a ``_v2`` **seed** row, and the
-        delete removes every seed row of either generation. Nothing writes
-        ``_v2`` again, so the guard can never re-fire — and after the replay there
-        is no ``_v2`` row left to find. Live observations are never touched: both
+        The tag in the SQL below is a *stored value*, not a label: those rows
+        really were written with it, so it is matched literally and must not be
+        renamed. Self-terminating: the guard looks for a **seed** row under the
+        suffixed tag, and the
+        delete removes every seed row of either generation. Nothing writes the
+        suffixed tag again, so the guard can never re-fire — and after the replay
+        there is no such row left to find. Live observations are never touched: both
         statements filter ``provenance = 'walk_forward_seed'``, so a tick's own
         pre-tip snapshot survives this and stays authoritative for its game.
 

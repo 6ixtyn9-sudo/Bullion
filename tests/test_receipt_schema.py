@@ -15,8 +15,9 @@ from bullion.tickets import RECEIPT_SCHEMA_VERSION, freeze_receipt, pick_row
 from .test_tickets_and_replay import _pool
 
 # Never alter an existing entry: a changed pick shape requires a new version.
-# v1 is the frozen 2026-11-27 shape (and every receipt frozen before the v2
-# bump); v2 adds the D3/D6 disclosure keys (margin_orientation, model_fit).
+# The first entry is the frozen 2026-11-27 shape (and every receipt frozen
+# before the D3/D6 disclosure bump); the second adds those keys
+# (margin_orientation, model_fit).
 PICK_KEYS_BY_VERSION = {
     1: frozenset({
         "forecast_id", "pick_id", "date", "game_id", "league", "scheduled_utc",
@@ -37,7 +38,7 @@ PICK_KEYS_BY_VERSION = {
         "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
         "grade_status", "outcome", "paper_only",
     }),
-    # v3 adds the opening-line verdict beside the closing one. It is EVIDENCE,
+    # The opening-line bump adds its verdict beside the closing one. EVIDENCE,
     # not a gate: ``beats_book`` still decides, so a lane cannot become
     # ticketable by beating an opening price the market has since moved off.
     3: frozenset({
@@ -50,7 +51,8 @@ PICK_KEYS_BY_VERSION = {
         "calibration_version", "eligibility", "bucket", "prior_heavy", "price_evidence",
         "grade_status", "outcome", "paper_only",
     }),
-    # v4 adds cold-start provisional fields to eligibility; pick keys unchanged.
+    # The cold-start bump adds provisional fields to eligibility; pick keys
+    # unchanged.
     4: frozenset({
         "forecast_id", "pick_id", "date", "game_id", "league", "scheduled_utc",
         "home", "away", "market", "period", "selection", "line", "role", "model",
@@ -62,9 +64,9 @@ PICK_KEYS_BY_VERSION = {
         "grade_status", "outcome", "paper_only",
     }),
 }
-# v5 changed what lives INSIDE eligibility (the staleness probe), not the pick
-# row itself, so the top-level shape is v4's, restated by reference rather than
-# copied — the pin still fails if a key is added or dropped.
+# The staleness bump changed what lives INSIDE eligibility, not the pick row
+# itself, so the top-level shape is the cold-start bump's, restated by reference
+# rather than copied — the pin still fails if a key is added or dropped.
 PICK_KEYS_BY_VERSION[5] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[6] = PICK_KEYS_BY_VERSION[4]
 PICK_KEYS_BY_VERSION[7] = PICK_KEYS_BY_VERSION[4]
@@ -154,7 +156,7 @@ NESTED_KEYS_BY_VERSION = {
             "oos_brier", "paired_model_brier", "platt", "reasons", "segment",
             "skill_vs_base_rate", "status", "sufficient_for_accas",
             "brier_population", "paired_population", "verdict_authority",
-            # v3: the opening-line benchmark, published beside the close.
+            # The opening-line benchmark, published beside the close.
             "opening_book_brier", "paired_model_brier_vs_open",
             "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
         }),
@@ -162,7 +164,7 @@ NESTED_KEYS_BY_VERSION = {
             "acca_eligible", "beats_book", "brier_cap", "brier_delta_vs_book",
             "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
             "model_brier", "prior_roi_cold_start_provisional", "reasons",
-            # v3 mirror of the three decision-adjacent opening fields. The
+            # Mirror of the three decision-adjacent opening fields. The
             # GATE still reads only ``beats_book``.
             "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
         }),
@@ -197,7 +199,7 @@ NESTED_KEYS_BY_VERSION = {
             "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
             "model_brier", "prior_roi_cold_start_provisional", "reasons",
             "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
-            # v4 cold-start provisional audit: sample-size gates may be bypassed
+            # Cold-start provisional audit: sample-size gates may be bypassed
             # with a flag instead of refusing the leg, so the card is explicit
             # that it priced from empty.
             "hard_reasons", "provisional_reasons", "provisional_sample_gate_bypassed",
@@ -217,7 +219,7 @@ NESTED_KEYS_BY_VERSION = {
         }),
         "model_fit": frozenset(),
     },
-    # v5 adds the staleness probe to eligibility; pick keys unchanged.
+    # The staleness bump adds its probe to eligibility; pick keys unchanged.
     5: {
         "calibration": frozenset({
             "base_rate_brier", "beats_book", "book_benchmark_implausible",
@@ -235,12 +237,12 @@ NESTED_KEYS_BY_VERSION = {
             "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
             "model_brier", "prior_roi_cold_start_provisional", "reasons",
             "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
-            # v4 cold-start provisional audit: sample-size gates may be bypassed
+            # Cold-start provisional audit: sample-size gates may be bypassed
             # with a flag instead of refusing the leg, so the card is explicit
             # that it priced from empty.
             "hard_reasons", "provisional_reasons", "provisional_sample_gate_bypassed",
             "allow_provisional",
-            # v5 staleness probe: a band that stopped receiving settled picks
+            # Staleness probe: a band that stopped receiving settled picks
             # degrades from a hard refusal to a flagged probe, so a lane can
             # earn its way back. The flag and the band's age travel on the row.
             "prior_roi_stale_probe", "prior_roi_age_days",
@@ -259,7 +261,7 @@ NESTED_KEYS_BY_VERSION = {
         }),
         "model_fit": frozenset(),
     },
-    # v6 replaces the elapsed-time probe with the shadow record: a refused
+    # The shadow-record bump replaces the elapsed-time probe: a refused
     # lane is opened by the picks it wanted and the gate refused winning,
     # not by how long it has been shut.
     6: {
@@ -279,12 +281,12 @@ NESTED_KEYS_BY_VERSION = {
             "claimed_edge", "cold_start_admitted", "edge_implausible", "evidence_state",
             "model_brier", "prior_roi_cold_start_provisional", "reasons",
             "brier_delta_vs_open", "n_book_games_open", "n_book_games_moved",
-            # v4 cold-start provisional audit: sample-size gates may be bypassed
+            # Cold-start provisional audit: sample-size gates may be bypassed
             # with a flag instead of refusing the leg, so the card is explicit
             # that it priced from empty.
             "hard_reasons", "provisional_reasons", "provisional_sample_gate_bypassed",
             "allow_provisional",
-            # v6 shadow channel: the refused picks' record is what opens a band
+            # Shadow channel: the refused picks' record is what opens a band
             # the lane's own stakes could not. The count and the shrunk return
             # of that record travel with the flag.
             "prior_roi_shadow_unlock", "prior_roi_shadow_n", "prior_roi_shadow_roi",
@@ -305,7 +307,7 @@ NESTED_KEYS_BY_VERSION = {
     },
 }
 
-# v7 calibration authority: a leg accepted because the model's probabilities
+# The calibration-authority bump: a leg accepted because the model's probabilities
 # beat the closing line, against a lane whose cash record did not. The verdict,
 # its sample and its delta travel with the row, and so does the name of the
 # authority that admitted it — an admission that cannot be attributed is an
@@ -322,7 +324,7 @@ NESTED_KEYS_BY_VERSION[7] = {
     for field, keys in NESTED_KEYS_BY_VERSION[6].items()
 }
 
-# v8 the stake dial: how much of the bank this leg is worth, and the three
+# The stake-dial bump: how much of the bank this leg is worth, and the three
 # inputs that produced it. The number travels with the row so an admission can
 # be audited as arithmetic rather than as policy.
 NESTED_KEYS_BY_VERSION[8] = {
@@ -340,7 +342,7 @@ NESTED_KEYS_BY_VERSION[8] = {
 }
 
 
-# v9 the stake veto: which provisional override bought a leg a place on the card
+# The stake-veto bump: which provisional override bought a leg a place on the card
 # without buying it a stake. A zero that cannot say why it is zero is the failure
 # this whole round was about, so the reason travels with the number.
 NESTED_KEYS_BY_VERSION[9] = {
