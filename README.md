@@ -595,6 +595,13 @@ raising discrimination has taught the model nothing.
 
 ## Status
 
+**Measurement state (read before acting on any edge claim).**
+`reports/clv_capture_2026-12-17.md` carries the pre-registered CLV read: the
+population, the statistic, the n thresholds, the three decision bands, what the
+2026-12-22 review can and cannot decide, and the first thing to check after the
+capture dispatches land. It is written to be read cold, by a session that did
+not produce it.
+
 * **274 offline unit tests** (`pytest -q`), sockets blocked. They cover: side
   resolution from `homeAway`, odds nesting and coverage gaps, `$ref` predictor
   orientation and contradiction handling, post-tip rejection, summary/OT period

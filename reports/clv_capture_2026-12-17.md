@@ -120,3 +120,67 @@ Moving it 120 min **earlier** does make 144/144 measurable, and takes median
 price age at the moment of betting from 120 to 240 min. That is paying double
 staleness on every bet to make a diagnostic work — backwards. Later loses the
 card; earlier loses money. The lever is the clock, not the cutoff.
+
+## Carried forward: what a reader needs on 2026-12-22
+
+Written because a session that measured this may not be the session that reads it.
+Nothing here is new evidence; it is the state, the pre-registered rule, and the
+boundary of what the numbers license.
+
+### What is running
+
+Five capture-only dispatches at 17:46, 19:46, 21:46, 22:46, 23:46 UTC, outside
+the slot grid, entered on cron-job.org as `46 0-1,19,21,23 * * *` (SAST) with
+`client_payload.scheduled_for = %cjo:unixtime%`. They record quotes and cannot
+move a freeze: `record_quotes` runs at `runner.py:787`, the write-once lock check
+at 1377, the cutoff evaluation at 1391. In `scripts/tick_audit.py` they read
+**`off-grid (+31 min)`** and never satisfy a slot — that is the guarantee from
+PR #130, not a fault. Slotless capture heartbeats (01:16Z/03:16Z/05:16Z) read
+`unscheduled`.
+
+### Pre-registered read — fixed before the data arrives
+
+| | |
+|---|---|
+| population | legs with an observation strictly between freeze and tip, at the frozen selection/line |
+| statistic | mean and median CLV; day-clustered CR1 SE with t(G−1) criticals |
+| quartiles | both nearest-rank and linear — they differ; name which |
+| lane rows | only at n_lane ≥ 30 **measurable** legs (not settled — nba already has 33 settled) |
+| read points | n_movers = 50 and 100 |
+| σ_m | from the accruing series at n ≥ 50, never assumed |
+| cohort one | the 31 movers in `clv_2026-12-17.json` (30 in the 70-tier) |
+
+Bands, decided in advance:
+
+1. **Settles at today's scale** — CI covering 0 at n=100, median ≈ +0.4 % →
+   UNINFORMATIVE. Not vindication: measured CLV attenuates the close claim, so
+   +0.4 % fits a 1–2 % close edge and no edge alike.
+2. **t16 lower bound > 0 at n=100** — the frozen price beat the last pre-tip
+   price on the measurable stratum. Corroboration only, never a gate.
+3. **t16 upper bound < 0 at n=100** — the market drifts against frozen picks;
+   counted against the edge.
+
+### The 22nd
+
+Decidable: **staking**. It needs zero legs — linear scaling, not an edge claim.
+At m=12: 25 % → 616u [99, 3709], P(touch 50u) 4.4 %; 4 % → 142u [106, 189],
+0.0 %; Kelly f*=0.628 → 1848u. At m=4: 25 % → 259u [10, 5941], 27.8 %;
+4 % → 139u [83, 230], 10.0 %; f*=0.214.
+
+Not decidable: "does the model beat the market". That waits for the pooled
+n ≥ 200 ROI read (≈2027-01-03) and, as corroboration only, the CLV read above.
+
+### What none of this licenses
+
+Lane promotion or demotion; stake increases justified by CLV; generalising from
+the measurable share (112 of 144 under the twins, all of nba/nfl/nhl, 1 of 8
+ger.1) to the card; European-lane CLV claims (their freeze sits 15–60 min before
+kickoff, so the window is structurally empty there); pooling across tick
+geometries. Denominators are never mixed: US 305, all-lane 380, soccer 75 — quote
+whichever one the claim is about, and say which.
+
+### First thing to check
+
+`nba` legs whose `close_utc` is later than their freeze. If the twins are
+recording and that count is still zero, the close is being taken from the freeze
+row for a reason unrelated to tick geometry, and the next stop is `clv.py::leg_clv`.
