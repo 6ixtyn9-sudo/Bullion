@@ -3001,7 +3001,32 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "00460a6ab1192024f382": "loss",
+        "0875a2fe27b643e9f02b": "win",
+        "0d525dba4ce3f834eaa6": "win",
+        "1b5e4e32dbe3213b11e5": "loss",
+        "209822c22617776a78ec": "loss",
+        "2e131155c9caa09f47b1": "win",
+        "32d92c64a7c7cf8cdfe7": "win",
+        "3f07dc62d6e45daad8be": "loss",
+        "90fa350a9145e43de415": "win",
+        "9670705c589efa166e07": "win",
+        "9f46733fc54970b2f0ba": "loss",
+        "a6919b10ae782f6f9e34": "win",
+        "a7e5f317c5ebe07c3506": "loss",
+        "ac438daa0073454404fe": "win",
+        "adb9ce2cfd48ae364949": "win",
+        "b68ccd04b5e349a722e6": "win",
+        "b8a12b2c8340b2dfff69": "loss",
+        "bef8b734e98c33fac9c6": "loss",
+        "cefa5f4fafe0573a8aa8": "win",
+        "d4823b8af2480d0d330f": "loss",
+        "dd3b96a9a58c05c39ed1": "loss",
+        "f1e45157df0c26be8b40": "loss",
+        "f7f940ec6589821a715a": "loss",
+        "fb7f16fe1919fee062d5": "win"
+      },
       "date": "2026-12-16",
       "decision_id": "7460e8056480cd96e966",
       "frozen_at": "2026-12-16T23:17:41Z",
@@ -3014,11 +3039,11 @@
           "combined_decimal_odds": 3.6768,
           "effective_decimal_odds": 3.6768,
           "estimated_joint_win_probability": 0.27452593,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
-            null
+            "loss",
+            "win"
           ],
           "legs": [
             {
@@ -3159,7 +3184,7 @@
               "forecast_id": "b8a12b2c8340b2dfff69",
               "freeze_age_hours": 2.71,
               "game_id": "401903565",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Washington State Cougars",
               "league": "ncaa_w",
               "line": 133.5,
@@ -3182,7 +3207,7 @@
                 "sigma_total": 14.9084,
                 "surface": "empirical_score"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "b8a12b2c8340b2dfff69",
@@ -3342,7 +3367,7 @@
               "forecast_id": "32d92c64a7c7cf8cdfe7",
               "freeze_age_hours": 0.71,
               "game_id": "401913808",
-              "grade_status": "pending",
+              "grade_status": "win",
               "home": "South Carolina Gamecocks",
               "league": "ncaa_w",
               "line": 147.5,
@@ -3365,7 +3390,7 @@
                 "sigma_total": 14.9084,
                 "surface": "empirical_score"
               },
-              "outcome": null,
+              "outcome": "win",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "32d92c64a7c7cf8cdfe7",
@@ -3391,7 +3416,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -6.113789,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -3400,24 +3425,24 @@
           "stake_units": 6.113789,
           "ticket_id": "af62f34ebe47b037a762",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 0
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.14285714285714285,
+  "hit_rate": 0.125,
   "league": "NCAA_W",
-  "losses": 6,
+  "losses": 7,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 1,
-  "profit_units": -26.634006,
+  "pending_positions": 0,
+  "profit_units": -32.747795,
   "published_positions": 0,
   "pushes": 0,
-  "roi": -0.4606963279688014,
+  "roi": -0.5122743088101722,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.21405,
+  "selected_leg_book_brier": 0.218535,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.115187,
@@ -3430,14 +3455,20 @@
       "delta": 0.03215,
       "model_brier": 0.28215,
       "n": 11
+    },
+    "total": {
+      "book_brier": 0.252174,
+      "delta": -0.002141,
+      "model_brier": 0.250034,
+      "n": 2
     }
   },
-  "selected_leg_brier_delta": 0.013342,
-  "selected_leg_games": 15,
-  "selected_leg_model_brier": 0.227392,
-  "selected_leg_n": 15,
-  "settled_positions": 7,
-  "settled_stake_units": 57.812499,
+  "selected_leg_brier_delta": 0.01152,
+  "selected_leg_games": 17,
+  "selected_leg_model_brier": 0.230056,
+  "selected_leg_n": 17,
+  "settled_positions": 8,
+  "settled_stake_units": 63.926288,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 1
 }
