@@ -2094,20 +2094,23 @@ def test_replay_spec_reads_option_1_keys_from_a_new_receipt(tmp_path):
     assert [ticket["acca_id"] for ticket in replayed] == [t["acca_id"] for t in tickets]
 
 
-def test_replay_rebuilds_nothing_when_the_dial_vetoed_every_stake(tmp_path):
-    """A card whose every position was admitted on a stake-vetoing reason publishes nothing.
+def test_replay_rebuilds_nothing_when_the_whole_card_was_dialled_to_zero(tmp_path):
+    """A card the dial sized at zero everywhere publishes nothing on schema 9.
 
-    2026-12-15 ncaa_m froze ``no_position_may_carry_a_stake`` with zero positions
-    while the pool still held 70 eligible legs. A replay that stopped at
-    selection rebuilt three tickets, so parity read ``expected=[] rebuilt=[3]``
-    and the gate went red on every tick -- and the replay record counted three
-    positions that were never staked. The filter reads the veto reason, which is
-    the same authority that zeroed the stake in the runner.
+    2026-12-15 ncaa_m and 2026-12-16 cfb both froze
+    ``no_position_may_carry_a_stake`` with zero positions while the pool still
+    held eligible legs, and a replay that stopped at selection rebuilt positions
+    that were never staked. The runner's test is the card, not the position: if
+    every position weighs zero it publishes nothing. Reading the veto field
+    instead misses most of them -- ``no_edge_after_record`` and
+    ``refused_before_sizing`` zero a stake without any override being involved.
     """
     league, rows = _pool(tmp_path, n=4, price=2.20)
-    veto = "prior_roi_not_positive_but_lane_profit_positive"
     for row in rows:
-        row.setdefault("eligibility", {})["admission_stake_vetoed_by"] = veto
+        eligibility = row.setdefault("eligibility", {})
+        eligibility["admission_stake"] = 0.0
+        eligibility["admission_stake_reason"] = "no_edge_after_record"
+        eligibility["admission_stake_vetoed_by"] = None
     freeze_receipt(
         tmp_path,
         league=league,
@@ -2129,17 +2132,79 @@ def test_replay_rebuilds_nothing_when_the_dial_vetoed_every_stake(tmp_path):
             "status": "frozen_no_bet",
             "planned_cutoff_utc": "2026-11-28T14:00:00Z",
         },
+        reason="no_position_may_carry_a_stake",
     )
     day = load_evidence(tmp_path)[0]
     assert select_tickets(day, ReplaySpec()) == []
     assert check_parity([day])["parity"] is True
 
-    # Without the veto the same card still rebuilds: this filters on the reason a
-    # stake was refused, not on the fact that nothing was published. A card
-    # published at zero stake (nhl 2026-12-14) must keep its position.
-    for row in day.candidate_pool:
-        (row.get("eligibility") or {}).pop("admission_stake_vetoed_by", None)
-    assert select_tickets(day, ReplaySpec())
+
+def test_one_staked_leg_keeps_the_zero_stake_positions_riding_with_it(tmp_path):
+    """Money anywhere on the card means the card is published, zeros included.
+
+    esp.1 2026-12-14 published three positions, two of them at 0.000000 units,
+    and parity expects all three back. Only an all-zero card is dropped.
+    """
+    from bullion.replay import _published_positions
+
+    league, rows = _pool(tmp_path, n=4, price=2.20)
+    for row in rows:
+        row.setdefault("eligibility", {})["admission_stake"] = 0.0
+    rows[0]["eligibility"]["admission_stake"] = 0.02
+    freeze_receipt(
+        tmp_path,
+        league=league,
+        day=DAY,
+        captured_utc="2026-11-28T15:00:00Z",
+        candidate_pool=rows,
+        accas=[],
+        selection_policy={"requested_legs": 2, "limit": 3, "min_leg_odds": 1.20},
+        decision_state={"status": "frozen_no_bet"},
+        reason="no_position_may_carry_a_stake",
+    )
+    day = load_evidence(tmp_path)[0]
+    positions = select_tickets(day, ReplaySpec())
+    assert positions, "a card with one staked leg still carries positions"
+    assert _published_positions(day, positions) == positions
+
+
+def test_the_zero_stake_card_rule_reads_the_receipt_vintage(tmp_path):
+    """Schema 8 and older published all-zero cards; schema 9 refuses them.
+
+    nhl 2026-12-14 is the receipt that proves it: one position at 0.000000
+    units, stamped schema 8, frozen at 22:15Z the day before commit e49cca1
+    added the refusal and bumped the schema to 9. The vintage is read from the
+    receipt's own stamp, so both eras replay against the rule that produced
+    them. A pool that predates the dial field is "no opinion", not "no stake",
+    and keeps its positions too.
+    """
+    from bullion.replay import _published_positions
+
+    league, rows = _pool(tmp_path, n=4, price=2.20)
+    for row in rows:
+        row.setdefault("eligibility", {})["admission_stake"] = 0.0
+    freeze_receipt(
+        tmp_path,
+        league=league,
+        day=DAY,
+        captured_utc="2026-11-28T15:00:00Z",
+        candidate_pool=rows,
+        accas=[],
+        selection_policy={"requested_legs": 2, "limit": 3, "min_leg_odds": 1.20},
+        decision_state={"status": "frozen_no_bet"},
+        reason="no_position_may_carry_a_stake",
+    )
+    day = load_evidence(tmp_path)[0]
+    position = {"acca_id": "probe", "legs": [rows[0]], "leg_count": 1}
+    assert _published_positions(day, [position]) == []
+
+    day.receipt["receipt_schema_version"] = 8
+    assert _published_positions(day, [position]) == [position]
+
+    day.receipt["receipt_schema_version"] = 9
+    for row in rows:
+        (row.get("eligibility") or {}).pop("admission_stake", None)
+    assert _published_positions(day, [position]) == [position]
 
 
 def test_harness_variant_parsing_accepts_option_1_keys():

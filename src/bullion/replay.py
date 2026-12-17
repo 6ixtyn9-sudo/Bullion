@@ -43,8 +43,8 @@ from .tickets import (
     VALID_RANKING_METRICS,
     GatePolicy,
     build_accas,
+    _dial_weights,
     eligible_rows,
-    provisional_stake_veto,
     row_price,
 )
 
@@ -350,30 +350,44 @@ def _filter_pool(pool: Sequence[Dict[str, Any]], spec: ReplaySpec) -> List[Dict[
     return out
 
 
-def _carries_a_stake(position: Dict[str, Any]) -> bool:
-    """True when at least one leg of the position may carry money.
+ZERO_STAKE_CARD_DROPPED_FROM = 9
+"""First receipt schema written by a runner that refuses an all-zero card.
 
-    The runner publishes nothing on a card whose every position was admitted on
-    a reason that forbids a stake (``tickets.PROVISIONAL_STAKE_VETO_REASONS``).
-    The receipt then holds zero positions while the same pool still yields
-    tickets, so a rebuild that stopped at selection disagreed with every such
-    receipt -- 2026-12-15 ncaa_m read ``expected=[] rebuilt=[3 accas]`` and
-    turned the parity gate red on every tick -- and counted three positions that
-    were never staked in the replay record.
+Commit e49cca1 (2026-12-15) added the refusal and bumped the receipt schema
+from 8 to 9 in the same change, so the stamp on a receipt says which rule
+produced it. Before that, a card where the dial sized every position at zero was
+published -- nhl 2026-12-14 holds one position at 0.000000 units -- and the
+rebuild has to keep it.
+"""
 
-    A card published *at zero stake* is a different thing and still survives:
-    its legs carry no veto. Only the veto reason decides this; a zero dial
-    weight does not, because a weight can be zero without any override being
-    involved (nhl 2026-12-14 is published at 0.000000 units and parities fine).
+
+def _published_positions(
+    day: DayEvidence, positions: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Return the positions the runner would actually have published.
+
+    The runner's test is the whole card, not each position: if every position on
+    it weighs zero it publishes nothing, stamps the receipt
+    ``no_position_may_carry_a_stake`` and leaves the per-row stake reason on the
+    pool (``runner.run_lane``). Most zeros are not vetoes -- ``no_edge_after_record``,
+    ``refused_before_sizing`` and ``trails_closing_line`` all size a leg at zero
+    with ``admission_stake_vetoed_by`` left ``None`` -- so a per-position veto
+    test cannot see them. That was the first shape of this fix: it read the veto
+    field, missed the dialled-to-zero card, and left 2026-12-16 cfb rebuilding
+    three singles against an empty receipt.
+
+    ``_dial_weights`` is the same authority the runner uses, so "the card can
+    carry no money" is decided once. ``None`` from it means the legs predate the
+    field and no card was ever dialled -- no opinion, not no stake -- and those
+    positions stay.
     """
-    legs = position.get("legs") or []
-    if not legs:
-        return False
-    return any(
-        provisional_stake_veto([(leg.get("eligibility") or {}).get("admission_stake_vetoed_by")])
-        is None
-        for leg in legs
-    )
+    if not positions:
+        return positions
+    weights = _dial_weights(positions)
+    if weights is None or any(weight > 0 for weight in weights):
+        return positions
+    schema = int(day.receipt.get("receipt_schema_version") or 0)
+    return [] if schema >= ZERO_STAKE_CARD_DROPPED_FROM else positions
 
 
 def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Dict[str, Any]]:
@@ -419,7 +433,7 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
                         "estimated_joint_win_probability": prob,
                         "provisional_sample_gate_bypassed": prov,
                     })
-                return [single for single in singles if _carries_a_stake(single)]
+                return _published_positions(day, singles)
         return []
     tickets = build_accas(
         rows,
@@ -463,8 +477,8 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
                     "estimated_joint_win_probability": prob,
                     "provisional_sample_gate_bypassed": prov,
                 })
-            return [single for single in singles if _carries_a_stake(single)]
-    return [ticket for ticket in tickets if _carries_a_stake(ticket)]
+            return _published_positions(day, singles)
+    return _published_positions(day, tickets)
 
 
 def _signature(
