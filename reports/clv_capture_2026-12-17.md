@@ -69,3 +69,54 @@ What remains: `src/bullion/clv.py`, `scripts/clv_report.py`,
 
 Until line 2 exists, the reader runs only where the warehouse is; I cannot quote
 a coverage number from here, and I am not going to guess one.
+
+## Measured, 2026-12-17 17:17Z: coverage total, interval empty
+
+`localdata/_backfill/clv_2026-12-17.json`, n=144 settled legs, 129 games,
+gate_n=30. Reader at `scripts/clv_report.py`, warehouse source of truth.
+
+| | |
+|---|---|
+| legs with a pre-tip close | 144 / 144 (100 %) |
+| book-matched | 144 / 144 |
+| snapshots per leg | median 7–19 by lane |
+| median CLV | 0.0000 in every lane |
+| close **is** the freeze row | 86 / 144 (60 %) |
+| later close, price unchanged | 27 / 144 |
+| legs with any movement | 31 / 144 (22 %) |
+
+Mechanism: `decision_cutoff` is anchored to `SCAN_TICKS_UTC`, so the card
+freezes on the last slot before tip. "Newest pre-tip snapshot" and "the price we
+froze at" are then the same observation, and the interval has zero length by
+construction. This is not attenuation (k<1); it is an empty window, and any k̂
+computed from it returns 0 correctly. The 31 non-zero legs are median +0.0038,
+range −0.057…+0.111 — one night, not readable.
+
+## Closing the window: ticks, not settings
+
+Legs with ≥1 observation between freeze and tip, computed from the 144 settled
+legs' `price_evidence.observed_utc` and `scheduled_utc` against each candidate
+grid (same script, not committed):
+
+| grid | measurable |
+|---|---|
+| 10 slots + the 3 capture ticks (today) | 70 / 144 — 49 % |
+| + 5 twins at 17:46, 19:46, 21:46, 22:46, 23:46 | 112 / 144 — **78 %** |
+| + all 10 slot twins (`:46`) | 125 / 144 — 87 % |
+
+The five late twins take the US lanes to complete: nba 14→33 of 33, nfl 2→9,
+nhl 11→19. European lanes do not move — ger.1 froze 15 min before kickoff, so
+there is no room for any tick between freeze and tip there.
+
+## Why the freeze lead stays (it is not a fence artefact)
+
+| shift | legs lost entirely (tip before the new freeze) |
+|---|---|
+| 30 min later | 19 / 144 |
+| 60 min later | 56 / 144 |
+| 120 min later | 74 / 144 |
+
+Moving it 120 min **earlier** does make 144/144 measurable, and takes median
+price age at the moment of betting from 120 to 240 min. That is paying double
+staleness on every bet to make a diagnostic work — backwards. Later loses the
+card; earlier loses money. The lever is the clock, not the cutoff.
