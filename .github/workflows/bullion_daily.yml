@@ -8,27 +8,34 @@
 # or silently drops scheduled ticks. Instead, an external scheduler posts a
 # `repository_dispatch` event with `event_type: "bullion-scheduled-tick"`.
 #
-# External scheduler (cron-job.org, Africa/Johannesburg SAST = UTC+2). Fires on
-# minute 16; SCAN_TICKS_UTC is the :15 grid those :16 dispatches resolve onto.
-#   00:16 SAST (22:16Z) -> overnight US settlement (the ET card is already frozen)
-#   01:16 SAST (23:16Z) -> overnight US settlement + late ET finals
-#   03:16 SAST (01:16Z) -> pre-tip US price snapshot (~20:16 ET)
-#   05:16 SAST (03:16Z) -> pre-tip US price snapshot (~22:16 ET)
-#   07:16 SAST (05:16Z) -> pre-tip US price snapshot (~00:16 ET)
-#   08:16 SAST (06:16Z) -> overnight US finals refresh + grading
-#   12:16 SAST (10:16Z) -> after 12:00 SAST Top-6 Soccer cutoff
-#   14:16 SAST (12:16Z) -> lunchtime EU kickoffs: last scan before 12:30Z-14:00Z tips
-#   16:16 SAST (14:16Z) -> after 16:00 SAST NFL/CFB/NHL cutoff
-#   17:16 SAST (15:16Z) -> basketball noon ET matinees (12:00 EST / 13:00 EDT)
-#   19:16 SAST (17:16Z) -> weekend 13:00-14:30 EST matinees (closes 20:00 SAST drop window)
-#   21:16 SAST (19:16Z) -> ET-day US card freeze (20:00 SAST cutoff) + weekend 15:00-16:30 EST matinees
-#   23:16 SAST (21:16Z) -> EU soccer grading + US settlement (ET card already locked)
+# External scheduler (cron-job.org, Africa/Johannesburg SAST = UTC+2).
+#
+# The (HH:15Z) times below are THE SLOT GRID, not the dispatcher's clock: they
+# are what SCAN_TICKS_UTC holds and what `decision_cutoff` reads, and
+# tests/test_slate_day.py fails if the two ever disagree. The dispatcher fires a
+# minute later (minute 16) so a tick lands just after its slot, and
+# `tick_clock.derive_slot` resolves a 22:16Z dispatch onto the 22:15Z slot.
+#   00:16 SAST (22:15Z) -> overnight US settlement (the ET card is already frozen)
+#   01:16 SAST (23:15Z) -> overnight US settlement + late ET finals
+#   08:16 SAST (06:15Z) -> overnight US finals refresh + grading
+#   12:16 SAST (10:15Z) -> after 12:00 SAST Top-6 Soccer cutoff
+#   14:16 SAST (12:15Z) -> lunchtime EU kickoffs: last scan before 12:30Z-14:00Z tips
+#   16:16 SAST (14:15Z) -> after 16:00 SAST NFL/CFB/NHL cutoff
+#   17:16 SAST (15:15Z) -> basketball noon ET matinees (12:00 EST / 13:00 EDT)
+#   19:16 SAST (17:15Z) -> weekend 13:00-14:30 EST matinees (closes 20:00 SAST drop window)
+#   21:16 SAST (19:15Z) -> ET-day US card freeze (20:00 SAST cutoff) + weekend 15:00-16:30 EST matinees
+#   23:16 SAST (21:15Z) -> EU soccer grading + US settlement (ET card already locked)
 # (Runs are idempotent and write-once at cutoff.)
 #
-# Why the three after 01:16. Without them the schedule leaves 18:16 ET -> 01:16 ET
+# Capture-only dispatches, outside the grid by design -- no slot, no cutoff:
+#   03:16 SAST -> pre-tip US price snapshot, about 20:16 ET
+#   05:16 SAST -> pre-tip US price snapshot, about 22:16 ET
+#   07:16 SAST -> pre-tip US price snapshot, about 00:16 ET
+#
+# Why the three. Without them the schedule leaves 18:16 ET -> 01:16 ET
 # unobserved, and that window holds every NBA prime tip: the last price the
 # warehouse would hold for those fixtures is hours before the tip. They are
-# ordinary dispatches, not a special mode — `run_lane` records quotes
+# ordinary dispatches, not a special mode -- `run_lane` records quotes
 # (runner.py:787) before it evaluates the cutoff and returns `pre_cutoff_scan`
 # (runner.py:1433) without freezing when the card is not yet due, and
 # `decision_cutoff` anchors to SCAN_TICKS_UTC, so a dispatch outside that grid
@@ -37,7 +44,7 @@
 # not contain, and must not.
 #
 # Payload: every repository_dispatch must carry client_payload.scheduled_for,
-# the UTC instant the scheduler MEANT to fire (e.g. "2026-12-08T19:16:00Z").
+# the UTC instant the scheduler MEANT to fire (e.g. "2026-12-08T19:16:00Z", landing on the 19:15Z slot).
 # Tick identity (tick_slot_utc) and the queue lag (job_started - dispatched)
 # derive from it, never from the arrival time, so a late-landing tick is still
 # attributed to its own slot and a dropped dispatch is visible as a missing
