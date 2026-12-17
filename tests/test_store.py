@@ -151,7 +151,7 @@ def test_pre_f4_basketball_seed_rows_are_retired_once_and_live_rows_survive(tmp_
         )
         # The briefly-suffixed generation: the marker the guard looks for.
         store.restore_forecasts(
-            [_seed_row("fid-v2", "g-v2", "nba", "empirical_score_v2")],
+            [_seed_row("fid-legacy", "g-legacy", "nba", "empirical_score_v2")],
             provenance="walk_forward_seed",
         )
         # A live pre-tip snapshot in the same lane, on the same tag.

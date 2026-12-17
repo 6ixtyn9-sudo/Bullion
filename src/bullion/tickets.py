@@ -39,23 +39,24 @@ from .models import (
 TICKET_SCHEMA = "magolide.paper_ticket_receipt"
 PERFORMANCE_SCHEMA = "magolide.paper_ticket_performance"
 NO_BET_SCHEMA = "magolide.no_bet_decision"
-# Version of the frozen pick-row shape, independent of receipt kind.
-# Bumped 1 -> 2 (D3/D6 disclosure): v2 rows add ``margin_orientation`` and
-# ``model_fit``. The v1 shape stays pinned in
+# Version of the frozen pick-row shape, independent of receipt kind. Every bump
+# is additive and every older shape stays pinned in
 # ``tests/test_receipt_schema.py`` — never alter an existing entry; a changed
-# pick shape requires a new version. v3 adds the opening-line pair
-# (``brier_delta_vs_open``, ``opening_book_brier``,
-# ``paired_model_brier_vs_open``, ``n_book_games_open``,
-# ``n_book_games_moved``) to ``calibration`` and the three ``eligibility``
-# counterparts. Nothing in ``src/`` READS any of them — they are published
-# evidence, and ``beats_book`` remains the only close-vs-open decision — and
-# ``replay.py`` gates on the receipt-level ``schema_version``
-# (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged. A receipt frozen under v2
-# therefore still replays; it simply carries no opening verdict, and absence
-# means "not measured" rather than "tied". v4 adds the cold-start provisional
-# fields (``hard_reasons``, ``provisional_reasons``,
-# ``provisional_sample_gate_bypassed``, ``allow_provisional``) to
-# ``eligibility`` so a lane can price from empty without forging strict history.
+# pick shape requires a new version.
+#   * the D3/D6 disclosure bump adds ``margin_orientation`` and ``model_fit``.
+#   * the opening-line bump adds the pair (``brier_delta_vs_open``,
+#     ``opening_book_brier``, ``paired_model_brier_vs_open``,
+#     ``n_book_games_open``, ``n_book_games_moved``) to ``calibration`` and the
+#     three ``eligibility`` counterparts. Nothing in ``src/`` READS any of them
+#     — they are published evidence, and ``beats_book`` remains the only
+#     close-vs-open decision — and ``replay.py`` gates on the receipt-level
+#     ``schema_version`` (TICKET_SCHEMA/NO_BET_SCHEMA), which is unchanged, so a
+#     receipt frozen before that bump still replays: it simply carries no
+#     opening verdict, and absence means "not measured" rather than "tied".
+#   * the cold-start bump adds the provisional fields (``hard_reasons``,
+#     ``provisional_reasons``, ``provisional_sample_gate_bypassed``,
+#     ``allow_provisional``) to ``eligibility`` so a lane can price from empty
+#     without forging strict history.
 RECEIPT_SCHEMA_VERSION = 9
 
 MIN_LEG_ODDS = 1.20

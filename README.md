@@ -384,8 +384,9 @@ chunked-transfer `IncompleteRead`, which is an `HTTPException` and not an
   `scheduled_utc`, `home`, `away`, `market`, `period: "full_game"`,
   `selection`, `line`, `raw_probability`, `calibrated_probability`, `book{...}`
   (with `selected_decimal_price` + `side_prices`), `calibration`, `eligibility`;
-* receipt schema v2 rows add `margin_orientation` (always `"home"` — see the
-  semantic note below) and `model_fit` (the fitted state behind
+* receipts frozen after the D3/D6 disclosure bump carry `margin_orientation`
+  (always `"home"` — see the semantic note below) and `model_fit` (the fitted
+  state behind
   `raw_probability`: home factor, league rate, sigmas, priors, `n` —
   disclosure only, no gate reads it).
 
@@ -428,7 +429,7 @@ the two populations can legitimately disagree (cfb moneyline 2026-12-05:
 population difference, not a model change. Each receipt states this inline
 via `brier_population`, `paired_population` and `verdict_authority`.
 
-**Against the open as well as the close.** Since receipt schema v3 the same
+**Against the open as well as the close.** Since the opening-line bump the same
 paired comparison runs twice: once against each fixture's closing pre-tip
 snapshot (`brier_delta_vs_book`, the gate) and once against its OPENING
 snapshot (`brier_delta_vs_open`, published only). Same fixtures, same
