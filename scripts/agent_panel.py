@@ -22,10 +22,22 @@ Design rules, in order of importance:
 
 Usage::
 
-    python3 scripts/agent_panel.py plan                 # say what would be sent
-    python3 scripts/agent_panel.py run  --brief <id>    # call the panel
+    python3 scripts/agent_panel.py plan  --brief <id>   # say what would be sent
+    python3 scripts/agent_panel.py run   --brief <id>   # call the panel
     python3 scripts/agent_panel.py score --brief <id>   # grade what came back
-    python3 scripts/agent_panel.py all  --brief <id>    # run, then score
+    python3 scripts/agent_panel.py all   --brief <id>   # run, then score
+
+    # a running conversation, with git as the bus
+    python3 scripts/agent_panel.py say  --thread <id> --text "..." --commit
+    python3 scripts/agent_panel.py talk --thread <id> --commit
+    python3 scripts/agent_panel.py show --thread <id> --last 6
+
+The thread is the part that removes the copy-paste: ``arena`` writes a message
+into ``review/threads/<id>/thread.jsonl`` in a commit, ``talk`` sends the whole
+transcript to each panelist, and their replies are appended and committed. The
+next ``arena`` turn reads them from the repository like any other file. No reply
+is ever pasted into a chat window, and no panelist needs repository access —
+their words reach the repo through the runner, in an append-only file.
 
 Only providers whose key is present in the environment are called; the rest are
 reported as skipped with the variable name, which is what you need to fix them.
@@ -38,6 +50,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -47,9 +60,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
-PANEL_JSON = ROOT / "review" / "panel.json"
-BRIEF_DIR = ROOT / "review" / "briefs"
-RUN_DIR = ROOT / "review" / "runs"
+REVIEW_DIR = ROOT / "review"
+PANEL_JSON = REVIEW_DIR / "panel.json"
+BRIEF_DIR = REVIEW_DIR / "briefs"
+RUN_DIR = REVIEW_DIR / "runs"
+THREAD_DIR = REVIEW_DIR / "threads"
 REPORT_DIR = ROOT / "reports"
 
 _SECRET_RE = re.compile(r"\b(sk-[A-Za-z0-9_\-]{12,}|Bearer\s+[A-Za-z0-9._\-]{12,})\b")
@@ -110,6 +125,145 @@ def scrub(text: str, secrets: Sequence[str]) -> str:
         if secret and len(secret) >= _MIN_SECRET_CHARS:
             text = text.replace(secret, "[REDACTED]")
     return _SECRET_RE.sub("[REDACTED]", text)
+
+
+# -------------------------------------------------------------------------- thread
+#
+# The panel cannot reach GitHub and does not need to. A thread is an
+# append-only JSONL file that both sides write to: ``arena`` writes a message in
+# a commit, the runner sends the whole thread to each panelist, their replies are
+# appended and committed. Nobody copies a reply into a chat window.
+#
+# Replies are untrusted text. They are stored verbatim, never executed, and the
+# only paths this module writes are under ``review/``.
+
+
+def _assert_review_path(path: Path) -> Path:
+    resolved = Path(path).resolve()
+    review = Path(REVIEW_DIR).resolve()
+    if not resolved.is_relative_to(review):
+        raise ValueError(f"refusing to write outside review/: {resolved}")
+    return resolved
+
+
+def thread_dir(thread_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", thread_id or "") or ".." in thread_id:
+        raise ValueError(f"unsafe thread id: {thread_id!r}")
+    return _assert_review_path(THREAD_DIR / thread_id)
+
+
+def load_thread(thread_id: str) -> List[Dict[str, Any]]:
+    path = thread_dir(thread_id) / "thread.jsonl"
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line:
+            out.append(json.loads(line))
+    return out
+
+
+def append_message(thread_id: str, speaker: str, body: str, **extra: Any) -> Dict[str, Any]:
+    """Append one message. Never rewrites, never reorders."""
+    directory = thread_dir(thread_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    message = {
+        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "from": speaker,
+        "body": body,
+        **extra,
+    }
+    with (directory / "thread.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(message, ensure_ascii=False) + "\n")
+    return message
+
+
+def compose_thread_prompt(thread: Sequence[Dict[str, Any]], instruction: str, speaker: str) -> str:
+    """One text for every panelist: the instruction, then the transcript, then the turn."""
+    lines = [instruction.strip(), "", "THREAD SO FAR (oldest first). \"arena\" is the reviewer who will read your reply.", ""]
+    if not thread:
+        lines.append("(this is the first message)")
+    for message in thread:
+        body = str(message.get("body", "")).strip()
+        lines.append(f"[{message.get('from', '?')}] {body}")
+        lines.append("")
+    lines += [f"Your reply, as {speaker}:", ""]
+    return "\n".join(lines)
+
+
+def run_thread(
+    thread_id: str,
+    instruction: str,
+    cfg: Dict[str, Any],
+    *,
+    transport: Optional[Callable[..., Tuple[int, Dict[str, Any]]]] = None,
+    env: Optional[Dict[str, str]] = None,
+    only: Optional[Sequence[str]] = None,
+    run_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Send the thread to every panelist with a key, append each reply."""
+    transport = transport or http_post_json  # resolved late: defined further down
+    env = dict(os.environ if env is None else env)
+    run_id = run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    thread = load_thread(thread_id)
+    secrets = [env[p["api_key_env"]] for p in cfg["panelists"] if env.get(p["api_key_env"])]
+    results = []
+
+    for panelist in cfg["panelists"]:
+        name = panelist["name"]
+        if only and name not in only:
+            continue
+        key = env.get(panelist["api_key_env"])
+        if not key:
+            results.append({"panelist": name, "status": "skipped",
+                            "reason": f"{panelist['api_key_env']} is not set"})
+            continue
+
+        prompt = compose_thread_prompt(thread, instruction, name)
+        body = {
+            "model": panelist["model"],
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": cfg.get("temperature", 0),
+            "max_tokens": cfg.get("max_tokens", 4000),
+            "stream": False,
+        }
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+        started = time.monotonic()
+        try:
+            status, payload = transport(
+                panelist["base_url"], headers, body, float(cfg.get("timeout_seconds", 300))
+            )
+            text = scrub(_response_text(payload), secrets)
+            ok = status == 200 and bool(text)
+        except Exception as exc:
+            text, status, ok = "", 0, False
+            payload = {"error": {"message": f"{type(exc).__name__}: {exc}"}}
+
+        entry = {"panelist": name, "model": panelist.get("model"),
+                 "status": "ok" if ok else "error", "http_status": status,
+                 "elapsed_s": round(time.monotonic() - started, 1),
+                 "chars": len(text)}
+        results.append(entry)
+
+        if ok:
+            append_message(thread_id, name, text, model=panelist.get("model"),
+                           run_id=run_id, prompt_sha=prompt_hash(prompt))
+        else:
+            err = payload.get("error") if isinstance(payload, dict) else None
+            entry["error"] = scrub(json.dumps(err or {"status": status})[:500], secrets)
+
+    record = {"thread_id": thread_id, "run_id": run_id, "results": results,
+              "messages_before": len(thread),
+              "sent_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    runs = _assert_review_path(THREAD_DIR / thread_id / "runs")
+    runs.mkdir(parents=True, exist_ok=True)
+    target = runs / f"{run_id}.json"
+    if target.exists():
+        raise FileExistsError(f"{target} already exists; pick a new --run-id")
+    target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    record["path"] = str(target.relative_to(ROOT)) if target.is_relative_to(ROOT) else str(target)
+    return record
 
 
 # ----------------------------------------------------------------------- transport
@@ -456,6 +610,64 @@ def cmd_all(args: argparse.Namespace) -> int:
     return cmd_score(args)
 
 
+DEFAULT_INSTRUCTION = (
+    "Continue the review. Answer the most recent message from arena directly, in your own "
+    "words. If you cannot compute something, say UNMEASURED and name what you would need."
+)
+
+
+def _git_commit(message: str) -> None:
+    """Stage only review/ and panel reports, then commit. Never pushes."""
+    paths = ["review"]
+    if (ROOT / "reports").exists():
+        paths.append("reports")
+    subprocess.run(["git", "add", *paths], cwd=ROOT, check=True)
+    staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=ROOT,
+                            check=True, capture_output=True, text=True).stdout.strip()
+    if not staged:
+        print("nothing to commit")
+        return
+    subprocess.run(["git", "commit", "-m", message], cwd=ROOT, check=True,
+                   capture_output=True, text=True)
+    print(f"committed {len(staged.splitlines())} file(s): {message}")
+
+
+def cmd_say(args: argparse.Namespace) -> int:
+    body = args.text if args.text else Path(args.file).read_text(encoding="utf-8")
+    append_message(args.thread, args.speaker, body.strip())
+    print(f"appended [{args.speaker}] to review/threads/{args.thread}/thread.jsonl")
+    if args.commit:
+        _git_commit(f"review(thread): {args.speaker} on {args.thread}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    thread = load_thread(args.thread)
+    if not thread:
+        print(f"thread {args.thread!r} is empty")
+        return 0
+    for message in thread[-args.last:]:
+        print(f"--- [{message.get('ts')}] {message.get('from')} ({len(message.get('body', ''))} chars)")
+        print(message.get("body", ""))
+        print()
+    return 0
+
+
+def cmd_talk(args: argparse.Namespace) -> int:
+    cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
+    record = run_thread(args.thread, args.instruction or DEFAULT_INSTRUCTION, cfg,
+                        only=args.only, run_id=args.run_id)
+    for entry in record["results"]:
+        if entry["status"] == "ok":
+            print(f"{entry['panelist']:<9} ok   {entry['elapsed_s']:>5}s  {entry['chars']} chars appended")
+        else:
+            print(f"{entry['panelist']:<9} {entry['status']:<7} {entry.get('reason') or entry.get('error')}")
+    print(f"thread now holds {len(load_thread(args.thread))} message(s)")
+    if args.commit:
+        _git_commit(f"review(thread): panel replies on {args.thread} ({record['run_id']})")
+    return 0
+
+
 def _latest_run(brief_id: str) -> Path:
     root = RUN_DIR / brief_id
     runs = sorted(p for p in root.glob("*/run.json"))
@@ -487,6 +699,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     common(p_score)
     p_score.add_argument("--run", default=None, help="path to run.json")
     p_score.set_defaults(fn=cmd_score)
+
+    p_say = sub.add_parser("say", help="append a message to a thread (you, or arena)")
+    p_say.add_argument("--thread", required=True)
+    p_say.add_argument("--speaker", default="arena")
+    p_say.add_argument("--text", default=None)
+    p_say.add_argument("--file", default=None)
+    p_say.add_argument("--commit", action="store_true", help="git commit review/ afterwards")
+    p_say.set_defaults(fn=cmd_say)
+
+    p_show = sub.add_parser("show", help="print a thread")
+    p_show.add_argument("--thread", required=True)
+    p_show.add_argument("--last", type=int, default=10)
+    p_show.set_defaults(fn=cmd_show)
+
+    p_talk = sub.add_parser("talk", help="send the thread to the panel and append replies")
+    p_talk.add_argument("--thread", required=True)
+    p_talk.add_argument("--instruction", default=None)
+    p_talk.add_argument("--panel", default=None)
+    p_talk.add_argument("--only", nargs="+", default=None)
+    p_talk.add_argument("--run-id", default=None)
+    p_talk.add_argument("--commit", action="store_true", help="git commit review/ afterwards")
+    p_talk.set_defaults(fn=cmd_talk)
 
     p_all = sub.add_parser("all", help="run, then score")
     common(p_all)
