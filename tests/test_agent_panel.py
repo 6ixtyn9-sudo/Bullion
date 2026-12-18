@@ -452,9 +452,9 @@ def test_collect_survives_an_empty_inbox(tmp_path, monkeypatch):
     assert panel.collect_inbox("t5", box) == []
 
 
-def test_huggingface_is_a_panelist_on_the_router():
+def test_the_panel_is_four_and_no_provider_costs_money_by_default():
+    """Bootstrap rule: no panelist is added that needs a paid account to answer."""
     cfg = panel.load_panel(ROOT / "review" / "panel.json")
-    hf = next(p for p in cfg["panelists"] if p["name"] == "huggingface")
-    assert hf["base_url"] == "https://router.huggingface.co/v1/chat/completions"
-    assert hf["api_key_env"] == "HF_TOKEN"
-    assert hf.get("enabled") is True
+    names = [p["name"] for p in cfg["panelists"]]
+    assert names == ["deepseek", "kimi", "qwen", "zai"]
+    assert all("router.huggingface.co" not in p["base_url"] for p in cfg["panelists"])

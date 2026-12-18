@@ -41,14 +41,6 @@
       "api_key_env": "ZAI_API_KEY",
       "note": "Incumbent. Kept in the panel so its score is measured on the same brief.",
       "enabled": true
-    },
-    {
-      "name": "huggingface",
-      "base_url": "https://router.huggingface.co/v1/chat/completions",
-      "model": "openai/gpt-oss-120b:cheapest",
-      "api_key_env": "HF_TOKEN",
-      "enabled": true,
-      "note": "Tie-breaker, and deliberately not a fifth Chinese lab: the other four are DeepSeek, Moonshot, Alibaba and Zhipu, so a fifth from the same neighbourhood would agree for reasons that have nothing to do with being right. Swap the model id for any family you prefer; ':cheapest', ':fastest' or a provider name selects the route. A free HF account has no inference credits and returns 402 -- buy credits or PRO first."
     }
   ]
 }

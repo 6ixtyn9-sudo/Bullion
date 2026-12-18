@@ -137,6 +137,7 @@ class LegCLV:
     close_price: Optional[float] = None
     close_utc: Optional[str] = None
     close_minutes_before_tip: Optional[float] = None
+    frozen_utc: Optional[str] = None
     snapshots: int = 0
     line_verdict: Optional[str] = None
     book_matched: Optional[bool] = None
@@ -155,6 +156,19 @@ class LegCLV:
             return None
         return self.frozen / self.open_price - 1.0
 
+    @property
+    def observable(self) -> Optional[bool]:
+        """True when a quote exists strictly between the freeze and the tip.
+
+        ``None`` when the freeze time is unknown, which is the honest answer for
+        rows captured before ``frozen_utc`` was carried: those cannot be sorted
+        into the two populations, and pretending otherwise is how 86 legs with
+        no in-window observation become 86 observed zeros.
+        """
+        if self.frozen_utc is None or self.close_utc is None:
+            return None
+        return str(self.close_utc) > str(self.frozen_utc)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "league": self.league,
@@ -170,6 +184,8 @@ class LegCLV:
             "close_price": self.close_price,
             "close_utc": self.close_utc,
             "close_minutes_before_tip": self.close_minutes_before_tip,
+            "frozen_utc": self.frozen_utc,
+            "observable": self.observable,
             "snapshots": self.snapshots,
             "line_verdict": self.line_verdict,
             "book_matched": self.book_matched,
@@ -209,6 +225,12 @@ def legs_from_receipts(localdata: Path, lanes: Iterable[str]) -> List[Dict[str, 
                             "line": leg.get("line"),
                             "book": evidence.get("book") or leg.get("book"),
                             "frozen": evidence.get("selected_decimal_price"),
+                            # The instant the price was frozen. Without it a reader
+                            # cannot tell a leg that had no observation after the
+                            # freeze from one that had a quiet one, and a sigma
+                            # computed over the two populations together is a
+                            # number nobody can reproduce.
+                            "frozen_utc": evidence.get("observed_utc"),
                             "tip_utc": leg.get("scheduled_utc"),
                         }
                     )
