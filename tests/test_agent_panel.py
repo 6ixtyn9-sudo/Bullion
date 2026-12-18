@@ -301,3 +301,40 @@ def test_skipped_panelist_appends_nothing(tmp_path, monkeypatch):
                               transport=_ok_transport("hi"), env={}, run_id="r10")
     assert record["results"][0]["status"] == "skipped"
     assert panel.load_thread("t3") == []
+
+
+# ------------------------------------------------------------------ pending work
+
+
+def test_pending_work_only_when_a_human_spoke_last(tmp_path, monkeypatch):
+    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
+    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
+    assert panel.pending_work("p1", ["alpha", "beta"]) is False      # empty thread
+    panel.append_message("p1", "arena", "a question")
+    assert panel.pending_work("p1", ["alpha", "beta"]) is True
+    panel.append_message("p1", "alpha", "an answer")
+    assert panel.pending_work("p1", ["alpha", "beta"]) is False      # answered
+    panel.append_message("p1", "jono", "follow-up")
+    assert panel.pending_work("p1", ["alpha", "beta"]) is True
+
+
+def test_if_pending_exits_without_calling_anyone(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
+    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
+    monkeypatch.setattr(panel, "PANEL_JSON", _panel_file(tmp_path))
+    panel.append_message("p2", "alpha", "already answered")
+
+    called = []
+    monkeypatch.setattr(panel, "http_post_json", lambda *a, **k: called.append(1))
+
+    rc = panel.main(["talk", "--thread", "p2", "--if-pending", "--panel", str(_panel_file(tmp_path))])
+    assert rc == 0
+    assert called == []
+    assert "nothing to answer" in capsys.readouterr().out
+
+
+def _panel_file(tmp_path):
+    path = tmp_path / "panel.json"
+    path.write_text(json.dumps({"timeout_seconds": 1, "panelists": [
+        {"name": "alpha", "base_url": "x", "model": "m", "api_key_env": "ALPHA_KEY"}]}))
+    return path

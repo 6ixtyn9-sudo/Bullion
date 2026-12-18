@@ -632,12 +632,31 @@ def _git_commit(message: str) -> None:
     print(f"committed {len(staged.splitlines())} file(s): {message}")
 
 
+def pending_work(thread_id: str, panel_names: Sequence[str]) -> bool:
+    """True when the newest message is not already a panelist reply.
+
+    This is what makes a frequent schedule cheap: a tick with nothing to answer
+    exits without calling any provider.
+    """
+    thread = load_thread(thread_id)
+    if not thread:
+        return False
+    return str(thread[-1].get("from")) not in {str(n) for n in panel_names}
+
+
+def _git_push() -> None:
+    subprocess.run(["git", "push"], cwd=ROOT, check=True, capture_output=True, text=True)
+    print("pushed")
+
+
 def cmd_say(args: argparse.Namespace) -> int:
     body = args.text if args.text else Path(args.file).read_text(encoding="utf-8")
     append_message(args.thread, args.speaker, body.strip())
     print(f"appended [{args.speaker}] to review/threads/{args.thread}/thread.jsonl")
     if args.commit:
         _git_commit(f"review(thread): {args.speaker} on {args.thread}")
+    if args.push:
+        _git_push()
     return 0
 
 
@@ -655,6 +674,10 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 def cmd_talk(args: argparse.Namespace) -> int:
     cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
+    names = [p["name"] for p in cfg["panelists"]]
+    if args.if_pending and not pending_work(args.thread, names):
+        print(f"nothing to answer on {args.thread!r}; the last message is a panelist reply")
+        return 0
     record = run_thread(args.thread, args.instruction or DEFAULT_INSTRUCTION, cfg,
                         only=args.only, run_id=args.run_id)
     for entry in record["results"]:
@@ -665,6 +688,8 @@ def cmd_talk(args: argparse.Namespace) -> int:
     print(f"thread now holds {len(load_thread(args.thread))} message(s)")
     if args.commit:
         _git_commit(f"review(thread): panel replies on {args.thread} ({record['run_id']})")
+    if args.push:
+        _git_push()
     return 0
 
 
@@ -706,6 +731,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_say.add_argument("--text", default=None)
     p_say.add_argument("--file", default=None)
     p_say.add_argument("--commit", action="store_true", help="git commit review/ afterwards")
+    p_say.add_argument("--push", action="store_true", help="push after committing")
     p_say.set_defaults(fn=cmd_say)
 
     p_show = sub.add_parser("show", help="print a thread")
@@ -720,6 +746,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_talk.add_argument("--only", nargs="+", default=None)
     p_talk.add_argument("--run-id", default=None)
     p_talk.add_argument("--commit", action="store_true", help="git commit review/ afterwards")
+    p_talk.add_argument("--push", action="store_true", help="push after committing")
+    p_talk.add_argument("--if-pending", action="store_true",
+                        help="exit without calling anyone when the last message is a reply")
     p_talk.set_defaults(fn=cmd_talk)
 
     p_all = sub.add_parser("all", help="run, then score")
