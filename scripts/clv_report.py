@@ -194,6 +194,10 @@ def print_populations(path, localdata=None) -> int:
         if row.get("why"):
             print(f"    {row['why']}")
     print()
+    print("sigma is the sample stdev (ddof=1) -- what statistics.stdev returns and")
+    print("what the t(G-1) criticals assume. ddof=0, numpy's default, is 0.9 % smaller")
+    print("at n=58; a reader who recomputes without the command lands there instead.")
+    print()
     print("Refusing to prefer one of these. The protocol names no population for")
     print("sigma, and a number chosen after seeing it is not a pre-registration.")
     return 0
