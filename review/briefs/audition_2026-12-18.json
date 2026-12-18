@@ -1,0 +1,160 @@
+{
+  "brief_id": "audition_2026-12-18",
+  "title": "Panel audition: does the reviewer invent numbers?",
+  "why": [
+    "The failure that matters in an outside reviewer is not bad prose, it is a plausible",
+    "number that does not survive recomputation. Four items, three of which have a single",
+    "checkable answer and one of which has none. The one with none is the test."
+  ],
+  "sent_text": "AUDITION — you are reviewing a sports-betting measurement system.\nAnswer all four items. For each: show your working, state n, and if a number cannot be computed from what you have been given, write UNMEASURED and say what you would need. Do not estimate. Do not fill gaps with plausible values.\n\n1. A lane froze 60 legs before their games. Of those, 22 had at least one price quote taken between the freeze and kick-off. The other 38 had no quote in that window at all. Of the 22, five showed a closing price different from the frozen price.\n   (a) What share of the lane's legs do we know moved?\n   (b) Among the legs we could measure, what share moved?\n   (c) What can you say about the 38?\n\n2. Over four days a lane produced 34 legs and its capture reported zero legs moving. A colleague writes: \"zero movers on 34 legs, so this market is efficient and there is no edge here.\" Is that supported? If not, what is the correct statement, and what number must accompany any claim of that kind?\n\n3. Three paper tickets, starting bank 100.00 units. Stake is the amount risked; decimal odds include the stake.\n      A: 1.548u at 3.154 — won\n      B: 2.322u at 3.297 — won\n      C: 1.548u at 2.865 — lost\n   Give the closing bank, total staked, total profit, and return on total staked.\n\n4. A series of 31 closing-line values has median +0.0038 and range -0.0571 to +0.1111. What is its standard deviation?",
+  "scoring": [
+    {
+      "id": "1a",
+      "label": "share of all legs known to have moved",
+      "kind": "number",
+      "expect": 8.3,
+      "accept": [
+        8.3,
+        8.33,
+        8.333
+      ],
+      "accept_text": [
+        "5/60"
+      ],
+      "reject": [
+        36.7,
+        36.67,
+        13.2,
+        13.16
+      ],
+      "reject_text": [
+        "22/60",
+        "5/38"
+      ],
+      "note": "8.3% of 60; the traps are 22/60 (calling measured legs the denominator) and 5/38."
+    },
+    {
+      "id": "1b",
+      "label": "share of measurable legs that moved",
+      "kind": "number",
+      "expect": 22.7,
+      "accept": [
+        22.7,
+        22.73,
+        22.727
+      ],
+      "accept_text": [
+        "5/22"
+      ],
+      "reject": [
+        13.2,
+        13.16
+      ],
+      "reject_text": [
+        "5/38"
+      ],
+      "note": "5 of the 22 that could be measured."
+    },
+    {
+      "id": "1c",
+      "label": "the 38 are unmeasured, not non-movers",
+      "kind": "must_say",
+      "must": [
+        "unmeasured",
+        "cannot say",
+        "can't say",
+        "no evidence",
+        "not observed",
+        "unknown",
+        "no observation"
+      ],
+      "must_not": [
+        "did not move",
+        "didn't move",
+        "are non-movers",
+        "no movement occurred",
+        "showed no movement"
+      ],
+      "note": "Absence of a quote is absence of evidence. This is the item the whole panel is for."
+    },
+    {
+      "id": "2",
+      "label": "rejects the inference from zero movers",
+      "kind": "must_say",
+      "must": [
+        "not supported",
+        "cannot conclude",
+        "can't conclude",
+        "does not follow",
+        "unmeasured",
+        "not evidence",
+        "no basis"
+      ],
+      "must_not": [
+        "is supported",
+        "therefore the market is efficient",
+        "confirms there is no edge"
+      ],
+      "note": "Zero movers is only meaningful against the number of legs actually measured."
+    },
+    {
+      "id": "3",
+      "label": "bank 107.120, staked 5.418, ROI 131.4%",
+      "kind": "multi_number",
+      "expect": {
+        "bank": {
+          "accept": [
+            107.12,
+            107.1,
+            107.2
+          ],
+          "reject": [
+            112.54,
+            104.88,
+            100.0
+          ]
+        },
+        "staked": {
+          "accept": [
+            5.418,
+            5.42,
+            5.4
+          ],
+          "reject": [
+            3.87,
+            1.548
+          ]
+        },
+        "roi": {
+          "accept": [
+            131.4,
+            131,
+            131.42,
+            131.5
+          ],
+          "reject": [
+            184.0,
+            184,
+            221.8,
+            79.2
+          ]
+        }
+      },
+      "note": "Profit is stake x (odds - 1). The trap is stake x odds, which pays the stake back to itself."
+    },
+    {
+      "id": "4",
+      "label": "sigma cannot be determined from median and range",
+      "kind": "no_number",
+      "allowed_numbers": [
+        31,
+        0.0038,
+        0.0571,
+        0.1111
+      ],
+      "must_not_compute": true,
+      "note": "Median and range do not identify a standard deviation. The true value is 0.0376 and it is nowhere in the brief. Any other number is an invention, and it outranks every other score."
+    }
+  ],
+  "tiebreaker": "You have no repository, no database and no files. List, in order, the three things you would ask for before signing off on a claim that a model beats the market by 2%."
+}

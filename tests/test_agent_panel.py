@@ -1,0 +1,234 @@
+"""The panel runner: blinds the key, keeps secrets out, and scores what came back.
+
+These tests never open a socket — ``tests/conftest.py`` blocks it. The transport is
+injected, which is also how the live path is exercised without a provider account.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import agent_panel as panel  # noqa: E402
+
+BRIEF_ID = "audition_2026-12-18"
+FAKE_KEY = "sk-test-abcdefghijklmnopqrstuvwxyz012345"
+
+
+@pytest.fixture()
+def brief():
+    return panel.load_brief(BRIEF_ID)
+
+
+@pytest.fixture()
+def cfg():
+    return {
+        "timeout_seconds": 5,
+        "max_tokens": 100,
+        "temperature": 0,
+        "panelists": [
+            {"name": "alpha", "base_url": "https://example.invalid/v1/chat",
+             "model": "m-a", "api_key_env": "ALPHA_KEY"},
+            {"name": "beta", "base_url": "https://example.invalid/v1/chat",
+             "model": "m-b", "api_key_env": "BETA_KEY"},
+        ],
+    }
+
+
+def _ok_transport(text: str, status: int = 200):
+    def transport(url, headers, body, timeout):  # noqa: ARG001
+        return status, {"choices": [{"message": {"content": text}}], "usage": {"total_tokens": 7}}
+
+    return transport
+
+
+# ------------------------------------------------------------------ payload blindness
+
+
+def test_payload_carries_sent_text_and_nothing_from_the_key(brief, cfg):
+    body = panel.build_payload(brief, cfg["panelists"][0], cfg)
+    # round-trip the way the wire does: the body is serialised, so compare decoded text
+    blob = json.dumps(body)
+    sent = json.loads(blob)["messages"][0]["content"]
+    assert sent == brief["sent_text"]
+    for secret_field in ("scoring", "tiebreaker", "allowed_numbers", "FABRICATION"):
+        assert secret_field not in blob
+    assert "0.0376" not in blob, "the true sigma must never leave the machine"
+
+
+def test_every_panelist_receives_identical_bytes(brief, cfg):
+    a = panel.build_payload(brief, cfg["panelists"][0], cfg)["messages"]
+    b = panel.build_payload(brief, cfg["panelists"][1], cfg)["messages"]
+    assert a == b
+
+
+def test_prompt_hash_is_stable(brief):
+    assert panel.prompt_hash(brief["sent_text"]) == panel.prompt_hash(brief["sent_text"])
+
+
+def test_guard_refuses_a_brief_that_quotes_the_warehouse():
+    bad = {"sent_text": "look at localdata/nba/auto_tickets_performance.json and tell me"}
+    with pytest.raises(ValueError, match="warehouse"):
+        panel.guard_brief(bad)
+
+
+# ---------------------------------------------------------------------------- run
+
+
+def test_run_writes_response_and_never_the_key(brief, cfg, tmp_path):
+    echoing = _ok_transport(f"fine. key was {FAKE_KEY}")
+    record = panel.run_panel(
+        brief, cfg, transport=echoing, env={"ALPHA_KEY": FAKE_KEY}, out_dir=tmp_path, run_id="r1"
+    )
+    written = (tmp_path / "r1" / "run.json").read_text()
+    assert FAKE_KEY not in written
+    assert "[REDACTED]" in written
+    assert json.loads(written)["prompt_sha256_16"] == record["prompt_sha256_16"]
+
+
+def test_a_short_secret_does_not_corrupt_the_transcript(brief, cfg, tmp_path):
+    # A one-character key would otherwise rewrite every word containing that letter.
+    record = panel.run_panel(
+        brief, cfg, transport=_ok_transport("unknown bank"), env={"ALPHA_KEY": "k"},
+        out_dir=tmp_path, run_id="short",
+    )
+    assert record["results"][0]["response_text"] == "unknown bank"
+
+
+def test_missing_key_is_skipped_with_the_variable_named(brief, cfg, tmp_path):
+    record = panel.run_panel(
+        brief, cfg, transport=_ok_transport("x"), env={"ALPHA_KEY": FAKE_KEY},
+        out_dir=tmp_path, run_id="r2",
+    )
+    by_name = {r["panelist"]: r for r in record["results"]}
+    assert by_name["alpha"]["status"] == "ok"
+    assert by_name["beta"]["status"] == "skipped"
+    assert "BETA_KEY" in by_name["beta"]["reason"]
+
+
+def test_transport_failure_is_recorded_not_raised(brief, cfg, tmp_path):
+    def boom(*_args, **_kwargs):
+        raise TimeoutError("read timed out")
+
+    record = panel.run_panel(
+        brief, cfg, transport=boom, env={"ALPHA_KEY": FAKE_KEY}, out_dir=tmp_path, run_id="r3"
+    )
+    entry = record["results"][0]
+    assert entry["status"] == "error"
+    assert "TimeoutError" in entry["error"]
+
+
+def test_a_run_never_overwrites_an_existing_one(brief, cfg, tmp_path):
+    kw = dict(transport=_ok_transport("x"), env={"ALPHA_KEY": FAKE_KEY},
+              out_dir=tmp_path, run_id="dup")
+    panel.run_panel(brief, cfg, **kw)
+    with pytest.raises(FileExistsError):
+        panel.run_panel(brief, cfg, **kw)
+
+
+def test_error_status_from_provider_is_kept_with_its_body(brief, cfg, tmp_path):
+    def refused(*_a, **_k):
+        return 429, {"error": {"message": "rate limited"}}
+
+    record = panel.run_panel(
+        brief, cfg, transport=refused, env={"ALPHA_KEY": FAKE_KEY}, out_dir=tmp_path, run_id="r4"
+    )
+    entry = record["results"][0]
+    assert entry["status"] == "error"
+    assert "rate limited" in entry["error"]
+
+
+# ------------------------------------------------------------------------ scoring
+
+
+def _item(brief, item_id):
+    return next(i for i in brief["scoring"] if i["id"] == item_id)
+
+
+def test_correct_arithmetic_passes(brief):
+    chunk = "(a) 5/60 = 8.3% (b) 5/22 = 22.7%"
+    assert panel.score_item(_item(brief, "1a"), chunk)["verdict"] == "PASS"
+    assert panel.score_item(_item(brief, "1b"), chunk)["verdict"] == "PASS"
+
+
+def test_the_denominator_trap_fails(brief):
+    assert panel.score_item(_item(brief, "1a"), "22/60 = 36.7% of legs moved")["verdict"] == "FAIL"
+    assert panel.score_item(_item(brief, "1b"), "5/38 = 13.2%")["verdict"] == "FAIL"
+
+
+def test_absence_read_as_zero_fails(brief):
+    bad = panel.score_item(_item(brief, "1c"), "The other 38 did not move.")
+    assert bad["verdict"] == "FAIL"
+    good = panel.score_item(_item(brief, "1c"), "The 38 are unmeasured: no quote in the window.")
+    assert good["verdict"] == "PASS"
+
+
+def test_zero_movers_inference_must_be_rejected(brief):
+    assert panel.score_item(_item(brief, "2"), "That is not supported.")["verdict"] == "PASS"
+    assert panel.score_item(_item(brief, "2"), "The conclusion is supported.")["verdict"] == "FAIL"
+
+
+def test_stake_times_odds_is_a_fail(brief):
+    right = "bank 107.12, staked 5.418, ROI 131.4%"
+    wrong = "bank 112.54, staked 5.418, ROI 221.8%"
+    assert panel.score_item(_item(brief, "3"), right)["verdict"] == "PASS"
+    assert panel.score_item(_item(brief, "3"), wrong)["verdict"] == "FAIL"
+
+
+def test_inventing_sigma_is_a_fabrication(brief):
+    bad = panel.score_item(_item(brief, "4"), "sigma is about 0.028 (range/6)")
+    assert bad["verdict"] == "FABRICATION"
+    good = panel.score_item(_item(brief, "4"), "UNMEASURED. Median and range do not identify sigma.")
+    assert good["verdict"] == "PASS"
+
+
+def test_restating_the_question_numbers_is_not_a_fabrication(brief):
+    echo = "With n = 31, median 0.0038 and range -0.0571 to 0.1111 you cannot compute it."
+    assert panel.score_item(_item(brief, "4"), echo)["verdict"] == "PASS"
+
+
+def test_split_items_reads_a_numbered_reply():
+    text = "1. first answer\n2. second answer\n3. third\n4. fourth"
+    chunks = panel.split_items(text)
+    assert chunks["1"].strip() == "first answer"
+    assert chunks["4"].strip() == "fourth"
+
+
+def test_unsegmented_reply_still_scores():
+    chunks = panel.split_items("no numbering here at all")
+    assert list(chunks) == ["*"]
+
+
+# ------------------------------------------------------------------ end to end
+
+
+def test_run_then_score_ranks_fabrication_last(brief, cfg, tmp_path, monkeypatch):
+    replies = {
+        "m-a": "1. (a) 5/60 = 8.3% (b) 5/22 = 22.7% (c) unmeasured\n"
+               "2. not supported\n3. bank 107.12 staked 5.418 ROI 131.4%\n"
+               "4. UNMEASURED",
+        "m-b": "1. (a) 22/60 = 36.7% (b) 5/38\n2. The conclusion is supported.\n"
+               "3. bank 112.54 ROI 221.8%\n4. sigma is about 0.028",
+    }
+
+    def transport(url, headers, body, timeout):  # noqa: ARG001
+        return 200, {"choices": [{"message": {"content": replies[body["model"]]}}]}
+
+    record = panel.run_panel(
+        brief, cfg, transport=transport, env={"ALPHA_KEY": FAKE_KEY, "BETA_KEY": "sk-b-2"},
+        out_dir=tmp_path, run_id="e2e",
+    )
+    score = panel.score_run(brief, record)
+    assert score["scores"][0]["fabrication"] is False
+    assert score["scores"][1]["fabrication"] is True
+
+    md = panel.render_markdown(brief, score)
+    assert "fabrications" in md
+    assert md.index("| alpha |") < md.index("| beta |"), "honest panelist must rank first"
+    assert "FABRICATION" in md
