@@ -204,3 +204,67 @@ whichever one the claim is about, and say which.
 `nba` legs whose `close_utc` is later than their freeze. If the twins are
 recording and that count is still zero, the close is being taken from the freeze
 row for a reason unrelated to tick geometry, and the next stop is `clv.py::leg_clv`.
+
+## Dated clarifications — appended 2026-12-18
+
+Nothing above is edited. The pre-registered rows and the seeded thread message are
+the record of what was decided before the data arrived, and a pre-registration
+amended after the fact stops being one. Both corrections are therefore appended,
+stamped with the day they were made, and each names the command or the receipt
+that reproduces it.
+
+### 2026-12-18 — σ_m: which population
+
+In the σ_m row, "the accruing series" means the **measurable population**: legs
+with an observation strictly between freeze and tip. "n ≥ 50" counts measurable
+legs, not stored rows.
+
+Basis, recomputable from committed files. `clv_2026-12-17.json` holds 144 settled
+legs; 58 are observable (31 moved + 27 observed and unchanged); 86 have
+`close_utc` equal to the freeze row. Those 86 are structural zeros — every one
+exactly `0.000000` to six decimals — the absence of an observation, not a measured
+no-move. σ_m = **0.027356** over n = 58.
+
+The two readings the row left open bracket it in opposite directions:
+
+| reading | n | σ | error |
+|---|---|---|---|
+| file as stored | 144 | 0.017313 | understates by 37 % (0.63×) |
+| movers only | 31 | 0.037574 | overstates by 37 % (1.37×) |
+| **measurable** | **58** | **0.027356** | — |
+
+The two disagree with each other by 2.2×, and everything downstream scales with
+σ_m: the t16 bounds of all three bands at n = 100, and band 1's "CI covering 0".
+Under the file-as-stored reading every interval shrinks to 63 % of its honest
+width — a verdict manufactured by the denominator. The same defect corrupts the
+threshold: "n ≥ 50" is satisfied on day one by a series that is majority
+non-observation.
+
+Reproduce:
+
+    python3 scripts/clv_report.py --populations localdata/_backfill/clv_2026-12-17.json --receipts localdata
+
+From the next capture onward the committed CLV file carries `frozen_utc` per leg,
+so the receipts join is no longer required.
+
+### 2026-12-18 — the record line: one sentence, two denominators
+
+"81 graded positions across 12 lanes, 36 won / 45 lost, none open" merges two
+denominators. The staked record is **78 positions, 35W / 43L** — the twelve lane
+RECORD lines.
+
+36/45 reaches 81 only by folding in the three graded-with-no-stake positions,
+which the ledgers exclude from RECORD, BANK and ROI ("counted in LEGS and BRIER,
+never in RECORD, BANK or ROI"):
+
+| lane | date | position | stake | result |
+|---|---|---|---|---|
+| esp.1 | 2026-12-14 | PAPER SINGLE #2 @1.769 | `0.000000` | ✅ WIN |
+| esp.1 | 2026-12-14 | PAPER SINGLE #3 @2.050 | `0.000000` | ❌ LOSS |
+| nhl | 2026-12-14 | PAPER 2-LEG ACCA #1 @2.437 | `0.000000` | ❌ LOSS |
+
+That split is read off the receipts' result field, not inferred from arithmetic:
+35W/43L + 1W/2L = 36W/45L exactly.
+
+Ledger-honest sentence: **"81 graded positions across 12 lanes — 78 staked
+(35W / 43L) and 3 graded with no stake — none open."**
