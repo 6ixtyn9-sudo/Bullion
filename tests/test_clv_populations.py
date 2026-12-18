@@ -9,6 +9,7 @@ better sentence, it is a field that lets anyone reconstruct the split.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -73,3 +74,42 @@ def test_with_the_field_the_four_populations_disagree():
     assert rows["not observable (close is the freeze row)"]["n"] == 1
     # the file-as-stored sigma is diluted by the leg that could not be observed
     assert float(rows["all entries as stored"]["sigma"]) < float(rows["observable (quote after freeze)"]["sigma"])
+
+
+def test_the_freeze_instant_is_recovered_from_the_receipts(tmp_path):
+    """The join that makes 0.0274 checkable: receipts carry observed_utc."""
+    lane = tmp_path / "nba"
+    lane.mkdir()
+    (lane / "auto_tickets_2026-12-17_decision.json").write_text(
+        json.dumps({"singles": [{"legs": [
+            {"game_id": 1, "market": "moneyline", "selection": "home",
+             "price_evidence": {"observed_utc": "2026-12-17T21:00:00Z"}},
+            {"game_id": 2, "market": "moneyline", "selection": "home",
+             "price_evidence": {"observed_utc": "2026-12-17T21:00:00Z"}},
+            {"game_id": 3, "market": "moneyline", "selection": "home",
+             "price_evidence": {"observed_utc": "2026-12-17T21:00:00Z"}},
+        ]}]}),
+        encoding="utf-8",
+    )
+    freeze = clv_report.freeze_times(tmp_path)
+    assert freeze[("1", "moneyline", "home")] == "2026-12-17T21:00:00Z"
+
+    legs = [
+        {"game_id": "1", "market": "moneyline", "selection": "home", "clv": 0.0,
+         "close_utc": "2026-12-17T21:00:00Z", "frozen_utc": None, "observable": None},
+        {"game_id": "2", "market": "moneyline", "selection": "home", "clv": 0.08,
+         "close_utc": "2026-12-17T22:30:00Z", "frozen_utc": None, "observable": None},
+        {"game_id": "3", "market": "moneyline", "selection": "home", "clv": -0.04,
+         "close_utc": "2026-12-17T22:45:00Z", "frozen_utc": None, "observable": None},
+    ]
+    rows = {r["population"]: r for r in clv_report.population_rows(legs, freeze)}
+    assert rows["observable (quote after freeze)"]["n"] == 2
+    assert rows["not observable (close is the freeze row)"]["n"] == 1
+    assert float(rows["all entries as stored"]["sigma"]) < float(
+        rows["observable (quote after freeze)"]["sigma"])
+
+
+def test_a_population_of_identical_zeros_says_what_it_is():
+    legs = [_leg(0.0) for _ in range(5)]
+    rows = {r["population"]: r for r in clv_report.population_rows(legs)}
+    assert "structural zeros" in rows["all entries as stored"]["why"]

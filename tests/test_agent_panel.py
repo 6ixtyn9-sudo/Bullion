@@ -458,3 +458,20 @@ def test_the_panel_is_four_and_no_provider_costs_money_by_default():
     names = [p["name"] for p in cfg["panelists"]]
     assert names == ["deepseek", "kimi", "qwen", "zai"]
     assert all("router.huggingface.co" not in p["base_url"] for p in cfg["panelists"])
+
+
+def test_the_panelists_reply_is_in_the_thread_and_the_question_is_untouched():
+    """Z.ai's answer landed after its PR merged, so it is folded in here.
+
+    Append-only is the whole contract: the seed must be byte-identical to the
+    line that is on main, and the only change may be the added reply.
+    """
+    lines = (ROOT / "review" / "threads" / "review" / "thread.jsonl").read_text(
+        encoding="utf-8").strip().splitlines()
+    assert len(lines) >= 2
+    seed = json.loads(lines[0])
+    reply = json.loads(lines[1])
+    assert seed["from"] == "arena"
+    assert len(seed["body"]) == 1598, "the seed is the pre-registered text; it does not change"
+    assert reply["from"] == "zai"
+    assert "written directly" in (reply.get("via") or ""), "provenance stays attached"
