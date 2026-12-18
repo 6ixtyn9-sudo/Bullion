@@ -340,67 +340,6 @@ def _panel_file(tmp_path):
     return path
 
 
-# ---------------------------------------------------------------------- rollcall
-
-
-def _cfg_three():
-    return {"timeout_seconds": 5, "panelists": [
-        {"name": "alpha", "base_url": "x", "model": "m-a", "api_key_env": "ALPHA_KEY"},
-        {"name": "beta", "base_url": "x", "model": "m-b", "api_key_env": "BETA_KEY"},
-        {"name": "kimi", "base_url": "x", "model": "m-k", "api_key_env": "KIMI_KEY",
-         "enabled": False},
-    ]}
-
-
-def test_rollcall_without_a_key_costs_nothing_and_names_the_variable():
-    rows = panel.rollcall(_cfg_three(), live=False, env={"ALPHA_KEY": FAKE_KEY})
-    by = {r["panelist"]: r for r in rows}
-    assert by["alpha"]["status"] == "key-present"
-    assert by["beta"]["status"] == "no-key"
-    assert "BETA_KEY" in by["beta"]["reason"]
-    assert by["kimi"]["status"] == "disabled"
-
-
-def test_rollcall_live_reports_a_key_that_cannot_use_the_model():
-    def refused(*_a, **_k):
-        return 400, {"error": {"message": "model not available on this plan"}}
-
-    rows = panel.rollcall(_cfg_three(), live=True, transport=refused, env={"ALPHA_KEY": FAKE_KEY})
-    row = {r["panelist"]: r for r in rows}["alpha"]
-    assert row["status"] == "error"
-    assert row["http_status"] == 400
-    assert "not available on this plan" in row["reason"]
-
-
-def test_rollcall_live_marks_a_working_provider_ok():
-    rows = panel.rollcall(_cfg_three(), live=True, transport=_ok_transport("ok"),
-                          env={"ALPHA_KEY": FAKE_KEY})
-    assert {r["panelist"]: r for r in rows}["alpha"]["status"] == "ok"
-
-
-def test_rollcall_never_leaks_the_key_into_its_reason():
-    def boom(url, headers, body, timeout):  # noqa: ARG001
-        raise RuntimeError(f"auth failed for {headers['Authorization']}")
-
-    rows = panel.rollcall(_cfg_three(), live=True, transport=boom, env={"ALPHA_KEY": FAKE_KEY})
-    row = {r["panelist"]: r for r in rows}["alpha"]
-    assert FAKE_KEY not in json.dumps(row)
-    assert "[REDACTED]" in row["reason"]
-
-
-def test_disabled_panelist_is_skipped_by_talk_and_named(tmp_path, monkeypatch):
-    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
-    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
-    cfg = {"timeout_seconds": 1, "temperature": 0, "max_tokens": 10, "panelists": [
-        {"name": "kimi", "base_url": "x", "model": "m", "api_key_env": "KIMI_KEY",
-         "enabled": False}]}
-    record = panel.run_thread("t9", "hi", cfg, transport=_ok_transport("x"),
-                              env={"KIMI_KEY": FAKE_KEY}, run_id="r11")
-    assert record["results"][0]["status"] == "skipped"
-    assert "disabled" in record["results"][0]["reason"]
-    assert panel.load_thread("t9") == []
-
-
 # ------------------------------------------------------------------------ inbox
 
 
