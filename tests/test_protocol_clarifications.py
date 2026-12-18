@@ -69,43 +69,28 @@ def test_the_correction_cites_receipts_not_subtraction():
     assert "not inferred" in below
 
 
-def test_the_measurable_column_is_recorded_not_projected():
+def test_the_measurable_block_compares_against_the_deployed_row():
+    """70 was quoted once and retracted; 125 is what the dispatcher runs."""
     _, below = _split()
-    assert "capacity" in below and "recorded" in below
-    assert "Twelve legs had a" in below, "the gap between 70 and 58 is stated"
-    assert "**58**" in below
-    assert "nba 14 → **8**" in below
-
-
-def test_the_lane_gate_is_reported_as_unmet_under_both_readings():
-    _, below = _split()
-    assert "no lane qualifies" in below
-    assert "ncaa_w 12" in below and "nba 14" in below
-
-
-def test_the_exactly_zero_bucket_is_the_evidence_for_the_join():
-    _, below = _split()
-    assert "0.000000" in below
-    assert "mis-keyed" in below
-    assert "signature of a close taken from the freeze row" in below
-
-
-def test_the_capacity_correction_names_the_deployed_row():
-    """70 was the wrong row; the dispatcher runs a superset of the 125 row."""
-    _, below = _split()
-    assert "wrong capacity row" in below
-    assert "125 / 144 (87 %)" in below
+    assert "recorded observations, not capacity" in below
+    assert "**58**" in below and "125" in below
+    assert "That was the wrong row" in below
     assert "67 legs" in below
-    assert "not deployed" in below
 
 
-def test_the_correction_says_the_scheduling_lever_is_spent():
+def test_the_block_says_the_scheduling_lever_is_already_pulled():
     _, below = _split()
-    assert "five-twin lever is spent" in below
-    assert "capture path, not the schedule" in below
+    assert "twin lever is already pulled" in below
+    assert "capture path" in below
     assert "latest_quotes" in below
 
 
-def test_the_gate_answer_survives_the_correction():
+def test_no_superseded_capacity_row_is_left_standing():
+    """The retracted figure must not survive in its own block."""
+    _, below = _split()
+    assert below.count("### 2026-12-18") == 3, "three blocks: sigma_m, record line, measurable"
+
+
+def test_the_gate_answer_survives_every_correction():
     _, below = _split()
     assert "ncaa_w 12" in below and "threshold of 30" in below
