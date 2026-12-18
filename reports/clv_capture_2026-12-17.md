@@ -269,34 +269,39 @@ That split is read off the receipts' result field, not inferred from arithmetic:
 Ledger-honest sentence: **"81 graded positions across 12 lanes — 78 staked
 (35W / 43L) and 3 graded with no stake — none open."**
 
-### 2026-12-18 — "measurable": recorded, or merely possible
+### 2026-12-18 — "measurable": recorded observations, not capacity
 
-The word carries two different counts in this file, and the difference is 12 legs.
+The word carries two counts in this file. Only one of them is real today.
 
-| what is counted | source | n |
+| what is counted | n | reproducible from the repo |
 |---|---|---|
-| legs with a tick slot inside the window | the grid table above, from an uncommitted script | 70 |
-| legs with a recorded close after the freeze | `clv_2026-12-17.json` joined to the receipts | **58** |
+| legs with a recorded close after the freeze | **58** | yes, one command |
+| legs a tick slot lands in, deployed schedule | 125 | no — uncommitted script |
+| same, the "10 slots + 3 ticks" row | 70 | no, and that row is not deployed |
 
-The grid table is a **capacity** projection: it says a snapshot *would* have been
-taken at one of the configured slots. It does not say one was. Twelve legs had a
-slot land inside the window and produced no recorded close, so the readable
-population is 58, and that is the n behind σ_m = 0.027356.
+The capacity rows are projections from a script this file admits is uncommitted
+("same script, not committed"); the 70 row is worse than that, because the
+dispatcher section above states the deployment fires twice an hour across
+fourteen hours, making it a superset of the 125 row. An earlier version of this
+note quoted 70. That was the wrong row.
 
-Per lane, capacity today against recorded today: nba 14 → **8**, nhl 11 → **7**,
-nfl 2 → 2. The gap is not confined to one lane and is not explained by tick
-geometry, which is why the "first thing to check" section above remains open.
+So the gap is **67 legs**, and it is not a scheduling gap:
 
-Consequence for the lane gate (`n_lane ≥ 30 measurable legs`): **no lane qualifies
-today under either reading** — recorded peaks at ncaa_w 12, capacity peaks at nba
-14. The gate is unmet, not nearly met. Lanerows would first become possible for a
-US lane under the five-twin grid, where nba reaches 33 of 33.
-
-Verify the recorded column:
+1. **The twin lever is already pulled.** Those fires run today; `tick_audit.py`
+   reads each `:46` dispatch as `off-grid (+31 min)` by design (PR #130). No
+   workflow file and no cron edit adds an observation the schedule is already
+   requesting.
+2. **The deficit is in the capture path, not the selection.** All 144 legs carry
+   a median of 11 warehouse snapshots and `book_matched = true` — in the recorded
+   group and the unrecorded group alike. `clv.leg_clv` caps nothing at the freeze:
+   its only bound is `observed_utc < tip` (`src/bullion/clv.py:263`), and it
+   reports the newest pre-tip quote that exists. A leg whose close equals its
+   freeze row therefore has no post-freeze quote to select, which is a capture
+   gap, not a selection bug. The stronger form: no stuck leg anywhere shares a
+   game with a recorded one — 0 of 86 — so the whole game's capture stops, not
+   one market's.
+3. **The gate answer is unmoved.** Recorded legs peak at ncaa_w 12 against a
+   threshold of 30, so no lane row can be claimed on the 22nd, from either
+   reading.
 
     python3 scripts/clv_report.py --populations localdata/_backfill/clv_2026-12-17.json --receipts localdata
-
-The global σ over the 86 legs with no observation after the freeze is exactly
-0.000000, which is the signature of a close taken from the freeze row itself
-(`clv = frozen / close − 1 = 0`). A join that had mis-keyed legs would show
-nonzero values in that bucket; it does not.

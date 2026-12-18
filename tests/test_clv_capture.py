@@ -297,3 +297,36 @@ def test_no_out_leaves_nothing_behind(tmp_path, capsys):
     )
     capsys.readouterr()
     assert not (tmp_path / "localdata" / "_backfill").exists()
+
+
+def test_the_freeze_instant_reaches_the_row_not_just_the_dataclass(tmp_path):
+    """leg_clv must carry it too: a field on the dataclass is not evidence."""
+    store = _store(tmp_path)
+    _game(store)
+    store.record_quotes([_quote("2026-12-11T00:15:00Z", home=1.80,
+                                market="moneyline", line=None)], league="nba")
+    leg = {
+        "league": "nba", "game_id": GAME, "market": "moneyline", "selection": "home",
+        "line": None, "book": "DraftKings", "frozen": 1.90, "tip_utc": TIP,
+        "frozen_utc": "2026-12-11T00:00:00Z",
+    }
+    row = leg_clv(leg, store.quotes_for_game(GAME))
+    assert row.frozen_utc == "2026-12-11T00:00:00Z", "dropped between dict and row"
+    assert row.to_dict()["frozen_utc"] == "2026-12-11T00:00:00Z"
+    # Whether this particular row has a close is the harness's business; what this
+    # test pins is that the field survives the dict -> row hop at all.
+    assert "observable" in row.to_dict()
+
+
+def test_a_row_without_the_field_reports_null_rather_than_guessing(tmp_path):
+    store = _store(tmp_path)
+    _game(store)
+    store.record_quotes([_quote("2026-12-11T00:15:00Z", home=1.80,
+                                market="moneyline", line=None)], league="nba")
+    leg = {
+        "league": "nba", "game_id": GAME, "market": "moneyline", "selection": "home",
+        "line": None, "book": "DraftKings", "frozen": 1.90, "tip_utc": TIP,
+    }
+    row = leg_clv(leg, store.quotes_for_game(GAME))
+    assert row.to_dict()["frozen_utc"] is None
+    assert row.to_dict()["observable"] is None

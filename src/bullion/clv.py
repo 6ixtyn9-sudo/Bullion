@@ -248,6 +248,10 @@ def leg_clv(leg: Dict[str, Any], quotes: Sequence[BookQuote]) -> LegCLV:
         book=leg.get("book"),
         tip_utc=leg.get("tip_utc"),
         frozen=None if leg.get("frozen") is None else float(leg["frozen"]),
+        # Carried, not dropped. Without this the field exists on the dataclass
+        # and never reaches the row, so every committed file says null and the
+        # clarification promising otherwise is a false statement about evidence.
+        frozen_utc=leg.get("frozen_utc"),
     )
     if row.frozen is None:
         row.status = "no_frozen"
