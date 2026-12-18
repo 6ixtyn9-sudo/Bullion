@@ -268,3 +268,35 @@ That split is read off the receipts' result field, not inferred from arithmetic:
 
 Ledger-honest sentence: **"81 graded positions across 12 lanes — 78 staked
 (35W / 43L) and 3 graded with no stake — none open."**
+
+### 2026-12-18 — "measurable": recorded, or merely possible
+
+The word carries two different counts in this file, and the difference is 12 legs.
+
+| what is counted | source | n |
+|---|---|---|
+| legs with a tick slot inside the window | the grid table above, from an uncommitted script | 70 |
+| legs with a recorded close after the freeze | `clv_2026-12-17.json` joined to the receipts | **58** |
+
+The grid table is a **capacity** projection: it says a snapshot *would* have been
+taken at one of the configured slots. It does not say one was. Twelve legs had a
+slot land inside the window and produced no recorded close, so the readable
+population is 58, and that is the n behind σ_m = 0.027356.
+
+Per lane, capacity today against recorded today: nba 14 → **8**, nhl 11 → **7**,
+nfl 2 → 2. The gap is not confined to one lane and is not explained by tick
+geometry, which is why the "first thing to check" section above remains open.
+
+Consequence for the lane gate (`n_lane ≥ 30 measurable legs`): **no lane qualifies
+today under either reading** — recorded peaks at ncaa_w 12, capacity peaks at nba
+14. The gate is unmet, not nearly met. Lanerows would first become possible for a
+US lane under the five-twin grid, where nba reaches 33 of 33.
+
+Verify the recorded column:
+
+    python3 scripts/clv_report.py --populations localdata/_backfill/clv_2026-12-17.json --receipts localdata
+
+The global σ over the 86 legs with no observation after the freeze is exactly
+0.000000, which is the signature of a close taken from the freeze row itself
+(`clv = frozen / close − 1 = 0`). A join that had mis-keyed legs would show
+nonzero values in that bucket; it does not.

@@ -67,3 +67,24 @@ def test_the_correction_cites_receipts_not_subtraction():
     _, below = _split()
     assert "read off the receipts' result field" in below
     assert "not inferred" in below
+
+
+def test_the_measurable_column_is_recorded_not_projected():
+    _, below = _split()
+    assert "capacity" in below and "recorded" in below
+    assert "Twelve legs had a" in below, "the gap between 70 and 58 is stated"
+    assert "**58**" in below
+    assert "nba 14 → **8**" in below
+
+
+def test_the_lane_gate_is_reported_as_unmet_under_both_readings():
+    _, below = _split()
+    assert "no lane qualifies" in below
+    assert "ncaa_w 12" in below and "nba 14" in below
+
+
+def test_the_exactly_zero_bucket_is_the_evidence_for_the_join():
+    _, below = _split()
+    assert "0.000000" in below
+    assert "mis-keyed" in below
+    assert "signature of a close taken from the freeze row" in below
