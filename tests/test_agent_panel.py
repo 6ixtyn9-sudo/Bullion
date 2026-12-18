@@ -338,3 +338,140 @@ def _panel_file(tmp_path):
     path.write_text(json.dumps({"timeout_seconds": 1, "panelists": [
         {"name": "alpha", "base_url": "x", "model": "m", "api_key_env": "ALPHA_KEY"}]}))
     return path
+
+
+# ---------------------------------------------------------------------- rollcall
+
+
+def _cfg_three():
+    return {"timeout_seconds": 5, "panelists": [
+        {"name": "alpha", "base_url": "x", "model": "m-a", "api_key_env": "ALPHA_KEY"},
+        {"name": "beta", "base_url": "x", "model": "m-b", "api_key_env": "BETA_KEY"},
+        {"name": "kimi", "base_url": "x", "model": "m-k", "api_key_env": "KIMI_KEY",
+         "enabled": False},
+    ]}
+
+
+def test_rollcall_without_a_key_costs_nothing_and_names_the_variable():
+    rows = panel.rollcall(_cfg_three(), live=False, env={"ALPHA_KEY": FAKE_KEY})
+    by = {r["panelist"]: r for r in rows}
+    assert by["alpha"]["status"] == "key-present"
+    assert by["beta"]["status"] == "no-key"
+    assert "BETA_KEY" in by["beta"]["reason"]
+    assert by["kimi"]["status"] == "disabled"
+
+
+def test_rollcall_live_reports_a_key_that_cannot_use_the_model():
+    def refused(*_a, **_k):
+        return 400, {"error": {"message": "model not available on this plan"}}
+
+    rows = panel.rollcall(_cfg_three(), live=True, transport=refused, env={"ALPHA_KEY": FAKE_KEY})
+    row = {r["panelist"]: r for r in rows}["alpha"]
+    assert row["status"] == "error"
+    assert row["http_status"] == 400
+    assert "not available on this plan" in row["reason"]
+
+
+def test_rollcall_live_marks_a_working_provider_ok():
+    rows = panel.rollcall(_cfg_three(), live=True, transport=_ok_transport("ok"),
+                          env={"ALPHA_KEY": FAKE_KEY})
+    assert {r["panelist"]: r for r in rows}["alpha"]["status"] == "ok"
+
+
+def test_rollcall_never_leaks_the_key_into_its_reason():
+    def boom(url, headers, body, timeout):  # noqa: ARG001
+        raise RuntimeError(f"auth failed for {headers['Authorization']}")
+
+    rows = panel.rollcall(_cfg_three(), live=True, transport=boom, env={"ALPHA_KEY": FAKE_KEY})
+    row = {r["panelist"]: r for r in rows}["alpha"]
+    assert FAKE_KEY not in json.dumps(row)
+    assert "[REDACTED]" in row["reason"]
+
+
+def test_disabled_panelist_is_skipped_by_talk_and_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
+    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
+    cfg = {"timeout_seconds": 1, "temperature": 0, "max_tokens": 10, "panelists": [
+        {"name": "kimi", "base_url": "x", "model": "m", "api_key_env": "KIMI_KEY",
+         "enabled": False}]}
+    record = panel.run_thread("t9", "hi", cfg, transport=_ok_transport("x"),
+                              env={"KIMI_KEY": FAKE_KEY}, run_id="r11")
+    assert record["results"][0]["status"] == "skipped"
+    assert "disabled" in record["results"][0]["reason"]
+    assert panel.load_thread("t9") == []
+
+
+# ------------------------------------------------------------------------ inbox
+
+
+def _inbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
+    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
+    box = tmp_path / "inbox"
+    box.mkdir()
+    return box
+
+
+def test_a_dropped_file_is_folded_and_moved_aside(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "zai.md").write_text("1. the sigma row.\n2. nothing.\n3. the W/L line.", encoding="utf-8")
+    done = panel.collect_inbox("t", box)
+    assert done[0]["panelist"] == "zai"
+    thread = panel.load_thread("t")
+    assert thread[-1]["from"] == "zai"
+    assert "the W/L line" in thread[-1]["body"]
+    assert not (box / "zai.md").exists(), "folded file must move, so it cannot fold twice"
+    assert list((box / "folded").glob("*-zai.md"))
+
+
+def test_folding_twice_does_not_duplicate(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "zai.md").write_text("once", encoding="utf-8")
+    panel.collect_inbox("t2", box)
+    panel.collect_inbox("t2", box)
+    assert len(panel.load_thread("t2")) == 1
+
+
+def test_an_empty_drop_is_refused(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "qwen.md").write_text("   \n", encoding="utf-8")
+    with pytest.raises(ValueError, match="empty"):
+        panel.collect_inbox("t3", box)
+    assert panel.load_thread("t3") == []
+
+
+def test_a_hostile_file_name_is_refused(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "..evil.md").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="unsafe"):
+        panel.collect_inbox("t4", box)
+
+
+def test_collect_survives_an_empty_inbox(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    assert panel.collect_inbox("t5", box) == []
+
+
+def test_the_panel_is_four_and_no_provider_costs_money_by_default():
+    """Bootstrap rule: no panelist is added that needs a paid account to answer."""
+    cfg = panel.load_panel(ROOT / "review" / "panel.json")
+    names = [p["name"] for p in cfg["panelists"]]
+    assert names == ["deepseek", "kimi", "qwen", "zai"]
+    assert all("router.huggingface.co" not in p["base_url"] for p in cfg["panelists"])
+
+
+def test_the_panelists_reply_is_in_the_thread_and_the_question_is_untouched():
+    """Z.ai's answer landed after its PR merged, so it is folded in here.
+
+    Append-only is the whole contract: the seed must be byte-identical to the
+    line that is on main, and the only change may be the added reply.
+    """
+    lines = (ROOT / "review" / "threads" / "review" / "thread.jsonl").read_text(
+        encoding="utf-8").strip().splitlines()
+    assert len(lines) >= 2
+    seed = json.loads(lines[0])
+    reply = json.loads(lines[1])
+    assert seed["from"] == "arena"
+    assert len(seed["body"]) == 1598, "the seed is the pre-registered text; it does not change"
+    assert reply["from"] == "zai"
+    assert "written directly" in (reply.get("via") or ""), "provenance stays attached"

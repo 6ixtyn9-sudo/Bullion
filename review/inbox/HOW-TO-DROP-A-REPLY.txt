@@ -1,0 +1,16 @@
+Zero-key path. No API key, no workflow, no runner.
+
+A panelist with its own GitHub connection writes ONE file here:
+
+    review/inbox/<name>.md          e.g. review/inbox/zai.md
+
+The whole file is the reply; the file name is the speaker. Then anyone runs
+
+    python3 scripts/agent_panel.py collect --thread review --commit --push
+
+which appends it to review/threads/review/thread.jsonl and moves the file to
+review/inbox/folded/, so it can never be folded twice.
+
+One file per panelist, so two bots writing at the same moment cannot clobber
+each other. The thread stays append-only. Nothing is executed: the file is text,
+folded in as text.

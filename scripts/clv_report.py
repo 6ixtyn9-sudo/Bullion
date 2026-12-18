@@ -90,6 +90,115 @@ def _fmt(value, digits: int = 4) -> str:
     return f"{value:.{digits}f}"
 
 
+def freeze_times(localdata) -> dict:
+    """(game, market, selection) -> the instant the price was frozen.
+
+    The receipts carry it as ``price_evidence.observed_utc``; the CLV evidence
+    file did not until this change. Joining the two is what makes the
+    measurable-population sigma reproducible rather than asserted, and the join
+    is only needed for rows captured before ``frozen_utc`` was carried.
+    """
+    import glob
+
+    out: dict = {}
+    for path in sorted(glob.glob(str(Path(localdata) / "*" / "auto_tickets_*.json"))):
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        legs = []
+        for single in payload.get("singles") or []:
+            legs += single.get("legs") or []
+        legs += payload.get("candidate_pool") or []
+        for leg in legs:
+            evidence = leg.get("price_evidence") or {}
+            key = (str(leg.get("game_id")), leg.get("market"), leg.get("selection"))
+            if evidence.get("observed_utc") and key not in out:
+                out[key] = evidence["observed_utc"]
+    return out
+
+
+def population_rows(legs: list, freeze: dict | None = None) -> list:
+    """sigma over each population a reader might mean, with its n.
+
+    The protocol's sigma row says "from the accruing series" without naming a
+    population, and the two readings differ by a factor of two. Printing all of
+    them side by side, each with its own n, is the only way that argument ends:
+    not a verdict in prose, three numbers a reader can recompute.
+
+    ``observable`` is None for rows captured before the freeze timestamp was
+    carried, and those legs cannot be sorted -- so the population that needs it
+    reports UNMEASURED rather than silently folding them in.
+    """
+    import statistics as st
+
+    def sigma(xs):
+        return f"{st.stdev(xs):.6f}" if len(xs) > 1 else "n/a"
+
+    def mean(xs):
+        return f"{st.fmean(xs):+.6f}" if xs else "n/a"
+
+    allc = [leg["clv"] for leg in legs if leg.get("clv") is not None]
+    movers = [x for x in allc if abs(x) > 1e-9]
+    def observable_of(leg):
+        if leg.get("observable") is not None:
+            return leg["observable"]
+        if not freeze or leg.get("close_utc") is None:
+            return None
+        key = (str(leg.get("game_id")), leg.get("market"), leg.get("selection"))
+        frozen = freeze.get(key)
+        if frozen is None:
+            return None
+        return str(leg["close_utc"]) > str(frozen)
+
+    flags = [observable_of(leg) for leg in legs]
+    knowable = any(f is not None for f in flags)
+    observed = [leg["clv"] for leg, f in zip(legs, flags)
+                if f is True and leg.get("clv") is not None]
+    unobserved = [leg["clv"] for leg, f in zip(legs, flags)
+                  if f is False and leg.get("clv") is not None]
+
+    rows = [
+        ("all entries as stored", allc),
+        ("movers only", movers),
+    ]
+    if knowable:
+        rows += [("observable (quote after freeze)", observed),
+                 ("not observable (close is the freeze row)", unobserved)]
+
+    out = []
+    for label, xs in rows:
+        row = {"population": label, "n": len(xs), "sigma": sigma(xs), "mean": mean(xs)}
+        if len(xs) > 1 and max(xs) - min(xs) == 0:
+            row["why"] = ("every leg is exactly the same value: these are structural "
+                          "zeros, not a quiet market")
+        out.append(row)
+    if not knowable:
+        out.append({"population": "observable (quote after freeze)", "n": 0,
+                    "sigma": "UNMEASURED", "mean": "UNMEASURED",
+                    "why": "no frozen_utc in these rows; captured before it was carried"})
+    return out
+
+
+def print_populations(path, localdata=None) -> int:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    legs = payload.get("legs") or []
+    freeze = freeze_times(localdata) if localdata else None
+    print(f"evidence: {path}  ({len(legs)} legs, captured {payload.get('captured_utc')})")
+    print()
+    head = f"{'population':<44}{'n':>5}{'sigma':>12}{'mean':>12}"
+    print(head)
+    print("-" * len(head))
+    for row in population_rows(legs, freeze):
+        print(f"{row['population']:<44}{row['n']:>5}{row['sigma']:>12}{row['mean']:>12}")
+        if row.get("why"):
+            print(f"    {row['why']}")
+    print()
+    print("Refusing to prefer one of these. The protocol names no population for")
+    print("sigma, and a number chosen after seeing it is not a pre-registration.")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db", default=str(REPO / "localdata" / "bullion.db"))
@@ -100,6 +209,16 @@ def main(argv=None) -> int:
         help="Comma list. Default: every lane with receipts.",
     )
     ap.add_argument("--json", action="store_true", help="Machine-readable output.")
+    ap.add_argument(
+        "--receipts",
+        default="",
+        help="Where to look for the freeze instant when the evidence file lacks it.",
+    )
+    ap.add_argument(
+        "--populations",
+        default="",
+        help="Read a committed clv_<day>.json and print sigma per population. No warehouse.",
+    )
     ap.add_argument("--detail", action="store_true", help="Include per-leg rows on stdout.")
     ap.add_argument(
         "--out",
@@ -112,6 +231,9 @@ def main(argv=None) -> int:
         help="Print only; leave nothing on the tree (a local look).",
     )
     args = ap.parse_args(argv)
+
+    if args.populations:
+        return print_populations(args.populations, args.receipts or args.localdata)
 
     db_path = Path(args.db)
     if not db_path.exists():

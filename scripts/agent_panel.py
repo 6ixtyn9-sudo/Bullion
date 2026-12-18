@@ -214,6 +214,10 @@ def run_thread(
         name = panelist["name"]
         if only and name not in only:
             continue
+        if not panelist.get("enabled", True):
+            results.append({"panelist": name, "status": "skipped",
+                            "reason": "disabled in review/panel.json"})
+            continue
         key = env.get(panelist["api_key_env"])
         if not key:
             results.append({"panelist": name, "status": "skipped",
@@ -329,6 +333,12 @@ def run_panel(
     for panelist in cfg["panelists"]:
         name = panelist["name"]
         if only and name not in only:
+            continue
+        if not panelist.get("enabled", True):
+            record["results"].append(
+                {"panelist": name, "model": panelist.get("model"), "status": "skipped",
+                 "reason": "disabled in review/panel.json"}
+            )
             continue
         key_var = panelist["api_key_env"]
         key = env.get(key_var)
@@ -493,6 +503,118 @@ def score_run(brief: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
                        "passes": passes, "elapsed_s": entry.get("elapsed_s")})
     return {"brief_id": brief["brief_id"], "run_id": record.get("run_id"),
             "prompt_sha256_16": record.get("prompt_sha256_16"), "scores": scored}
+
+
+# ------------------------------------------------------------------------- inbox
+#
+# The zero-key path. A panelist with its own GitHub connection does not need an
+# API key, a runner or a workflow: it drops a file in review/inbox/ and this
+# folds the file into the thread. One file per panelist means two bots writing
+# at once cannot clobber each other, and the thread stays append-only.
+
+INBOX_DIR = REVIEW_DIR / "inbox"
+
+
+def collect_inbox(thread_id: str, inbox: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Fold every review/inbox/*.md into the thread, then move it aside."""
+    box = Path(inbox) if inbox else INBOX_DIR
+    if not box.exists():
+        return []
+    folded_dir = _assert_review_path(box / "folded")
+    done: List[Dict[str, Any]] = []
+    for path in sorted(box.glob("*.md")):
+        name = path.stem
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or ".." in name:
+            raise ValueError(f"unsafe inbox file name: {path.name}")
+        body = path.read_text(encoding="utf-8").strip()
+        if not body:
+            raise ValueError(f"{path.name} is empty; refusing to fold a blank reply")
+        message = append_message(thread_id, name, body, via="review/inbox")
+        folded_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        path.replace(folded_dir / f"{stamp}-{path.name}")
+        done.append({"panelist": name, "chars": len(body), "ts": message["ts"]})
+    return done
+
+
+# ---------------------------------------------------------------------- rollcall
+
+
+def rollcall(
+    cfg: Dict[str, Any],
+    *,
+    live: bool = False,
+    transport: Optional[Callable[..., Tuple[int, Dict[str, Any]]]] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: float = 60.0,
+) -> List[Dict[str, Any]]:
+    """Who is on the line right now.
+
+    Without ``live`` this only reads the environment, which costs nothing and
+    answers the common case: no key, not on the panel. With ``live`` it sends
+    each provider one eight-token request, which is the only way to learn that a
+    key exists but the account cannot use that model -- the failure that would
+    otherwise surface halfway through a round as a silently skipped panelist.
+    """
+    transport = transport or http_post_json
+    env = dict(os.environ if env is None else env)
+    rows: List[Dict[str, Any]] = []
+    for panelist in cfg["panelists"]:
+        row: Dict[str, Any] = {
+            "panelist": panelist["name"],
+            "model": panelist.get("model"),
+            "enabled": bool(panelist.get("enabled", True)),
+        }
+        if not row["enabled"]:
+            rows.append({**row, "status": "disabled"})
+            continue
+        key = env.get(panelist["api_key_env"])
+        if not key:
+            rows.append({**row, "status": "no-key",
+                         "reason": f"{panelist['api_key_env']} is unset"})
+            continue
+        if not live:
+            rows.append({**row, "status": "key-present"})
+            continue
+
+        body = {
+            "model": panelist["model"],
+            "messages": [{"role": "user", "content": "Reply with the single word: ok"}],
+            "max_tokens": 8,
+            "temperature": 0,
+        }
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+        started = time.monotonic()
+        try:
+            status, payload = transport(panelist["base_url"], headers, body, timeout)
+            text = _response_text(payload).strip()
+            elapsed = round(time.monotonic() - started, 1)
+            if status == 200 and text:
+                rows.append({**row, "status": "ok", "http_status": status,
+                             "elapsed_s": elapsed, "reply": text[:40]})
+            else:
+                err = payload.get("error") if isinstance(payload, dict) else None
+                rows.append({**row, "status": "error", "http_status": status,
+                             "elapsed_s": elapsed,
+                             "reason": scrub(json.dumps(err or {})[:300], [key])})
+        except Exception as exc:
+            rows.append({**row, "status": "error",
+                         "elapsed_s": round(time.monotonic() - started, 1),
+                         "reason": scrub(f"{type(exc).__name__}: {exc}", [key])[:300]})
+    return rows
+
+
+def render_rollcall(rows: Sequence[Dict[str, Any]]) -> str:
+    lines = [f"{'panelist':<12}{'status':<14}{'model':<30}detail", "-" * 86]
+    for row in rows:
+        detail = row.get("reason") or row.get("reply") or ""
+        if row.get("http_status"):
+            detail = f"HTTP {row['http_status']} · {row.get('elapsed_s')}s · {detail}"
+        lines.append(f"{row['panelist']:<12}{row['status']:<14}{str(row.get('model')):<30}{detail}")
+    live = [r for r in rows if r["status"] == "ok"]
+    lines.append("")
+    lines.append(f"{len(live)} of {len(rows)} answering right now")
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------------ reports
@@ -672,6 +794,35 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    done = collect_inbox(args.thread, Path(args.inbox) if args.inbox else None)
+    if not done:
+        print(f"inbox empty; nothing folded into {args.thread!r}")
+        return 0
+    for item in done:
+        print(f"folded {item['panelist']:<10} {item['chars']:>5} chars at {item['ts']}")
+    print(f"thread {args.thread!r} now holds {len(load_thread(args.thread))} message(s)")
+    if args.commit:
+        _git_commit(f"review(thread): fold inbox replies into {args.thread}")
+    if args.push:
+        _git_push()
+    return 0
+
+
+def cmd_rollcall(args: argparse.Namespace) -> int:
+    cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
+    if args.only:
+        cfg = {**cfg, "panelists": [p for p in cfg["panelists"] if p["name"] in args.only]}
+    rows = rollcall(cfg, live=args.live, timeout=args.timeout)
+    print(render_rollcall(rows))
+    if args.json:
+        path = _assert_review_path(Path(args.json))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+        print(f"written: {path}")
+    return 0
+
+
 def cmd_talk(args: argparse.Namespace) -> int:
     cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
     names = [p["name"] for p in cfg["panelists"]]
@@ -738,6 +889,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_show.add_argument("--thread", required=True)
     p_show.add_argument("--last", type=int, default=10)
     p_show.set_defaults(fn=cmd_show)
+
+    p_collect = sub.add_parser("collect", help="fold review/inbox/*.md into the thread")
+    p_collect.add_argument("--thread", required=True)
+    p_collect.add_argument("--inbox", default=None)
+    p_collect.add_argument("--commit", action="store_true")
+    p_collect.add_argument("--push", action="store_true")
+    p_collect.set_defaults(fn=cmd_collect)
+
+    p_roll = sub.add_parser("rollcall", help="who is on the line right now")
+    p_roll.add_argument("--panel", default=None)
+    p_roll.add_argument("--live", action="store_true",
+                        help="send one eight-token request to each provider that has a key")
+    p_roll.add_argument("--json", default=None, help="write the table as JSON to this path")
+    p_roll.add_argument("--timeout", type=float, default=60.0)
+    p_roll.add_argument("--only", nargs="+", default=None, help="subset of panelists")
+    p_roll.set_defaults(fn=cmd_rollcall)
 
     p_talk = sub.add_parser("talk", help="send the thread to the panel and append replies")
     p_talk.add_argument("--thread", required=True)
