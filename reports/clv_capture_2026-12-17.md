@@ -300,3 +300,41 @@ The global σ over the 86 legs with no observation after the freeze is exactly
 0.000000, which is the signature of a close taken from the freeze row itself
 (`clv = frozen / close − 1 = 0`). A join that had mis-keyed legs would show
 nonzero values in that bucket; it does not.
+
+### 2026-12-18 — correction: the block above quoted the wrong capacity row
+
+The block immediately above compares 58 recorded legs against a capacity of 70.
+Seventy is the "10 slots + the 3 capture ticks" row — **a configuration that is not
+running**. The dispatcher section earlier in this file says so plainly: the
+deployed cron fires twice an hour across fourteen hours, which is a superset of
+the "+ all 10 slot twins" row, and that row measured **125 / 144 (87 %)**. The
+78 % row stopped describing the deployment when the second minute was added.
+
+So the right comparison is 58 recorded against 125 possible — a gap of **67 legs,
+not 12** — and the correction makes the finding larger, not smaller:
+
+| reading | n | reproducible from the repo |
+|---|---|---|
+| recorded close after freeze | 58 | yes, one command |
+| capacity, "10 slots + 3 ticks" | 70 | no — uncommitted script, and not deployed |
+| capacity, "+ all 10 slot twins" (deployed) | 125 | no — same uncommitted script |
+
+Three consequences, in order of how much they change:
+
+1. **The five-twin lever is spent.** Those fires already run. `tick_audit.py`
+   reads each `:46` dispatch as `off-grid (+31 min)`, which is the guarantee from
+   PR #130, not a fault. No workflow file and no cron change can add observations
+   that the schedule is already asking for.
+2. **The deficit is in the capture path, not the schedule.** All 144 legs carry a
+   median of 11 warehouse snapshots and `book_matched = true`, in both the
+   recorded and the unrecorded group. Legs with eleven quotes on file and a close
+   equal to their freeze row are not short of data; the close selection is
+   stopping at the freeze. That is `tickets.latest_quotes` / `clv.leg_clv`, and it
+   is the open item the "first thing to check" section named.
+3. **The gate result is unchanged.** Recorded legs still peak at ncaa_w 12 against
+   a threshold of 30, so no lane row can be claimed today, and the answer for the
+   22nd does not move.
+
+The recorded column remains the only number here a reader can reproduce:
+
+    python3 scripts/clv_report.py --populations localdata/_backfill/clv_2026-12-17.json --receipts localdata

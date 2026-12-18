@@ -88,3 +88,24 @@ def test_the_exactly_zero_bucket_is_the_evidence_for_the_join():
     assert "0.000000" in below
     assert "mis-keyed" in below
     assert "signature of a close taken from the freeze row" in below
+
+
+def test_the_capacity_correction_names_the_deployed_row():
+    """70 was the wrong row; the dispatcher runs a superset of the 125 row."""
+    _, below = _split()
+    assert "wrong capacity row" in below
+    assert "125 / 144 (87 %)" in below
+    assert "67 legs" in below
+    assert "not deployed" in below
+
+
+def test_the_correction_says_the_scheduling_lever_is_spent():
+    _, below = _split()
+    assert "five-twin lever is spent" in below
+    assert "capture path, not the schedule" in below
+    assert "latest_quotes" in below
+
+
+def test_the_gate_answer_survives_the_correction():
+    _, below = _split()
+    assert "ncaa_w 12" in below and "threshold of 30" in below
