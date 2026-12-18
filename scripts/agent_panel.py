@@ -605,12 +605,12 @@ def rollcall(
 
 
 def render_rollcall(rows: Sequence[Dict[str, Any]]) -> str:
-    lines = [f"{'panelist':<10}{'status':<14}{'model':<22}detail", "-" * 78]
+    lines = [f"{'panelist':<12}{'status':<14}{'model':<30}detail", "-" * 86]
     for row in rows:
         detail = row.get("reason") or row.get("reply") or ""
         if row.get("http_status"):
             detail = f"HTTP {row['http_status']} · {row.get('elapsed_s')}s · {detail}"
-        lines.append(f"{row['panelist']:<10}{row['status']:<14}{str(row.get('model')):<22}{detail}")
+        lines.append(f"{row['panelist']:<12}{row['status']:<14}{str(row.get('model')):<30}{detail}")
     live = [r for r in rows if r["status"] == "ok"]
     lines.append("")
     lines.append(f"{len(live)} of {len(rows)} answering right now")
