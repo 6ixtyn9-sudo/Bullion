@@ -113,3 +113,20 @@ def test_a_population_of_identical_zeros_says_what_it_is():
     legs = [_leg(0.0) for _ in range(5)]
     rows = {r["population"]: r for r in clv_report.population_rows(legs)}
     assert "structural zeros" in rows["all entries as stored"]["why"]
+
+
+def test_the_printer_states_which_stdev_it_used():
+    """0.027356 is ddof=1. A reader recomputing with numpy's default gets 0.027120."""
+    import contextlib
+    import io
+
+
+    path = ROOT / "localdata" / "_backfill" / "clv_2026-12-17.json"
+    if not path.exists():
+        return
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        clv_report.print_populations(path)
+    out = buf.getvalue()
+    assert "ddof=1" in out
+    assert "0.9 %" in out
