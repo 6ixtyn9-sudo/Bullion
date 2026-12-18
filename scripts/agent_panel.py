@@ -811,6 +811,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
 def cmd_rollcall(args: argparse.Namespace) -> int:
     cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
+    if args.only:
+        cfg = {**cfg, "panelists": [p for p in cfg["panelists"] if p["name"] in args.only]}
     rows = rollcall(cfg, live=args.live, timeout=args.timeout)
     print(render_rollcall(rows))
     if args.json:
@@ -901,6 +903,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="send one eight-token request to each provider that has a key")
     p_roll.add_argument("--json", default=None, help="write the table as JSON to this path")
     p_roll.add_argument("--timeout", type=float, default=60.0)
+    p_roll.add_argument("--only", nargs="+", default=None, help="subset of panelists")
     p_roll.set_defaults(fn=cmd_rollcall)
 
     p_talk = sub.add_parser("talk", help="send the thread to the panel and append replies")

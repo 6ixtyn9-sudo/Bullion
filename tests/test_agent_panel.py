@@ -450,3 +450,11 @@ def test_a_hostile_file_name_is_refused(tmp_path, monkeypatch):
 def test_collect_survives_an_empty_inbox(tmp_path, monkeypatch):
     box = _inbox(tmp_path, monkeypatch)
     assert panel.collect_inbox("t5", box) == []
+
+
+def test_huggingface_is_a_panelist_on_the_router():
+    cfg = panel.load_panel(ROOT / "review" / "panel.json")
+    hf = next(p for p in cfg["panelists"] if p["name"] == "huggingface")
+    assert hf["base_url"] == "https://router.huggingface.co/v1/chat/completions"
+    assert hf["api_key_env"] == "HF_TOKEN"
+    assert hf.get("enabled") is True
