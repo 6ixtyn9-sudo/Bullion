@@ -399,3 +399,54 @@ def test_disabled_panelist_is_skipped_by_talk_and_named(tmp_path, monkeypatch):
     assert record["results"][0]["status"] == "skipped"
     assert "disabled" in record["results"][0]["reason"]
     assert panel.load_thread("t9") == []
+
+
+# ------------------------------------------------------------------------ inbox
+
+
+def _inbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(panel, "REVIEW_DIR", tmp_path)
+    monkeypatch.setattr(panel, "THREAD_DIR", tmp_path / "threads")
+    box = tmp_path / "inbox"
+    box.mkdir()
+    return box
+
+
+def test_a_dropped_file_is_folded_and_moved_aside(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "zai.md").write_text("1. the sigma row.\n2. nothing.\n3. the W/L line.", encoding="utf-8")
+    done = panel.collect_inbox("t", box)
+    assert done[0]["panelist"] == "zai"
+    thread = panel.load_thread("t")
+    assert thread[-1]["from"] == "zai"
+    assert "the W/L line" in thread[-1]["body"]
+    assert not (box / "zai.md").exists(), "folded file must move, so it cannot fold twice"
+    assert list((box / "folded").glob("*-zai.md"))
+
+
+def test_folding_twice_does_not_duplicate(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "zai.md").write_text("once", encoding="utf-8")
+    panel.collect_inbox("t2", box)
+    panel.collect_inbox("t2", box)
+    assert len(panel.load_thread("t2")) == 1
+
+
+def test_an_empty_drop_is_refused(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "qwen.md").write_text("   \n", encoding="utf-8")
+    with pytest.raises(ValueError, match="empty"):
+        panel.collect_inbox("t3", box)
+    assert panel.load_thread("t3") == []
+
+
+def test_a_hostile_file_name_is_refused(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    (box / "..evil.md").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="unsafe"):
+        panel.collect_inbox("t4", box)
+
+
+def test_collect_survives_an_empty_inbox(tmp_path, monkeypatch):
+    box = _inbox(tmp_path, monkeypatch)
+    assert panel.collect_inbox("t5", box) == []

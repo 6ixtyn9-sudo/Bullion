@@ -505,6 +505,38 @@ def score_run(brief: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
             "prompt_sha256_16": record.get("prompt_sha256_16"), "scores": scored}
 
 
+# ------------------------------------------------------------------------- inbox
+#
+# The zero-key path. A panelist with its own GitHub connection does not need an
+# API key, a runner or a workflow: it drops a file in review/inbox/ and this
+# folds the file into the thread. One file per panelist means two bots writing
+# at once cannot clobber each other, and the thread stays append-only.
+
+INBOX_DIR = REVIEW_DIR / "inbox"
+
+
+def collect_inbox(thread_id: str, inbox: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Fold every review/inbox/*.md into the thread, then move it aside."""
+    box = Path(inbox) if inbox else INBOX_DIR
+    if not box.exists():
+        return []
+    folded_dir = _assert_review_path(box / "folded")
+    done: List[Dict[str, Any]] = []
+    for path in sorted(box.glob("*.md")):
+        name = path.stem
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or ".." in name:
+            raise ValueError(f"unsafe inbox file name: {path.name}")
+        body = path.read_text(encoding="utf-8").strip()
+        if not body:
+            raise ValueError(f"{path.name} is empty; refusing to fold a blank reply")
+        message = append_message(thread_id, name, body, via="review/inbox")
+        folded_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        path.replace(folded_dir / f"{stamp}-{path.name}")
+        done.append({"panelist": name, "chars": len(body), "ts": message["ts"]})
+    return done
+
+
 # ---------------------------------------------------------------------- rollcall
 
 
@@ -762,6 +794,21 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    done = collect_inbox(args.thread, Path(args.inbox) if args.inbox else None)
+    if not done:
+        print(f"inbox empty; nothing folded into {args.thread!r}")
+        return 0
+    for item in done:
+        print(f"folded {item['panelist']:<10} {item['chars']:>5} chars at {item['ts']}")
+    print(f"thread {args.thread!r} now holds {len(load_thread(args.thread))} message(s)")
+    if args.commit:
+        _git_commit(f"review(thread): fold inbox replies into {args.thread}")
+    if args.push:
+        _git_push()
+    return 0
+
+
 def cmd_rollcall(args: argparse.Namespace) -> int:
     cfg = load_panel(Path(args.panel) if args.panel else PANEL_JSON)
     rows = rollcall(cfg, live=args.live, timeout=args.timeout)
@@ -840,6 +887,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_show.add_argument("--thread", required=True)
     p_show.add_argument("--last", type=int, default=10)
     p_show.set_defaults(fn=cmd_show)
+
+    p_collect = sub.add_parser("collect", help="fold review/inbox/*.md into the thread")
+    p_collect.add_argument("--thread", required=True)
+    p_collect.add_argument("--inbox", default=None)
+    p_collect.add_argument("--commit", action="store_true")
+    p_collect.add_argument("--push", action="store_true")
+    p_collect.set_defaults(fn=cmd_collect)
 
     p_roll = sub.add_parser("rollcall", help="who is on the line right now")
     p_roll.add_argument("--panel", default=None)
