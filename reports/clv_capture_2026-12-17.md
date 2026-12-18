@@ -129,14 +129,34 @@ boundary of what the numbers license.
 
 ### What is running
 
-Five capture-only dispatches at 17:46, 19:46, 21:46, 22:46, 23:46 UTC, outside
-the slot grid, entered on cron-job.org as `46 0-1,19,21,23 * * *` (SAST) with
-`client_payload.scheduled_for = %cjo:unixtime%`. They record quotes and cannot
-move a freeze: `record_quotes` runs at `runner.py:787`, the write-once lock check
-at 1377, the cutoff evaluation at 1391. In `scripts/tick_audit.py` they read
-**`off-grid (+31 min)`** and never satisfy a slot — that is the guarantee from
-PR #130, not a fault. Slotless capture heartbeats (01:16Z/03:16Z/05:16Z) read
-`unscheduled`.
+One cron-job.org line, because that service gates the console at one expression
+per job:
+
+```
+16,46 0-1,3,5,7-8,12,14,16-17,19,21-23 * * *
+```
+
+Set to **SAST** (cron-job.org defaults a job to the account's zone; the API
+reference lists `schedule.timezone` default `UTC`, so the zone must be set
+explicitly). Cron cannot vary minutes by hour, so both minutes apply to every
+listed hour: 14 hours × 2 = 28 dispatches a day, at UTC hours 22, 23, 01, 03, 05,
+06, 10, 12, 14, 15, 17, 19, 20, 21, minute 16 and minute 46.
+
+The five late twins named in the table above — 17:46, 19:46, 21:46, 22:46, 23:46
+UTC — are in that set, and so are twins of every other slot. **The deployed set is
+therefore a superset of the "+ all 10 slot twins" row**, which measured 125/144
+(87 %); the 78 % row no longer describes what runs. Read 87 % as the floor, not
+the estimate, and note that the four remaining fires (01:46, 03:46, 05:46, 20:46)
+can only add legs that had no observation in an otherwise empty freeze-to-tip gap.
+
+Every dispatch carries `client_payload.scheduled_for = %cjo:unixtime%`. All of
+them record quotes and none can move a freeze: `record_quotes` runs at
+`runner.py:787`, the write-once lock check at 1377, the cutoff evaluation at 1391.
+In `scripts/tick_audit.py` a `:46` dispatch reads **`off-grid (+31 min)`** and
+never satisfies a slot — that is the guarantee from PR #130, not a fault, and the
+line is suppressed when the slot it twins lands on its own. Slotless capture
+heartbeats (01:16Z/03:16Z/05:16Z) read `unscheduled`; so do the 20:16Z and 01:46Z
+fires, which sit on no grid position at all.
 
 ### Pre-registered read — fixed before the data arrives
 
