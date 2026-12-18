@@ -15,28 +15,32 @@
       "base_url": "https://api.deepseek.com/v1/chat/completions",
       "model": "deepseek-chat",
       "api_key_env": "DEEPSEEK_API_KEY",
-      "note": "MIT weights, fastest first token, cheapest per question of the four."
+      "note": "MIT weights, fastest first token, cheapest per question of the four.",
+      "enabled": true
     },
     {
       "name": "kimi",
       "base_url": "https://api.moonshot.ai/v1/chat/completions",
       "model": "kimi-k3.1-pro",
       "api_key_env": "MOONSHOT_API_KEY",
-      "note": "Best coding agent of the four; slowest to first token, so the timeout matters."
+      "note": "Not available on this account: Kimi Code runs on a paid membership that is separate from the API, so there is no key to send. Flip enabled to true when there is one; until then a round names it as disabled instead of silently missing from the answers.",
+      "enabled": false
     },
     {
       "name": "qwen",
       "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
       "model": "qwen4-max",
       "api_key_env": "DASHSCOPE_API_KEY",
-      "note": "Verbose by default; verbose answers score no better, which is the point."
+      "note": "Verbose by default; verbose answers score no better, which is the point.",
+      "enabled": true
     },
     {
       "name": "zai",
       "base_url": "https://api.z.ai/api/paas/v4/chat/completions",
       "model": "glm-5.3",
       "api_key_env": "ZAI_API_KEY",
-      "note": "Incumbent. Kept in the panel so its score is measured on the same brief."
+      "note": "Incumbent. Kept in the panel so its score is measured on the same brief.",
+      "enabled": true
     }
   ]
 }
