@@ -33,7 +33,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.replay import (  # noqa: E402
-    LOW_SAMPLE_DAYS,
     ReplaySpec,
     VALID_RANKING_METRICS,
     check_parity,
@@ -340,6 +339,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         report["parity"] = parity
         if not args.json:
             print(f"\n[PARITY] checked={parity['checked']} matched={parity['matched']} mismatched={parity['mismatched']} vacuous={parity['vacuous']}")
+            for d in parity.get("declined", []):
+                print(f"  DECLINED {d['date']} {d['lane']}: {d['reason']}"
+                      f" (a rebuild would have made {d['rebuild_would_have']} position(s);"
+                      f" declining is a decision, not a price mismatch)")
             for m in parity.get("mismatches", []):
                 print(f"  MISMATCH {m['date']} {m['lane']}: expected={m['expected']} rebuilt={m['rebuilt']}")
 

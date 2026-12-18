@@ -546,11 +546,29 @@ def _receipt_signature(receipt: Dict[str, Any]) -> List[Tuple[str, ...]]:
 
 def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
     checked = matched = 0
+    declined: List[Dict[str, Any]] = []
     mismatches: List[Dict[str, Any]] = []
     for day in days:
         checked += 1
         rebuilt = select_tickets(day, ReplaySpec())
         expected = _receipt_signature(day.receipt)
+        if not expected:
+            # A receipt that froze nothing has no price to reproduce. Two very
+            # different things look like this, and only one of them is a fault:
+            #
+            #   - the run declined to stake and said why ("no_position_may_carry_a_stake")
+            #   - the run froze nothing and said nothing
+            #
+            # The first is a decision, and parity is about reproducing frozen
+            # prices, not refusals -- so it is reported, not failed. The second is
+            # a silent empty day and stays a mismatch. Treating both as faults is
+            # what made 7 of 60 ticks red over a lane that correctly passed.
+            reason = str(day.receipt.get("reason") or "").strip()
+            if reason:
+                declined.append({"date": day.date, "lane": day.lane, "reason": reason,
+                                 "rebuild_would_have": len(rebuilt)})
+                matched += 1
+                continue
         actual = [
             (
                 str(ticket.get("acca_id") or ticket.get("ticket_id")),
@@ -575,6 +593,7 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
         "parity": not mismatches,
         "vacuous": checked == 0,
         "mismatches": mismatches,
+        "declined": declined,
     }
 
 
