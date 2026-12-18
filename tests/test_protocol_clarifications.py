@@ -81,8 +81,9 @@ def test_the_measurable_block_compares_against_the_deployed_row():
 def test_the_block_says_the_scheduling_lever_is_already_pulled():
     _, below = _split()
     assert "twin lever is already pulled" in below
-    assert "capture path" in below
-    assert "latest_quotes" in below
+    assert "capture path, not the selection" in below
+    assert "clv.py:263" in below, "names where the bound actually is"
+    assert "0 of 86" in below, "whole-game capture, not one market"
 
 
 def test_no_superseded_capacity_row_is_left_standing():

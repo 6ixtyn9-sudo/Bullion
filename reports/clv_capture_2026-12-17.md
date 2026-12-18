@@ -291,12 +291,15 @@ So the gap is **67 legs**, and it is not a scheduling gap:
    reads each `:46` dispatch as `off-grid (+31 min)` by design (PR #130). No
    workflow file and no cron edit adds an observation the schedule is already
    requesting.
-2. **The deficit is in the capture path.** All 144 legs carry a median of 11
-   warehouse snapshots and `book_matched = true` — in the recorded group and the
-   unrecorded group alike. A leg with eleven quotes on file whose close equals
-   its freeze row is not short of data: the close selection stops at the freeze.
-   That is `tickets.latest_quotes` / `clv.leg_clv`, which is the open item the
-   "first thing to check" section names.
+2. **The deficit is in the capture path, not the selection.** All 144 legs carry
+   a median of 11 warehouse snapshots and `book_matched = true` — in the recorded
+   group and the unrecorded group alike. `clv.leg_clv` caps nothing at the freeze:
+   its only bound is `observed_utc < tip` (`src/bullion/clv.py:263`), and it
+   reports the newest pre-tip quote that exists. A leg whose close equals its
+   freeze row therefore has no post-freeze quote to select, which is a capture
+   gap, not a selection bug. The stronger form: no stuck leg anywhere shares a
+   game with a recorded one — 0 of 86 — so the whole game's capture stops, not
+   one market's.
 3. **The gate answer is unmoved.** Recorded legs peak at ncaa_w 12 against a
    threshold of 30, so no lane row can be claimed on the 22nd, from either
    reading.
