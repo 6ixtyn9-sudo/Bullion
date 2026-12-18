@@ -118,52 +118,6 @@ def freeze_times(localdata) -> dict:
     return out
 
 
-def is_observable(leg: dict, freeze: dict | None) -> bool | None:
-    """True when the newest recorded quote is later than the freeze row.
-
-    Rows that already carry ``observable`` (the field ``LegCLV.to_dict`` writes)
-    are taken as they stand; the receipts join is only needed for evidence files
-    captured before ``frozen_utc`` was carried. ``None`` means the leg cannot be
-    classified, not that it failed to move.
-    """
-    if leg.get("observable") is not None:
-        return leg["observable"]
-    if not freeze or leg.get("close_utc") is None:
-        return None
-    key = (str(leg.get("game_id")), leg.get("market"), leg.get("selection"))
-    frozen = freeze.get(key)
-    if frozen is None:
-        return None
-    return str(leg["close_utc"]) > str(frozen)
-
-
-def _print_recorded_by_lane(legs: list, freeze: dict, gate_n) -> None:
-    """The gate counts recorded observations per lane, not settled legs.
-
-    Without this block the gate figure (ncaa_w 12 against a threshold of 30 on
-    the 2026-12-17 capture) is asserted in prose while the command the prose
-    names prints no such row -- the exact gap the capacity note fell into. The
-    threshold comes from the evidence file's own ``gate_n``, so the gate
-    comparison is recomputable from the same command that prints the sigmas.
-    """
-    counts: dict[str, list[int]] = {}
-    for leg in legs:
-        lane = str(leg.get("league") or "?")
-        slot = counts.setdefault(lane, [0, 0])
-        slot[0] += 1
-        if is_observable(leg, freeze) is True:
-            slot[1] += 1
-    print("recorded close after the freeze, by lane -- what the lane gate counts:")
-    for lane, (total, recorded) in sorted(counts.items()):
-        print(f"    {lane:<16}{recorded:>5} of {total:<4}")
-    if gate_n is not None:
-        best_lane, best = max(counts.items(), key=lambda item: item[1][1])
-        print(
-            f"    gate needs {gate_n} recorded per lane; best lane today: "
-            f"{best_lane} {best[1]}"
-        )
-
-
 def population_rows(legs: list, freeze: dict | None = None) -> list:
     """sigma over each population a reader might mean, with its n.
 
@@ -186,7 +140,18 @@ def population_rows(legs: list, freeze: dict | None = None) -> list:
 
     allc = [leg["clv"] for leg in legs if leg.get("clv") is not None]
     movers = [x for x in allc if abs(x) > 1e-9]
-    flags = [is_observable(leg, freeze) for leg in legs]
+    def observable_of(leg):
+        if leg.get("observable") is not None:
+            return leg["observable"]
+        if not freeze or leg.get("close_utc") is None:
+            return None
+        key = (str(leg.get("game_id")), leg.get("market"), leg.get("selection"))
+        frozen = freeze.get(key)
+        if frozen is None:
+            return None
+        return str(leg["close_utc"]) > str(frozen)
+
+    flags = [observable_of(leg) for leg in legs]
     knowable = any(f is not None for f in flags)
     observed = [leg["clv"] for leg, f in zip(legs, flags)
                 if f is True and leg.get("clv") is not None]
@@ -229,9 +194,6 @@ def print_populations(path, localdata=None) -> int:
         if row.get("why"):
             print(f"    {row['why']}")
     print()
-    if freeze:
-        _print_recorded_by_lane(legs, freeze, payload.get("gate_n"))
-        print()
     print("sigma is the sample stdev (ddof=1) -- what statistics.stdev returns and")
     print("what the t(G-1) criticals assume. ddof=0, numpy's default, is 0.9 % smaller")
     print("at n=58; a reader who recomputes without the command lands there instead.")
