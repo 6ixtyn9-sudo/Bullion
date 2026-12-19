@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
+    card_league_split,
     card_opportunity_cost,
     card_report,
     check_parity,
@@ -47,6 +48,8 @@ from bullion.replay import (  # noqa: E402
     replay,
     replay_autobet,
 )
+
+from bullion.models import SOCCER_LEAGUES  # noqa: E402
 
 VALID_KEYS = {
     "legs",
@@ -256,6 +259,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet", action="store_true", help="replay Bullion Autobet (cross-league 4-freeze 25%% daily_pct) instead of per-lane")
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
+    parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
     parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
     args = parser.parse_args(argv)
 
@@ -346,7 +350,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
-    if args.card or args.oppcost:
+    if args.card or args.oppcost or args.split:
         # The card was the one betting surface with no harness: --parity and
         # --dial replay lane receipts, so the composed card could be quoted but
         # never checked. Measure it on the lane metric (mean log growth per
@@ -436,6 +440,68 @@ def main(argv: Optional[List[str]] = None) -> int:
                         " the card chooses from."
                     )
                 print(f"[OPPCOST] {cost.get('low_sample_flag')}")
+        if args.split:
+            if args.split.strip().lower() == "soccer":
+                leagues = list(SOCCER_LEAGUES)
+                group_label = f"soccer ({len(leagues)} football lanes)"
+            else:
+                leagues = [part.strip() for part in args.split.split(",") if part.strip()]
+                group_label = ", ".join(leagues)
+            split = card_league_split(localdata, leagues)
+            report["split"] = split
+            if not args.json:
+                print(f"\n[SPLIT] does the card do better on days that carry {group_label}?")
+                if not split.get("days_with"):
+                    print(f"  {split.get('verdict')}")
+                else:
+                    print(f"  {'arm':<20}{'days':>5}{'tickets':>8}{'W-L':>9}{'staked':>10}{'ROI':>9}{'mean/day':>10}")
+                    for label, key in (("day carried it", "with_group"), ("day did not", "without_group")):
+                        arm = split["summary"][key]
+                        if not arm["days"]:
+                            print(f"  {label:<20}{0:>5}   (no settled bet-day)")
+                            continue
+                        print(
+                            f"  {label:<20}{arm['days']:>5}{arm['tickets']:>8}"
+                            f"{str(arm['wins']) + '-' + str(arm['losses']):>9}"
+                            f"{arm['stake']:>9.2f}u{arm['roi']:>+9.1%}{arm['mean_daily_roi']:>+10.1%}"
+                        )
+                    within = split["within_day"]
+                    car, oth = within["carrying"], within["same_day_other"]
+                    print(
+                        f"  same {within['days']} day(s): tickets carrying it {car['tickets']} "
+                        f"{car['wins']}-{car['losses']} {car['profit']:+.2f}u on {car['stake']:.2f}u "
+                        f"({car['roi']:+.1%}) vs the card's other tickets there {oth['tickets']} "
+                        f"{oth['wins']}-{oth['losses']} {oth['profit']:+.2f}u ({oth['roi']:+.1%})"
+                    )
+                    cf = split["counterfactual"]
+                    banks = cf["banks"]
+                    print(
+                        f"  counterfactual: delete it from the pool -> profit {cf['with_group_profit']:+.2f}u"
+                        f" becomes {cf['without_group_profit']:+.2f}u (delta {cf['delta_profit']:+.2f}u);"
+                        f" model bank {banks['model']['with_group']:.2f} -> {banks['model']['without_group']:.2f};"
+                        f" banker {banks['banker']['with_group']:.2f} -> {banks['banker']['without_group']:.2f}"
+                    )
+                    if cf["per_day"]:
+                        worst = max(cf["per_day"], key=lambda row: abs(row["delta"]))
+                        if cf["delta_profit"]:
+                            share = worst["delta"] / cf["delta_profit"]
+                            print(
+                                f"  the delta lives on {worst['date']}: {worst['delta']:+.2f}u of"
+                                f" {cf['delta_profit']:+.2f}u ({share:.0%})"
+                            )
+                    legs = split.get("legs") or {}
+                    ing, oth_l = legs.get("in_group") or {}, legs.get("other") or {}
+                    if ing.get("legs"):
+                        print(
+                            f"  legs: {ing['legs']} staked legs from it {ing['flat_roi']:+.1%} flat"
+                            f" ({ing['hit_rate']:.0%} hit) vs {oth_l['legs']} others"
+                            f" {oth_l['flat_roi']:+.1%} flat ({oth_l['hit_rate']:.0%} hit)"
+                        )
+                    print(
+                        "  reading: the day buckets are an observation, not identification — the same"
+                        " days can be good for every ticket. The counterfactual is the marginal value."
+                    )
+                print(f"[SPLIT] {split.get('verdict')} {split.get('low_sample_flag') or ''}".rstrip())
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0

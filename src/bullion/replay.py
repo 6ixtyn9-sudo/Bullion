@@ -1588,6 +1588,239 @@ def card_opportunity_cost(
     }
 
 
+def _day_bucket(
+    record: Sequence[Dict[str, Any]], leagues: frozenset
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Split settled bet-days by whether any ticket carried a leg from ``leagues``."""
+    with_group: List[Dict[str, Any]] = []
+    without_group: List[Dict[str, Any]] = []
+    for row in record:
+        tickets = [t for card in (row.get("cards") or {}).values() for t in card.get("tickets") or []]
+        settled = [t for t in tickets if t.get("profit") is not None]
+        if not settled:
+            continue  # an open day is unknown, and an empty day is not evidence
+        carrying = [t for t in settled if any(_leg_league(leg) in leagues for leg in t.get("legs") or [])]
+        profit = sum(float(t.get("profit") or 0.0) for t in settled)
+        stake = sum(float(t.get("stake") or 0.0) for t in settled)
+        entry = {
+            "date": str(row.get("date")),
+            "tickets": len(settled),
+            "tickets_carrying": len(carrying),
+            "wins": sum(1 for t in settled if float(t.get("profit") or 0.0) > 0.0),
+            "losses": sum(1 for t in settled if float(t.get("profit") or 0.0) <= 0.0),
+            "profit": round(profit, 4),
+            "stake": round(stake, 4),
+            "roi": round(profit / stake, 6) if stake else None,
+            "carrying_profit": round(sum(float(t.get("profit") or 0.0) for t in carrying), 4),
+        }
+        (with_group if carrying else without_group).append(entry)
+    return with_group, without_group
+
+
+def _leg_league(leg: Dict[str, Any]) -> str:
+    return str(leg.get("league") or "").lower()
+
+
+def _bucket_summary(days: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    tickets = sum(day["tickets"] for day in days)
+    profit = sum(day["profit"] for day in days)
+    stake = sum(day["stake"] for day in days)
+    daily = [day["roi"] for day in days if day["roi"] is not None]
+    return {
+        "days": len(days),
+        "tickets": tickets,
+        "wins": sum(day["wins"] for day in days),
+        "losses": sum(day["losses"] for day in days),
+        "profit": round(profit, 4),
+        "stake": round(stake, 4),
+        "roi": round(profit / stake, 6) if stake else None,
+        "mean_daily_roi": round(sum(daily) / len(daily), 6) if daily else None,
+        "best_day": max(days, key=lambda day: day["profit"])["date"] if days else None,
+        "worst_day": min(days, key=lambda day: day["profit"])["date"] if days else None,
+    }
+
+
+def card_league_split(
+    localdata: Path,
+    leagues: Sequence[str] = (),
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+) -> Dict[str, Any]:
+    """Did the card do better on days it carried a given group of leagues?
+
+    The desk observation is "days with soccer on the card performed better than
+    days without", which is checkable and is also three days wide. This reports
+    the observation at the level it was made (bet-day buckets), then separates
+    the two reasons it can be true:
+
+    * ``within_day`` — on the SAME days, tickets carrying a group leg against
+      tickets that did not. Day quality cancels; composition does not.
+    * ``counterfactual`` — the same card replayed with those leagues deleted
+      from the frozen pool. That is the marginal value of the group, and it is
+      the only one of the three that can say the group *caused* anything.
+
+    A big bucket gap with a small counterfactual delta means the good days were
+    good for the whole card, not because of the group.
+    """
+    group = frozenset(str(league).lower() for league in leagues)
+    if not group:
+        return {
+            "mode": "card_split",
+            "leagues": [],
+            "verdict": "no league group named; nothing to split",
+        }
+    mod = _autobet_module()
+    base_rule = rule or mod.Rule()
+    baseline = replay_autobet(
+        Path(localdata), base_rule, starting_bank=starting_bank, stake_frac=stake_frac
+    )
+    record = baseline.get("record") or []
+    with_group, without_group = _day_bucket(record, group)
+
+    # on the group days only, split by whether the ticket carried a group leg:
+    # the day's conditions are held fixed, so the difference is composition
+    group_dates = {day["date"] for day in with_group}
+    carrying, not_carrying = [], []
+    for row in record:
+        if str(row.get("date")) not in group_dates:
+            continue
+        for card in (row.get("cards") or {}).values():
+            for ticket in card.get("tickets") or []:
+                if ticket.get("profit") is None:
+                    continue
+                target = carrying if any(_leg_league(leg) in group for leg in ticket.get("legs") or []) else not_carrying
+                target.append(ticket)
+    within = {}
+    for name, tickets in (("carrying", carrying), ("same_day_other", not_carrying)):
+        stake = sum(float(t.get("stake") or 0.0) for t in tickets)
+        profit = sum(float(t.get("profit") or 0.0) for t in tickets)
+        within[name] = {
+            "tickets": len(tickets),
+            "wins": sum(1 for t in tickets if float(t.get("profit") or 0.0) > 0.0),
+            "losses": sum(1 for t in tickets if float(t.get("profit") or 0.0) <= 0.0),
+            "profit": round(profit, 4),
+            "stake": round(stake, 4),
+            "roi": round(profit / stake, 6) if stake else None,
+        }
+
+    # counterfactual: delete the group from the pool and replay the same recipe
+    pool, _implausible = mod.load_pool(Path(localdata), base_rule)
+    without_pool = {
+        date: [leg for leg in legs if _leg_league(leg) not in group]
+        for date, legs in pool.items()
+    }
+    counter_record = mod.walk_forward(
+        without_pool, base_rule, starting_bank=starting_bank, stake_frac=stake_frac
+    )
+    base_profit = sum(
+        float(t.get("profit") or 0.0)
+        for row in record
+        for card in (row.get("cards") or {}).values()
+        for t in card.get("tickets") or []
+        if t.get("profit") is not None
+    )
+    counter_profit = sum(
+        float(t.get("profit") or 0.0)
+        for row in counter_record
+        for card in (row.get("cards") or {}).values()
+        for t in card.get("tickets") or []
+        if t.get("profit") is not None
+    )
+    per_day = []
+    for row, alt in zip(record, counter_record):
+        got = sum(
+            float(t.get("profit") or 0.0)
+            for card in (row.get("cards") or {}).values()
+            for t in card.get("tickets") or []
+            if t.get("profit") is not None
+        )
+        alt_got = sum(
+            float(t.get("profit") or 0.0)
+            for card in (alt.get("cards") or {}).values()
+            for t in card.get("tickets") or []
+            if t.get("profit") is not None
+        )
+        per_day.append(
+            {
+                "date": str(row.get("date")),
+                "with_group": round(got, 4),
+                "without_group": round(alt_got, 4),
+                "delta": round(got - alt_got, 4),
+            }
+        )
+    base_bank = (record[-1].get("banks") or {}) if record else {}
+    counter_bank = (counter_record[-1].get("banks") or {}) if counter_record else {}
+    banks = {
+        key: {
+            "with_group": round(float(base_bank.get(key) or starting_bank), 4),
+            "without_group": round(float(counter_bank.get(key) or starting_bank), 4),
+        }
+        for key in ("edge", "model", "banker")
+    }
+
+    # leg ledger: staked legs from the group against every other staked leg
+    in_group: List[Dict[str, Any]] = []
+    others: List[Dict[str, Any]] = []
+    for row in record:
+        for card in (row.get("cards") or {}).values():
+            for ticket in card.get("tickets") or []:
+                for leg in ticket.get("legs") or []:
+                    if leg.get("grade") is None:
+                        continue
+                    (in_group if _leg_league(leg) in group else others).append(leg)
+    leg_ledger = {}
+    for name, legs in (("in_group", in_group), ("other", others)):
+        wins = sum(1 for leg in legs if float(leg["grade"]) > 0.0)
+        flat = sum(
+            (float(leg["price"]) - 1.0) if float(leg["grade"]) > 0.0 else -1.0 for leg in legs
+        )
+        leg_ledger[name] = {
+            "legs": len(legs),
+            "wins": wins,
+            "losses": len(legs) - wins,
+            "flat_profit": round(flat, 4),
+            "flat_roi": round(flat / len(legs), 6) if legs else None,
+            "hit_rate": round(wins / len(legs), 4) if legs else None,
+        }
+
+    thin = min(len(with_group), len(without_group))
+    return {
+        "mode": "card_split",
+        "leagues": sorted(group),
+        "days_with": with_group,
+        "days_without": without_group,
+        "summary": {
+            "with_group": _bucket_summary(with_group),
+            "without_group": _bucket_summary(without_group),
+        },
+        "within_day": {"days": len(group_dates), **within},
+        "counterfactual": {
+            "with_group_profit": round(base_profit, 4),
+            "without_group_profit": round(counter_profit, 4),
+            "delta_profit": round(base_profit - counter_profit, 4),
+            "banks": banks,
+            "per_day": per_day,
+            "settled_days": len(per_day),
+        },
+        "legs": leg_ledger,
+        "verdict": (
+            "no settled bet-day carried this group; nothing to compare"
+            if not with_group
+            else f"observed on {len(with_group)} day(s) against {len(without_group)} without"
+        ),
+        "low_sample": thin < LOW_SAMPLE_DAYS,
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]" if thin < LOW_SAMPLE_DAYS else "sample >= 30 days per arm"
+        ),
+        "note": (
+            "a day bucket is not identification: the same days can be good for every ticket. "
+            "the counterfactual is the marginal value of the group, and it is paired by day"
+        ),
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,
