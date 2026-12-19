@@ -123,3 +123,93 @@ def test_card_ranks_below_its_best_lane() -> None:
             best_lane, best = lane, growth
     assert best_lane is not None
     assert all_card["mean_log_growth_per_day"] < best
+
+
+# --- opportunity cost ------------------------------------------------------
+# "Opportunity cost" is the kind of number that is easy to assert and hard to
+# check, so the instrument states its definition and these tests pin each part
+# of it: the pairing, the no-op refusal, the capacity counters, the leg ledger.
+
+from bullion.replay import (  # noqa: E402
+    _bootstrap_mean,
+    _card_daily_growth,
+    card_opportunity_cost,
+)
+
+
+def test_daily_growth_treats_open_tickets_as_unknown_not_flat() -> None:
+    series = [
+        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0),
+        ("2026-12-13", 0.0, 0.0, 0, 3, 0, 0),
+        ("2026-12-14", -5.0, 25.0, 1, 0, 0, 1),
+    ]
+    growth = _card_daily_growth(series, starting_bank=100.0)
+    assert growth["2026-12-12"] == pytest.approx(0.09531018, abs=1e-8)
+    assert growth["2026-12-13"] is None
+    # the pending day does not move the bank: 110 -> 105, not 100 -> 95
+    assert growth["2026-12-14"] == pytest.approx(-0.04652002, abs=1e-8)
+
+
+def test_bootstrap_reports_nothing_for_identical_arms() -> None:
+    out = _bootstrap_mean([0.0, 0.0, 0.0], iterations=200, seed=1)
+    assert out["mean"] == 0.0
+    assert out["p_positive"] == 0.0  # callers must decide this is a no-op
+    assert out["ci95"] == [0.0, 0.0]
+    assert _bootstrap_mean([], iterations=10, seed=1)["n"] == 0
+
+
+def test_bootstrap_ci_brackets_the_observed_mean() -> None:
+    diffs = [0.01, 0.02, -0.01, 0.03, 0.0, 0.02, 0.01, -0.02]
+    out = _bootstrap_mean(diffs, iterations=2000, seed=7)
+    lo, hi = out["ci95"]
+    assert lo < out["mean"] < hi
+    assert out["n"] == len(diffs)
+
+
+def test_opportunity_cost_pairs_every_variant_and_names_no_ops() -> None:
+    report = card_opportunity_cost(ROOT / "localdata", iterations=300)
+    assert report["mode"] == "card_oppcost"
+    variants = report["rule_variants"]
+    assert {row["rule_change"] for row in variants} >= {"league cap off (max_per_league 1->5)"}
+    verdicts = {
+        "no settled day in common",
+        "no-op: the relaxed rule keeps the same book",
+        "not distinguishable from zero at this n",
+        "costs growth",
+        "protects growth",
+    }
+    for row in variants:
+        assert row["verdict"] in verdicts
+        assert row["paired_days"] >= 0
+        if row["verdict"] == "no-op: the relaxed rule keeps the same book":
+            assert row["mean_daily_log_growth_diff"] == 0.0
+            assert row["p_variant_better"] is None  # no p on an arm that is the same arm
+        elif row["verdict"] != "no settled day in common":
+            assert row["ci95"] and len(row["ci95"]) == 2
+            assert row["ci95"][0] <= row["ci95"][1]
+
+
+def test_opportunity_cost_capacity_and_leg_ledger() -> None:
+    report = card_opportunity_cost(ROOT / "localdata", iterations=200)
+    dep = report["deployment"]
+    assert dep["tickets"] == report["baseline"]["tickets"]
+    assert 0.0 < dep["slot_fill"] <= 1.0
+    assert 0.0 < dep["budget_used"] <= 1.0
+    assert dep["budget_staked"] <= dep["budget_offered"]
+    legs = report["legs"]
+    staked, passed = legs["staked"], legs["passed"]
+    assert staked["legs"] > 0 and passed["legs"] > 0
+    for bucket in (staked, passed):
+        assert bucket["flat_staked"] == bucket["legs"]
+        assert -1.0 <= bucket["flat_roi"] <= 10.0
+        assert 0.0 <= bucket["hit_rate"] <= 1.0
+    # staked and passed are disjoint by construction: one leg lands in one bucket
+    assert staked["wins"] + passed["wins"] <= staked["legs"] + passed["legs"]
+
+
+def test_opportunity_cost_baseline_matches_card_report() -> None:
+    """One card, two instruments, one answer: opportunity cost is measured off --card."""
+    report = card_opportunity_cost(ROOT / "localdata", iterations=200)
+    card = card_report(ROOT / "localdata")["cards"]["all"]
+    assert report["baseline"]["tickets"] == card["tickets"]
+    assert report["baseline"]["final_bank"] == pytest.approx(card["final_bank"], abs=1e-6)

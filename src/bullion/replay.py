@@ -993,21 +993,14 @@ def compare_variants(
             "reason": "no day has settled tickets under both variants",
             "comparable_days": comparable,
         }
-    rng = random.Random(seed)
-    means: List[float] = []
-    count = len(diffs)
-    for _ in range(iterations):
-        sample = [diffs[rng.randrange(count)] for _ in range(count)]
-        means.append(sum(sample) / count)
-    means.sort()
-    observed = sum(diffs) / count
+    boot = _bootstrap_mean(diffs, iterations=iterations, seed=seed)
     return {
         "status": "ok",
         "comparable_days": comparable,
         "settled_days": len(diffs),
-        "mean_daily_log_growth_diff": round(observed, 8),
-        "ci95": [round(means[int(0.025 * iterations)], 8), round(means[int(0.975 * iterations) - 1], 8)],
-        "p_a_better": round(sum(1 for value in means if value > 0) / iterations, 4),
+        "mean_daily_log_growth_diff": boot["mean"],
+        "ci95": boot["ci95"],
+        "p_a_better": boot["p_positive"],
         "low_sample": len(diffs) < LOW_SAMPLE_DAYS,
         "low_sample_flag": "[LOW SAMPLE: n < 30]" if len(diffs) < LOW_SAMPLE_DAYS else "sample >= 30 settled bet-days",
         "note": "paired day-block bootstrap; identical tickets are refused before resampling",
@@ -1038,6 +1031,34 @@ def _day_growth(
     return math.log(max((bank + profit) / bank, 1e-9))
 
 
+_AUTOBET_MODULE: Any = None
+
+
+def _autobet_module() -> Any:
+    """Load scripts/bullion_autobet.py in place, once.
+
+    The card lives in a script, not the package, and replaying it must run the
+    card's own code rather than a copy of the recipe. Importing it by path keeps
+    the harness stdlib-only and avoids the circular import (bullion_autobet
+    imports load_evidence from this module). Cached because every card
+    measurement — parity, opportunity cost, each rule variant — needs it.
+    """
+    global _AUTOBET_MODULE
+    if _AUTOBET_MODULE is not None:
+        return _AUTOBET_MODULE
+    import importlib.util
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    spec_path = root / "scripts" / "bullion_autobet.py"
+    spec = importlib.util.spec_from_file_location("bullion_autobet_replay", spec_path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["bullion_autobet_replay"] = mod
+    spec.loader.exec_module(mod)  # type: ignore
+    _AUTOBET_MODULE = mod
+    return mod
+
+
 def replay_autobet(
     localdata: Path,
     rule=None,
@@ -1051,23 +1072,10 @@ def replay_autobet(
     PAPER_BANK_UNITS and daily_pct staking. Returns a harness-ready report with
     per-card banks, wins/losses, flat vs 25%% wealth. No new state file.
     """
-    # lazy import avoids circular (bullion_autobet imports load_evidence from this module)
-    import sys
-    from pathlib import Path as _Path
-
-    # import autobet module via importlib to keep stdlib-only
-    import importlib.util
-
-    root = _Path(__file__).resolve().parents[2]
-    spec_path = root / "scripts" / "bullion_autobet.py"
-    spec = importlib.util.spec_from_file_location("bullion_autobet_replay", spec_path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["bullion_autobet_replay"] = mod
-    spec.loader.exec_module(mod)  # type: ignore
-
+    mod = _autobet_module()
     Rule = mod.Rule
     r = rule or Rule()
-    pool, implausible = mod.load_pool(_Path(localdata), r)
+    pool, implausible = mod.load_pool(Path(localdata), r)
     if not pool:
         return {
             "mode": "autobet",
@@ -1145,7 +1153,7 @@ def replay_autobet(
 
 def _card_day_series(
     record: Sequence[Dict[str, Any]], key: str
-) -> List[Tuple[str, float, float, int, int]]:
+) -> List[Tuple[str, float, float, int, int, int, int]]:
     """(date, settled profit, settled stake, settled n, pending n) for one card.
 
     ``profit`` is returned in the card's own staked units, which is what the
@@ -1303,6 +1311,280 @@ def card_report(
         "note": "paper replay only; not a forecast of future returns",
         "low_sample": bool((cards.get("all") or {}).get("low_sample", True)),
         "low_sample_flag": (cards.get("all") or {}).get("low_sample_flag"),
+    }
+
+
+# One rule relaxed at a time, everything else held. Each is a knob the card
+# actually reads, so the comparison is the recipe against itself and not the
+# harness against a rewritten card.
+CARD_RULE_VARIANTS: Tuple[Tuple[str, Dict[str, Any]], ...] = (
+    ("league cap off (max_per_league 1->5)", {"max_per_league": 5}),
+    ("more tickets (per_freeze 3->6)", {"tickets_per_freeze": 6}),
+    ("odds floor off (min_leg_odds 1.30->1.00)", {"min_leg_odds": 1.00}),
+    ("combined cap off (5.0->20.0)", {"max_combined": 20.0}),
+    ("proven-lane legs 2->1", {"proven_lane_legs": 1}),
+    ("EV bar off (min_ev 2%->0%)", {"min_ev": 0.0}),
+)
+
+
+def _card_daily_growth(
+    series: Sequence[Tuple[str, float, float, int, int, int, int]],
+    *,
+    starting_bank: float,
+) -> Dict[str, Optional[float]]:
+    """date -> log growth for that bet-day, or None where the day has open tickets.
+
+    ``None`` means unknown, not flat: a day whose tickets have not settled
+    cannot be paired with anything, and treating it as a zero would pull every
+    comparison toward "no difference".
+    """
+    out: Dict[str, Optional[float]] = {}
+    bank = float(starting_bank)
+    for date, profit, _stake, n, pending, _won, _lost in series:
+        if pending:
+            out[date] = None
+            continue
+        if not n:
+            out[date] = 0.0  # bet no ticket that day: flat by construction
+            continue
+        out[date] = math.log(max((bank + profit) / bank, 1e-9))
+        bank += profit
+    return out
+
+
+def _bootstrap_mean(
+    diffs: Sequence[float], *, iterations: int, seed: int
+) -> Dict[str, Any]:
+    """Day-block bootstrap over paired differences, shareable by any comparison."""
+    count = len(diffs)
+    if not count:
+        return {"mean": None, "ci95": None, "p_positive": None, "n": 0}
+    rng = random.Random(seed)
+    means: List[float] = []
+    for _ in range(iterations):
+        sample = [diffs[rng.randrange(count)] for _ in range(count)]
+        means.append(sum(sample) / count)
+    means.sort()
+    return {
+        "mean": round(sum(diffs) / count, 8),
+        "ci95": [
+            round(means[int(0.025 * iterations)], 8),
+            round(means[int(0.975 * iterations) - 1], 8),
+        ],
+        "p_positive": round(sum(1 for value in means if value > 0.0) / iterations, 4),
+        "n": count,
+    }
+
+
+def _deployment(record: Sequence[Dict[str, Any]], rule: Any, stake_frac: float) -> Dict[str, Any]:
+    """How much of the card's own capacity it actually spent.
+
+    Two different kinds of unused capacity, kept apart because only one of them
+    is money: freeze slots it never filled (a ticket it could have placed) and
+    budget it never staked (a stake that sat idle). Neither is a loss — an
+    unplaced ticket cannot lose — but a card that uses a third of its slots is
+    being measured on a thinner book than its rules imply.
+    """
+    tickets = 0
+    slots = 0
+    offered = 0.0
+    staked = 0.0
+    days = 0
+    for row in record:
+        days += 1
+        n_freezes = len(row.get("freezes") or {}) or 0
+        bank_before = row.get("bank_before") or {}
+        for key in ("edge", "model", "banker"):
+            budget = bank_before.get(key)
+            if budget is None:
+                continue
+            offered += stake_frac * float(budget)  # the day's whole budget, per card
+            for ticket in (row.get("cards") or {}).get(key, {}).get("tickets") or []:
+                tickets += 1
+                staked += float(ticket.get("stake") or 0.0)
+            slots += n_freezes * int(getattr(rule, "tickets_per_freeze", 0) or 0)
+    return {
+        "days": days,
+        "tickets": tickets,
+        "freeze_slots": slots,
+        "slot_fill": round(tickets / slots, 4) if slots else None,
+        "budget_offered": round(offered, 4),
+        "budget_staked": round(staked, 4),
+        "budget_used": round(staked / offered, 4) if offered else None,
+    }
+
+
+def _leg_ledger(pool: Dict[str, List[Dict[str, Any]]], record: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Flat 1u-per-leg return of the legs the card staked against the legs it passed.
+
+    The passed legs are what the card's own selection declined on days it was
+    already allowed to bet — it is the selection opportunity cost as a number
+    rather than a claim. It is not a portfolio: 1u on every passed leg is
+    thousands of units at risk at once, and same-game legs are correlated. Read
+    it as the drift of the pool the card is choosing from, not as money left.
+    """
+    staked_ids = set()
+    for row in record:
+        for card in (row.get("cards") or {}).values():
+            for ticket in card.get("tickets") or []:
+                staked_ids.update(_leg_key(ticket))
+
+    ledger: Dict[str, Dict[str, Any]] = {
+        "staked": {"legs": 0, "wins": 0, "flat_staked": 0.0, "flat_profit": 0.0},
+        "passed": {"legs": 0, "wins": 0, "flat_staked": 0.0, "flat_profit": 0.0},
+    }
+    seen = set()
+    for legs in pool.values():
+        for leg in legs:
+            fid = str(leg.get("forecast_id") or "")
+            if not fid or fid in seen:
+                continue
+            seen.add(fid)
+            grade = leg.get("grade")
+            if grade is None:
+                continue
+            price = float(leg.get("price") or 0.0)
+            if price <= 0.0:
+                continue
+            bucket = ledger["staked" if fid in staked_ids else "passed"]
+            bucket["legs"] += 1
+            bucket["flat_staked"] += 1.0
+            if grade > 0.0:
+                bucket["wins"] += 1
+                bucket["flat_profit"] += price - 1.0
+            else:
+                bucket["flat_profit"] -= 1.0
+    for bucket in ledger.values():
+        bucket["flat_roi"] = (
+            round(bucket["flat_profit"] / bucket["flat_staked"], 6)
+            if bucket["flat_staked"]
+            else None
+        )
+        bucket["hit_rate"] = (
+            round(bucket["wins"] / bucket["legs"], 4) if bucket["legs"] else None
+        )
+        bucket["flat_profit"] = round(bucket["flat_profit"], 4)
+        bucket["flat_staked"] = round(bucket["flat_staked"], 4)
+    return ledger
+
+
+def _leg_key(ticket: Dict[str, Any]) -> List[str]:
+    """Stable identity for the legs on one ticket (the pool's own forecast ids)."""
+    return [str(leg.get("forecast_id") or "") for leg in (ticket.get("legs") or [])]
+
+
+def card_opportunity_cost(
+    localdata: Path,
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+    variants: Sequence[Tuple[str, Dict[str, Any]]] = CARD_RULE_VARIANTS,
+    iterations: int = 2000,
+    seed: int = 20261208,
+) -> Dict[str, Any]:
+    """What the Bullion card's own rules cost it, and what it leaves on the table.
+
+    "Opportunity cost" is defined here, because it is easy to assert and hard to
+    measure. Three readings, all from the card's own code path:
+
+    1. ``rule_variants`` — the card as it is against the same card with ONE rule
+       relaxed, same days, same staking, same pools. Paired per-day log-growth
+       difference with a day-block bootstrap. Positive means the rule is costing
+       growth; negative means it is protecting growth; a CI spanning zero means
+       unmeasured, which is not the same as free.
+    2. ``deployment`` — freeze slots filled and budget staked against budget
+       offered. Capacity the card never spent is the cost that is not a loss.
+    3. ``legs`` — flat 1u-per-leg return on the legs the card staked versus the
+       graded legs it passed, from the same pool.
+
+    Nothing here is a forecast: every number is what the frozen pools say the
+    card did, with n attached.
+    """
+    mod = _autobet_module()
+    base_rule = rule or mod.Rule()
+    baseline = replay_autobet(
+        Path(localdata), base_rule, starting_bank=starting_bank, stake_frac=stake_frac
+    )
+    base_record = baseline.get("record") or []
+    base_series = _card_day_series(base_record, "all")
+    base_growth = _card_daily_growth(base_series, starting_bank=starting_bank)
+    baseline_summary = _card_summary(base_series, starting_bank=starting_bank)
+
+    rows: List[Dict[str, Any]] = []
+    for label, overrides in variants:
+        variant_rule = type(base_rule)(**{**vars(base_rule), **overrides})
+        variant = replay_autobet(
+            Path(localdata), variant_rule, starting_bank=starting_bank, stake_frac=stake_frac
+        )
+        variant_series = _card_day_series(variant.get("record") or [], "all")
+        variant_summary = _card_summary(variant_series, starting_bank=starting_bank)
+        variant_growth = _card_daily_growth(variant_series, starting_bank=starting_bank)
+        diffs = [
+            variant_growth[date] - base_growth[date]
+            for date in sorted(set(base_growth) & set(variant_growth))
+            if base_growth[date] is not None and variant_growth[date] is not None
+        ]
+        stats = _bootstrap_mean(diffs, iterations=iterations, seed=seed)
+        if stats["n"] == 0:
+            verdict = "no settled day in common"
+        elif not any(abs(diff) > 1e-12 for diff in diffs):
+            verdict = "no-op: the relaxed rule keeps the same book"
+        elif stats["ci95"] is None or stats["ci95"][0] <= 0.0 <= stats["ci95"][1]:
+            verdict = "not distinguishable from zero at this n"
+        elif stats["mean"] > 0.0:
+            verdict = "costs growth"
+        else:
+            verdict = "protects growth"
+        rows.append(
+            {
+                "rule_change": label,
+                "overrides": dict(overrides),
+                "tickets": variant_summary["tickets"],
+                "settled": variant_summary["settled"],
+                "wins": variant_summary["wins"],
+                "losses": variant_summary["losses"],
+                "flat_roi": variant_summary["flat_roi"],
+                "final_bank": variant_summary["final_bank"],
+                "delta_tickets": variant_summary["tickets"] - baseline_summary["tickets"],
+                "delta_flat_roi": (
+                    None
+                    if variant_summary["flat_roi"] is None or baseline_summary["flat_roi"] is None
+                    else round(variant_summary["flat_roi"] - baseline_summary["flat_roi"], 6)
+                ),
+                "mean_daily_log_growth_diff": stats["mean"],
+                "ci95": stats["ci95"],
+                # a bootstrap over all-zero differences says nothing about which
+                # arm is better, so do not report a p for it
+                "p_variant_better": (
+                    None if not any(abs(diff) > 1e-12 for diff in diffs) else stats["p_positive"]
+                ),
+                "paired_days": stats["n"],
+                "verdict": verdict,
+            }
+        )
+
+    pool, _implausible = mod.load_pool(Path(localdata), base_rule)
+    ledger = _leg_ledger(pool, base_record)
+    paired = max((row["paired_days"] or 0) for row in rows) if rows else 0
+    return {
+        "mode": "card_oppcost",
+        "stake_mode": "daily_pct",
+        "stake_frac": stake_frac,
+        "starting_bank": starting_bank,
+        "baseline": baseline_summary,
+        "rule_variants": rows,
+        "deployment": _deployment(base_record, base_rule, stake_frac),
+        "legs": ledger,
+        "paired_days": paired,
+        "low_sample": paired < LOW_SAMPLE_DAYS,
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]" if paired < LOW_SAMPLE_DAYS else "sample >= 30 paired bet-days"
+        ),
+        "note": (
+            "paper replay of frozen pools; rule variants relax one knob at a time; "
+            "an unmeasured cost is not a zero cost"
+        ),
     }
 
 
