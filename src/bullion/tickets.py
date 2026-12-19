@@ -793,6 +793,12 @@ class GatePolicy:
     min_claimed_edge: Optional[float] = None
     #: Non-blocking audit threshold for ``p*O - 1``. ``None`` disables tagging.
     edge_flag_threshold: Optional[float] = EDGE_FLAG_THRESHOLD
+    #: Admit legs the lane's own gate refused (``acca_eligible`` false). Default
+    #: false: the lane's gate is the only admission with authority in
+    #: production. It exists so the harness can replay the book a refused leg
+    #: would have produced instead of only counting it, and it is never set by
+    #: a production caller — the refusal ledger prices these legs at -6.2% flat.
+    admit_refused: bool = False
     #: A model that cannot beat the devigged book price on the same fixtures is
     #: not calibrated, it is overconfident, so the paired Brier gates the lane.
     require_model_beats_book_brier: bool = True
@@ -1722,7 +1728,7 @@ def eligible_rows(
     """
     by_wager: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
     for row in rows:
-        if not (row.get("eligibility") or {}).get("acca_eligible"):
+        if not (row.get("eligibility") or {}).get("acca_eligible") and not policy.admit_refused:
             continue
         price = row_price(row)
         probability = _row_probability(row)

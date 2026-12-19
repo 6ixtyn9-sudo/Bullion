@@ -70,6 +70,7 @@ class ReplaySpec:
     min_combined_odds: Optional[float] = None
     max_combined_odds: Optional[float] = None
     ranking_metric: Optional[str] = None
+    admit_refused: Optional[bool] = None
     max_claimed_edge: Optional[float] = None
     min_claimed_edge: Optional[float] = None
     edge_flag_threshold: Optional[float] = None
@@ -403,6 +404,7 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
     rows = eligible_rows(
         pool,
         policy=GatePolicy(
+            admit_refused=bool(spec.admit_refused),
             min_leg_odds=limits["min_leg_odds"],
             max_leg_odds=limits["max_leg_odds"],
             brier_cap_2way=DEFAULT_BRIER_CAP_2WAY,
@@ -2089,6 +2091,7 @@ def card_ranking_sweep(
     stake_frac: float = 0.25,
     permutations: int = 40,
     grid: Sequence[Tuple[str, Sequence[Any]]] = FLOOR_CEILING_GRID,
+    admit: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Is the card's book a result, or an artefact of the order it was built in?
 
@@ -2113,12 +2116,16 @@ def card_ranking_sweep(
     # a candidate that changes one of them has to be given a pool built with it,
     # or the sweep would report "not binding" for a rule that was never applied.
     # Cached per (min_leg_odds, max_claimed_ev) so the common case still loads once.
-    pool_cache: Dict[Tuple[float, float], Dict[str, List[Dict[str, Any]]]] = {}
+    pool_cache: Dict[Tuple[float, float, Tuple[str, ...]], Dict[str, List[Dict[str, Any]]]] = {}
+
+    admitted = tuple(sorted(admit))
 
     def _pool_for(candidate: Any) -> Dict[str, List[Dict[str, Any]]]:
-        key = (float(candidate.min_leg_odds), float(candidate.max_claimed_ev))
+        key = (float(candidate.min_leg_odds), float(candidate.max_claimed_ev), admitted)
         if key not in pool_cache:
-            pool_cache[key], _ = mod.load_pool(Path(localdata), candidate)
+            pool_cache[key], _ = mod.load_pool(
+                Path(localdata), candidate, admit=set(admitted)
+            )
         return pool_cache[key]
 
     series_by_label: Dict[str, List[Tuple[str, float, float, int, int, int, int]]] = {}
@@ -2321,6 +2328,7 @@ def card_ranking_sweep(
     )
     return {
         "mode": "card_sweep",
+        "admit": list(admitted),
         "baseline": {
             "tickets": base_summary["tickets"],
             "flat_roi": base_summary["flat_roi"],
@@ -2357,12 +2365,127 @@ def card_ranking_sweep(
     }
 
 
+#: The pools the card could be handed. Production is the first: the lane gate's
+#: admission, untouched. The others add back the strata the card never sees, so
+#: an ordering that only works because it was never shown the bad legs can be
+#: caught doing it.
+PERMUTATION_ARMS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("production pool", ()),
+    ("+ refused by lane", ("refused_by_lane",)),
+    ("+ refused and below odds floor", ("refused_by_lane", "below_odds_floor")),
+)
+
+
+def card_permutation_report(
+    localdata: Path,
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+    permutations: int = 120,
+    arms: Sequence[Tuple[str, Sequence[str]]] = PERMUTATION_ARMS,
+    grid: Sequence[Tuple[str, Sequence[Any]]] = FLOOR_CEILING_GRID,
+) -> Dict[str, Any]:
+    """Every ordering, on every pool the card could be given, including the refused.
+
+    The ordering sweep measured one pool: the one the lane gate built. That pool
+    is a selection already — 2,640 legs were refused into it — so an ordering
+    that wins there may be winning because the bad prices were never on the
+    board. This runs the same orderings and the same seeded permutations against
+    wider pools, and reports each ordering's result under each arm, plus the
+    paired difference between arms for the same ordering.
+
+    "Every permutation" is a distribution here, not an enumeration: N seeded
+    shuffles per arm, reported with its spread and with the count of books that
+    beat production, because at this n the best of N is not a finding.
+    """
+    rows: List[Dict[str, Any]] = []
+    for label, admit in arms:
+        sweep = card_ranking_sweep(
+            Path(localdata),
+            rule,
+            starting_bank=starting_bank,
+            stake_frac=stake_frac,
+            permutations=permutations,
+            grid=grid,
+            admit=admit,
+        )
+        orderings = {row["label"]: row for row in sweep["rankings"]}
+        best = max(
+            (row for row in sweep["rankings"] if row["mean_log_growth_per_day"] is not None),
+            key=lambda row: row["mean_log_growth_per_day"],
+            default=None,
+        )
+        rows.append(
+            {
+                "arm": label,
+                "admit": list(admit),
+                "baseline": sweep["baseline"],
+                "orderings": sweep["rankings"],
+                "best_ordering": (best or {}).get("label"),
+                "barbell": orderings.get("barbell"),
+                "permutations": {
+                    key: value
+                    for key, value in sweep["permutations"].items()
+                    if key != "rows"
+                },
+                "totals": sweep["totals"],
+                "leaders": sweep["leaders"],
+            }
+        )
+
+    # paired by ordering: the same rule against a wider pool
+    comparison: List[Dict[str, Any]] = []
+    if len(rows) >= 2:
+        base_orderings = {row["label"]: row for row in rows[0]["orderings"]}
+        for row in rows[1:]:
+            for ordering in row["orderings"]:
+                before = base_orderings.get(ordering["label"])
+                if not before or before["mean_log_growth_per_day"] is None:
+                    continue
+                after = ordering["mean_log_growth_per_day"]
+                comparison.append(
+                    {
+                        "arm": row["arm"],
+                        "ordering": ordering["label"],
+                        "production_log_growth": before["mean_log_growth_per_day"],
+                        "arm_log_growth": after,
+                        "delta_log_growth": (
+                            None
+                            if after is None
+                            else round(after - before["mean_log_growth_per_day"], 8)
+                        ),
+                        "production_flat_roi": before["flat_roi"],
+                        "arm_flat_roi": ordering["flat_roi"],
+                        "production_tickets": before["tickets"],
+                        "arm_tickets": ordering["tickets"],
+                    }
+                )
+    comparison.sort(key=lambda cell: -(cell["delta_log_growth"] or -1e9))
+    return {
+        "mode": "card_permutations",
+        "permutations": permutations,
+        "arms": rows,
+        "comparison": comparison,
+        "low_sample": any((row["baseline"].get("tickets") or 0) and True for row in rows)
+        and bool(rows[0]["totals"]["distinct_books"] < LOW_SAMPLE_DAYS),
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]" if rows and rows[0]["totals"]["distinct_books"] else ""
+        ),
+        "note": (
+            "the production pool is itself a selection; an ordering is only measured once "
+            "it has been shown the legs the gate refused"
+        ),
+    }
+
+
 def lane_barbell_report(
     days: Sequence[DayEvidence],
     *,
     stake_mode: str = "daily_pct",
     stake_frac: float = 0.25,
     metric: str = "price_barbell",
+    include_admitted: bool = False,
 ) -> Dict[str, Any]:
     """Every lane under its own ranking and under a barbell, same days, same staking.
 
@@ -2387,11 +2510,35 @@ def lane_barbell_report(
     alt_staked: List[float] = []
     base_growth: List[float] = []
     alt_growth: List[float] = []
+    admitted_profit: List[float] = []
+    admitted_staked: List[float] = []
+    admitted_alt_profit: List[float] = []
+    admitted_alt_staked: List[float] = []
     for lane in lanes:
         base_spec = ReplaySpec(leagues=(lane,), stake_mode=stake_mode, stake_frac=stake_frac)
         alt_spec = replace(base_spec, ranking_metric=metric)
         base = replay(days, base_spec)
         alt = replay(days, alt_spec)
+        extra: Dict[str, Any] = {}
+        if include_admitted:
+            refused_spec = replace(base_spec, admit_refused=True)
+            refused_barbell = replace(refused_spec, ranking_metric=metric)
+            refused = replay(days, refused_spec)
+            refused_alt = replay(days, refused_barbell)
+            extra = {
+                "admitted_bank": round(float(refused["final_bank"]), 3),
+                "admitted_barbell_bank": round(float(refused_alt["final_bank"]), 3),
+                "admitted_flat_roi": refused["flat_roi"],
+                "admitted_barbell_flat_roi": refused_alt["flat_roi"],
+                "admitted_tickets": refused["tickets_settled"],
+                "admitted_barbell_tickets": refused_alt["tickets_settled"],
+                "admitted_log_growth": refused["mean_log_growth_per_day"],
+                "admitted_barbell_log_growth": refused_alt["mean_log_growth_per_day"],
+            }
+            admitted_profit.append(float(refused["flat_profit"]))
+            admitted_staked.append(float(refused["flat_staked"]))
+            admitted_alt_profit.append(float(refused_alt["flat_profit"]))
+            admitted_alt_staked.append(float(refused_alt["flat_staked"]))
         base_profit.append(float(base["flat_profit"]))
         base_staked.append(float(base["flat_staked"]))
         alt_profit.append(float(alt["flat_profit"]))
@@ -2413,6 +2560,7 @@ def lane_barbell_report(
                 "barbell_log_growth": alt["mean_log_growth_per_day"],
                 "base_max_dd": base["max_drawdown"],
                 "barbell_max_dd": alt["max_drawdown"],
+                **extra,
                 "identical": (
                     base["tickets_settled"] == alt["tickets_settled"]
                     and base["flat_profit"] == alt["flat_profit"]
@@ -2453,6 +2601,24 @@ def lane_barbell_report(
             "lanes_hurt": sum(1 for row in rows if row["delta_bank"] < -0.01),
             "lanes_identical": sum(1 for row in rows if row["identical"]),
             "pooled": pooled,
+            "admitted_pooled": (
+                {
+                    "flat_roi": round(sum(admitted_profit) / sum(admitted_staked), 6)
+                    if sum(admitted_staked)
+                    else None,
+                    "barbell_flat_roi": round(sum(admitted_alt_profit) / sum(admitted_alt_staked), 6)
+                    if sum(admitted_alt_staked)
+                    else None,
+                    "flat_staked": round(sum(admitted_staked), 3),
+                    "barbell_flat_staked": round(sum(admitted_alt_staked), 3),
+                    "bank_total": round(sum(row["admitted_bank"] for row in rows), 3),
+                    "barbell_bank_total": round(
+                        sum(row["admitted_barbell_bank"] for row in rows), 3
+                    ),
+                }
+                if include_admitted
+                else None
+            ),
         },
         "note": (
             "each lane is its own 100u paper bank, so banks are not comparable across lanes; "
