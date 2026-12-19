@@ -36,6 +36,7 @@ from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
     check_parity,
+    dial_census,
     compare_variants,
     kelly_sweep,
     load_evidence,
@@ -223,6 +224,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="rebuild receipts and diff; exits 1 on any mismatch (0 when there is no receipt to check)",
     )
+    parser.add_argument(
+        "--dial",
+        action="store_true",
+        help="grade the sizing dial on every leg it saw: refused vs staked, hit rate against break-even",
+    )
     parser.add_argument("--legs", type=int, default=None)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--min-leg-odds", type=float, default=None)
@@ -335,6 +341,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
+    if args.dial:
+        census = dial_census(days)
+        report["dial"] = census
+        if not args.json:
+            print("\n[DIAL] every leg the sizing authority saw, graded against its own price")
+            print(f"  {'group':<10}{'n':>6}{'won':>8}{'break-even':>12}{'gap':>9}{'z':>7}{'flat ROI':>10}")
+            for name, cell in (("refused", census["refused"]), ("staked", census["staked"])):
+                if not cell.get("n"):
+                    print(f"  {name:<10}{'0':>6}   (nothing settled)")
+                    continue
+                print(
+                    f"  {name:<10}{cell['n']:>6}{cell['won']:>8.1%}{cell['break_even']:>12.1%}"
+                    f"{cell['gap_pp']:>+8.1f}pp{cell['z']:>+7.1f}{cell['flat_roi']:>+9.1%}"
+                )
+            print(f"  verdict: {census['verdict']} — a refusal is right when its legs win "
+                  f"less than their prices require, not when the ticket would have lost")
     if args.parity:
         parity = check_parity(days)
         report["parity"] = parity

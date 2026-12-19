@@ -876,6 +876,67 @@ def replay(
     }
 
 
+def dial_census(days: Sequence[DayEvidence]) -> Dict[str, Any]:
+    """Grade the dial on every leg it saw, not just the ones it staked.
+
+    The question a no-bet raises is not "what would the ticket have paid" — that
+    is hindsight, and with 37 bet-days against 35 declined ones there is always
+    an example either way. The estimable question is whether the legs the dial
+    refused won *less often than their prices required*: a leg at 1.907 must win
+    52.4% of the time to break even, and if the refused population wins 49.4% the
+    refusal was right in direction regardless of any single day.
+
+    Every pool row carries ``admission_stake``, so the split is the system's own
+    decision and not a reconstruction. Rows without a settled outcome are
+    dropped, never assumed. ``z`` is the standard error of the gap against
+    break-even; at n near 1,200 a 2.5pp gap is suggestive, not a verdict —
+    roughly 3,000 legs per arm are needed to separate it from noise.
+    """
+    groups: Dict[str, List[Tuple[float, bool, float]]] = {"refused": [], "staked": []}
+    for day in days:
+        for row in day.candidate_pool:
+            eligibility = row.get("eligibility") or {}
+            if "admission_stake" not in eligibility:
+                continue
+            outcome = day.outcomes_by_fid.get(row.get("forecast_id") or row.get("pick_id"))
+            if outcome not in ("win", "loss"):
+                continue
+            price = row_price(row)
+            if price is None or price <= 1.0:
+                continue
+            stake = float(eligibility.get("admission_stake") or 0.0)
+            groups["staked" if stake > 0 else "refused"].append((price, outcome == "win", stake))
+
+    def _summary(rows: List[Tuple[float, bool, float]]) -> Dict[str, Any]:
+        n = len(rows)
+        if not n:
+            return {"n": 0}
+        won = sum(1 for _, win, _ in rows if win) / n
+        break_even = sum(1.0 / price for price, _, _ in rows) / n
+        staked = sum(stake for _, _, stake in rows) / n
+        roi = sum(((price - 1.0) if win else -1.0) for price, win, _ in rows) / n
+        se = math.sqrt(max(won * (1.0 - won), 1e-9) / n)
+        return {
+            "n": n,
+            "won": round(won, 4),
+            "break_even": round(break_even, 4),
+            "gap_pp": round(100.0 * (won - break_even), 2),
+            "z": round((won - break_even) / se, 2) if se else None,
+            "flat_roi": round(roi, 4),
+            "mean_stake": round(staked, 5),
+        }
+
+    refused, staked = _summary(groups["refused"]), _summary(groups["staked"])
+    # The verdict is deliberately conservative: only a gap whose interval clears
+    # zero changes what the dial should do. Everything else is "keep measuring".
+    verdict = "keep measuring"
+    if refused.get("z") is not None and refused["z"] <= -1.96:
+        verdict = "the refusals are justified"
+    elif refused.get("z") is not None and refused["z"] >= 1.96:
+        verdict = "the dial is refusing money"
+    return {"refused": refused, "staked": staked, "verdict": verdict}
+
+
 def compare_variants(
     days: Sequence[DayEvidence],
     spec_a: ReplaySpec,
