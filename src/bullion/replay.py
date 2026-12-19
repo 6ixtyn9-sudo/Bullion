@@ -2479,6 +2479,100 @@ def card_permutation_report(
     }
 
 
+_FIXTURE_LINE = re.compile(r"^(?P<home>[^·]+?)\s+vs\s+(?P<away>[^·]+?)\s*·")
+_FINAL_LINE = re.compile(r"FINAL\s+(?P<home>\d+)\s*-\s*(?P<away>\d+)")
+
+
+def lane_score_census(localdata: Path, *, soccer_only: bool = True) -> Dict[str, Any]:
+    """Final scores, read off the graded cards the lanes render.
+
+    A graded leg prints ``FINAL 2-1`` beside its market and the fixture line above
+    it names the match, so the scoreline exists in the lane artefact — but the
+    ``*_decision.json`` receipts carry no score field, only win/loss per priced
+    market. That asymmetry is why a both-teams-to-score question could not be
+    answered from the evidence: the only record of the goals was prose.
+
+    Reading the rendered card is the honest source today (it is what a reader
+    sees), and every row keeps the file it came from so a number can always be
+    traced. ``soccer_only`` drops the lanes whose scores make the metric
+    meaningless (a basketball score of 111-108 is not evidence about both teams
+    scoring).
+    """
+    from .models import SOCCER_LEAGUES
+
+    soccer = set(SOCCER_LEAGUES)
+    lanes: Dict[str, Dict[str, Any]] = {}
+    for path in sorted(Path(localdata).glob("*/auto_tickets_*.txt")):
+        lane = path.parent.name
+        if soccer_only and lane not in soccer:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        entry = lanes.setdefault(
+            lane, {"files": 0, "legs_with_score": 0, "matches": {}, "sources": []}
+        )
+        entry["files"] += 1
+        fixture: Optional[str] = None
+        found = 0
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = _FIXTURE_LINE.match(line)
+            if match:
+                fixture = f"{match.group('home').strip()} vs {match.group('away').strip()}"
+                continue
+            score = _FINAL_LINE.search(line)
+            if score and fixture:
+                entry["legs_with_score"] += 1
+                found += 1
+                entry["matches"][fixture] = (
+                    int(score.group("home")),
+                    int(score.group("away")),
+                )
+        if found and path.name not in entry["sources"]:
+            entry["sources"].append(path.name)
+
+    rows: List[Dict[str, Any]] = []
+    for lane, entry in sorted(lanes.items()):
+        scores = list(entry["matches"].values())
+        n = len(scores)
+        both = sum(1 for home, away in scores if home > 0 and away > 0)
+        rows.append(
+            {
+                "lane": lane,
+                "files": entry["files"],
+                "legs_with_score": entry["legs_with_score"],
+                "matches": n,
+                "btts": both,
+                "btts_rate": None if not n else round(both / n, 4),
+                "mean_goals": None
+                if not n
+                else round(sum(home + away for home, away in scores) / n, 3),
+                "sources": entry["sources"][:4],
+            }
+        )
+    total_matches = sum(row["matches"] for row in rows)
+    total_btts = sum(row["btts"] for row in rows)
+    return {
+        "mode": "lane_scores",
+        "rows": rows,
+        "totals": {
+            "lanes": len(rows),
+            "matches": total_matches,
+            "btts": total_btts,
+            "btts_rate": None
+            if not total_matches
+            else round(total_btts / total_matches, 4),
+        },
+        "note": (
+            "scores are read from the rendered card, because the decision receipts record "
+            "win/loss per priced market and no scoreline; a lane's rate covers only matches "
+            "it ticketed, so it is a sample of that lane's fixtures, not a league rate"
+        ),
+    }
+
+
 def card_freeze_sweep(
     localdata: Path,
     hours: Sequence[float] = (16.5,),

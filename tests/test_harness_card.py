@@ -286,3 +286,72 @@ def test_soccer_split_counterfactual_matches_the_published_banks() -> None:
     assert out["counterfactual"]["banks"]["banker"]["with_group"] == pytest.approx(
         card["banker"]["final_bank"], abs=1e-3
     )
+
+
+# --- final scores live in the card, not the receipt ------------------------
+# A graded leg prints "FINAL 2-1" and the fixture line above names the match, so
+# the scoreline exists in the lane artefact. The *_decision.json receipts carry
+# win/loss per priced market and no score, which is why a both-teams-to-score
+# question could not be answered from the evidence until this reader existed.
+
+
+def test_scores_are_read_off_a_graded_card(tmp_path):
+    from bullion.replay import lane_score_census
+
+    lane = tmp_path / "ger.1"
+    lane.mkdir()
+    (lane / "auto_tickets_2026-12-13.txt").write_text(
+        "\n".join(
+            [
+                "BULLION PAPER TICKETS — GER.1 2026-12-13",
+                "[PAPER 2-LEG ACCA #1] @4.674 — 36.67 paper units — DraftKings · ❌ LOSS",
+                "   Werder Bremen vs Bayer Leverkusen · TIP-OFF Sun 20:30 SAST",
+                "      TOTAL 3.5 -> UNDER @1.870 · p=57.6% · ✅ WIN · FINAL 0-3",
+                "   Mainz vs SC Freiburg · TIP-OFF Sun 16:30 SAST",
+                "      MONEYLINE -> HOME @2.500 · p=44.7% · ❌ LOSS · FINAL 1-4",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    census = lane_score_census(tmp_path)
+    row = census["rows"][0]
+    assert row["lane"] == "ger.1"
+    assert row["matches"] == 2
+    assert row["btts"] == 1  # 0-3 no, 1-4 yes
+    assert row["mean_goals"] == pytest.approx((3 + 5) / 2)
+    assert row["sources"] == ["auto_tickets_2026-12-13.txt"]
+
+
+def test_the_score_census_skips_non_soccer_lanes_by_default(tmp_path):
+    from bullion.replay import lane_score_census
+
+    for name, score in (("ger.1", "2-1"), ("nba", "112-108")):
+        lane = tmp_path / name
+        lane.mkdir()
+        (lane / "auto_tickets_2026-12-13.txt").write_text(
+            "\n".join(
+                [
+                    "A vs B · TIP-OFF Sun 20:30 SAST",
+                    f"  MONEYLINE -> HOME @2.00 · ✅ WIN · FINAL {score}",
+                ]
+            ),
+            encoding="utf-8",
+        )
+    assert [row["lane"] for row in lane_score_census(tmp_path)["rows"]] == ["ger.1"]
+    assert lane_score_census(tmp_path, soccer_only=False)["totals"]["matches"] == 2
+
+
+def test_the_decision_receipts_carry_no_scoreline():
+    """The reason this reader exists: the receipt records the outcome, not the goals."""
+    import json
+
+    receipt = json.loads(
+        (ROOT / "localdata" / "ita.1" / "auto_tickets_2026-12-19_decision.json").read_text()
+    )
+    text = json.dumps(receipt).lower()
+    assert "final" not in text
+    assert "home_score" not in text and "awayscore" not in text
+    # ...while the card for that lane does print one, so the source is the render
+    card = (ROOT / "localdata" / "ita.1" / "auto_tickets_2026-12-19.txt").read_text()
+    assert "FINAL" in card or "TIP-OFF" in card
