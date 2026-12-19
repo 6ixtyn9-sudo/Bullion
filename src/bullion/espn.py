@@ -1158,7 +1158,14 @@ def market_surface_census(
         # the board is a source, not a family: recorded separately so it cannot
         # masquerade as a market nobody priced
     for name, count in (prop_types or {}).items():
-        family = classify_market_family(str(name))
+        # A page that carries a type id but no type name (``type:<id>``) is still
+        # classifiable: the id is the more reliable half of the pair, and a name
+        # is what the board sometimes omits. Reading the name alone reported an
+        # id-only board as "unclassified".
+        match = re.fullmatch(r"type:(\w+)", str(name))
+        family = classify_market_family(
+            "" if match else str(name), match.group(1) if match else ""
+        )
         row = families.get(family)
         _note(family, "prop_board", str(name))
         families[family]["count"] = families[family].get("count", 0) + int(count)

@@ -371,6 +371,12 @@ def _probe_core_odds(
                         "pages_total",
                         "coverage",
                         "entries",
+                        # The type inventory IS the evidence a sweep buys: which
+                        # markets the board carries, and how many rows each. It
+                        # was filtered out here while the census below read it
+                        # back, so a successful sweep reported zero families.
+                        "types",
+                        "type_ids",
                         "btts_present",
                         "btts_count",
                         "btts_sides",
