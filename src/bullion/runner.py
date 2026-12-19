@@ -1164,7 +1164,19 @@ def run_lane(
             calibration_is_cold = any(
                 not getattr(r, "sufficient", True) for r in reports.values()
             )
-    lane_is_cold = roi_is_cold or calibration_is_cold
+    # A lane can read positive POOLED and still hold no band its deciding gate
+    # will accept. The per-leg gate reads the PER-MARKET band (see
+    # ``roi_band``: the pooled n counts a fixture pricing three markets three
+    # times), so a market at ``insufficient_sample`` refuses every leg in it
+    # while the pooled status keeps the lane outside the cold-start window:
+    # 2026-12-19 refused eng.1 35/35 and ita.1 21/21 rows on
+    # ``prior_roi_insufficient_sample`` with ``allow_provisional`` off, and the
+    # picks that would fill those bands are exactly the picks the gate refused.
+    # A thin band is not a verdict, so it opens the same door a cold lane gets.
+    # Gates that DO carry a verdict (``prior_roi_not_positive``,
+    # ``worse_than_book``) are untouched and stay hard.
+    thin_bands = _thin_market_bands(prior_roi_by_market)
+    lane_is_cold = roi_is_cold or calibration_is_cold or bool(thin_bands)
     scoring_policy = policy
     if lane_is_cold and not policy.allow_provisional:
         scoring_policy = replace(policy, allow_provisional=True)
@@ -1172,7 +1184,9 @@ def run_lane(
             CoverageGap(
                 league.key,
                 "gate.provisional_cold_start",
-                f"prior ROI {prior_roi.get('status')} n={prior_roi.get('n')}: sample-size gates provisional",
+                f"prior ROI {prior_roi.get('status')} n={prior_roi.get('n')}"
+                + (f", per-market bands thin: {thin_bands}" if thin_bands else "")
+                + ": sample-size gates provisional",
             )
         )
     # Probe cold start: without live coverage the lane is research_only and
@@ -1991,6 +2005,23 @@ def _enforce_day_coverage(
         [t for _, kind, t in keep if kind == "acca"],
         [t for _, kind, t in keep if kind == "single"],
         dropped,
+    )
+
+
+def _thin_market_bands(prior_roi_by_market: Dict[str, Dict[str, Any]]) -> List[str]:
+    """Markets whose per-market ROI band cannot carry a verdict yet.
+
+    ``insufficient_sample`` is the absence of a verdict, not a verdict against
+    the market, and ``cold_start`` is an empty band. Both must open the
+    cold-start window or a lane whose pooled band reads positive can be locked
+    out of the per-market band that decides its legs — refused forever by the
+    gate that needs those legs to lift it. ``non_positive`` is deliberately
+    absent: that one is a record, and it stays a hard refusal.
+    """
+    return sorted(
+        market
+        for market, band in (prior_roi_by_market or {}).items()
+        if (band or {}).get("status") in {"insufficient_sample", "cold_start"}
     )
 
 
