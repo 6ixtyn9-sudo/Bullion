@@ -854,6 +854,80 @@ def _payload_sha256(entry: Dict[str, Any]) -> str:
     ).hexdigest()
 
 
+#: Market containers this parser knows how to price. A provider that starts
+#: quoting something else (both teams to score, draw no bet, team totals) puts
+#: it in the payload under a new key, and silence is the one failure mode a
+#: coverage report cannot show: the market would simply never become a leg.
+KNOWN_MARKET_KEYS = frozenset(
+    {"moneyline", "pointSpread", "total", "overUnder", "drawOdds"}
+)
+#: Keys under ``pickcenter``/``odds`` that are not markets.
+NON_MARKET_KEYS = frozenset(
+    {
+        "provider",
+        "details",
+        "link",
+        "links",
+        "current",
+        "hasOdds",
+        "spread",
+        "overUnder",
+        "moneyline",
+        "pointSpread",
+        "total",
+        "drawOdds",
+        "odds",
+        "providerId",
+        "providerName",
+        "homeTeamOdds",
+        "awayTeamOdds",
+        "drawOdds",
+    }
+)
+
+
+def _unparsed_market_gaps(
+    entry: Dict[str, Any], league_key: str, game_id: str
+) -> List["CoverageGap"]:
+    """Name any market container in the payload that this parser cannot price.
+
+    ``pickcenter.shape_unrecognised`` already fires when an entry yields no
+    recognised price at all. It cannot fire on a *partial* addition: the day
+    ESPN quotes both-teams-to-score alongside the moneyline and total, both of
+    those still parse, the entry looks healthy, and the new market is dropped in
+    silence. Only dicts that carry price fields deeper down are treated as
+    markets, so ``details``/``link``/``provider`` stay quiet.
+    """
+    def _priced(node: Any, depth: int = 4) -> bool:
+        """True when a price field sits at or below ``node`` within ``depth``."""
+        if depth <= 0 or not isinstance(node, dict):
+            return False
+        for name, child in node.items():
+            if name in ("odds", "moneyLine", "moneyline", "line") and not isinstance(child, dict):
+                return True
+            if isinstance(child, dict) and _priced(child, depth - 1):
+                return True
+        return False
+
+    gaps: List["CoverageGap"] = []
+    for key, value in entry.items():
+        if not isinstance(value, dict) or key in NON_MARKET_KEYS:
+            continue
+        if key in KNOWN_MARKET_KEYS:
+            continue
+        if not _priced(value):
+            continue
+        gaps.append(
+            CoverageGap(
+                league_key,
+                f"pickcenter.market.{key}",
+                f"market present in payload but not parsed ({key})",
+                game_id,
+            )
+        )
+    return gaps
+
+
 def _book_market_quotes(
     entry: Dict[str, Any],
     common: Dict[str, Any],
@@ -873,6 +947,7 @@ def _book_market_quotes(
     declared: List[Optional[bool]] = []
     game_id = str(common.get("game_id") or "")
     three_way = _is_soccer(league_key)
+    gaps.extend(_unparsed_market_gaps(entry, league_key, game_id))
 
     home_price, away_price, draw_price = _moneyline_prices(entry)
     prices = {

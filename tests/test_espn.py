@@ -826,3 +826,73 @@ def test_slate_admission_keeps_the_bar_at_exactly_half():
         "total": {"offered": 4, "priced": 2, "coverage": 0.5},
     }
     assert slate_admission(census) == frozenset({"spread", "total"})
+
+
+# --- markets the parser cannot price ---------------------------------------
+# The soccer lanes have never suggested both-teams-to-score because ESPN's feed
+# does not quote it: 12 sampled pre-match offers across the six soccer lanes
+# carry the same eight keys (details, drawOdds, link, moneyline, overUnder,
+# pointSpread, provider, total) and no BTTS container. But a market nobody
+# parses looks exactly like a market nobody offers, so the parser now names it.
+
+
+def test_the_shipped_soccer_entry_shape_raises_no_unparsed_market_gap():
+    from bullion.espn import _unparsed_market_gaps
+
+    entry = {
+        "provider": {"name": "DraftKings"},
+        "details": "DK",
+        "link": {"href": "x"},
+        "moneyline": {"home": {"close": {"odds": "-110"}}},
+        "pointSpread": {"home": {"close": {"odds": "-110", "line": "0.5"}}},
+        "total": {"over": {"close": {"odds": "-105", "line": "2.5"}}},
+        "overUnder": 2.5,
+        "drawOdds": {"moneyLine": 280},
+    }
+    assert _unparsed_market_gaps(entry, "ita.1", "401874813") == []
+
+
+@pytest.mark.parametrize(
+    "key, container",
+    [
+        ("bothTeamsToScore", {"yes": {"close": {"odds": "+105"}}, "no": {"close": {"odds": "-125"}}}),
+        ("teamTotal", {"home": {"over": {"current": {"odds": "-110", "line": "1.5"}}}}),
+        ("drawNoBet", {"home": {"current": {"moneyLine": -180}}}),
+    ],
+)
+def test_a_quoted_market_the_parser_cannot_price_is_named_not_dropped(key, container):
+    from bullion.espn import _unparsed_market_gaps
+
+    entry = {
+        "provider": {"name": "DraftKings"},
+        "moneyline": {"home": {"close": {"odds": "-110"}}},
+        "total": {"over": {"close": {"odds": "-105", "line": "2.5"}}},
+        key: container,
+    }
+    gaps = _unparsed_market_gaps(entry, "eng.1", "1")
+    assert [gap.field for gap in gaps] == [f"pickcenter.market.{key}"]
+    assert "not parsed" in gaps[0].reason
+
+
+def test_the_gap_does_not_turn_a_missing_market_into_a_quoted_one():
+    """The guard reports; it never invents a price, so the quote set is unchanged.
+
+    ``pickcenter.shape_unrecognised`` already fires when *nothing* parses. It
+    cannot fire here: the moneyline and total parse fine, so without this guard an
+    entry that also quoted BTTS would look exactly like one that did not.
+    """
+    game = parse_scoreboard(_scoreboard_payload(), NHL, OBSERVED).games[0]
+    payload = _pickcenter_payload(
+        [
+            {
+                "provider": {"displayName": "DraftKings"},
+                "moneyline": {"home": close(-120), "away": close(110)},
+                "total": {"over": close(-110, "o6.5"), "under": close(-110, "u6.5")},
+                "bothTeamsToScore": {"yes": close(105), "no": close(-125)},
+            }
+        ]
+    )
+    parsed = parse_pickcenter(payload, game, OBSERVED)
+    assert {quote.market for quote in parsed.quotes} == {"moneyline", "total"}
+    assert any(gap.field == "pickcenter.market.bothTeamsToScore" for gap in parsed.gaps)
+    assert not any(gap.field.endswith("shape_unrecognised") for gap in parsed.gaps)
