@@ -2479,6 +2479,106 @@ def card_permutation_report(
     }
 
 
+def card_freeze_sweep(
+    localdata: Path,
+    hours: Sequence[float] = (16.5,),
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+) -> Dict[str, Any]:
+    """What a seventh freeze slot would do, measured against the six-freeze day.
+
+    The gap is real: on 2026-12-19 a Serie A total was observed at 15:55 for a
+    17:00 kickoff — after the 15:00 freeze, gone by the 18:00 one — so the card
+    could not see a leg the lane had already priced. Opening a slot between them
+    makes that leg reachable; whether it was worth reaching is a different
+    question, and this reports both.
+
+    The cost is not only the extra tickets: the day's budget is split across the
+    freezes, so a seventh slot shrinks every stake on every day (25%/6 = 4.17%
+    per freeze becomes 25%/7 = 3.57%). A schedule change is therefore never a
+    local change, which is why it is measured rather than assumed.
+    """
+    import copy
+
+    mod = _autobet_module()
+    base_rule = rule or mod.Rule()
+    pool_cache: Dict[Tuple[float, float], Dict[str, List[Dict[str, Any]]]] = {}
+
+    def _pool_for(candidate: Any) -> Dict[str, List[Dict[str, Any]]]:
+        key = (float(candidate.min_leg_odds), float(candidate.max_claimed_ev))
+        if key not in pool_cache:
+            pool_cache[key], _ = mod.load_pool(Path(localdata), candidate)
+        return pool_cache[key]
+
+    rows: List[Dict[str, Any]] = []
+    for hour in (None, *hours):
+        candidate = type(base_rule)(**{**vars(base_rule), "pre_evening_freeze_hour": hour})
+        record = mod.walk_forward(
+            copy.deepcopy(_pool_for(candidate)),
+            candidate,
+            starting_bank=starting_bank,
+            stake_frac=stake_frac,
+        )
+        summary = _card_summary(_card_day_series(record, "all"), starting_bank=starting_bank)
+        new_slot = [
+            ticket
+            for row in record
+            for card in (row.get("cards") or {}).values()
+            for ticket in card.get("tickets") or []
+            if ticket.get("freeze") == "pre_evening"
+        ]
+        rows.append(
+            {
+                "pre_evening_hour": hour,
+                "freezes": len(mod.freezes_for(candidate)),
+                "budget_per_freeze": round(stake_frac / len(mod.freezes_for(candidate)), 6),
+                "tickets": summary["tickets"],
+                "settled": summary["settled"],
+                "wins": summary["wins"],
+                "losses": summary["losses"],
+                "pending": summary["pending"],
+                "flat_roi": summary["flat_roi"],
+                "mean_log_growth_per_day": summary["mean_log_growth_per_day"],
+                "final_bank": summary["final_bank"],
+                "tickets_at_new_slot": len(new_slot),
+                "leagues_at_new_slot": sorted(
+                    {
+                        str(leg.get("league"))
+                        for ticket in new_slot
+                        for leg in ticket.get("legs") or []
+                    }
+                ),
+            }
+        )
+    baseline = rows[0]
+    for row in rows[1:]:
+        row["delta_tickets"] = row["tickets"] - baseline["tickets"]
+        row["delta_flat_roi"] = (
+            None
+            if row["flat_roi"] is None or baseline["flat_roi"] is None
+            else round(row["flat_roi"] - baseline["flat_roi"], 6)
+        )
+        row["delta_log_growth"] = (
+            None
+            if row["mean_log_growth_per_day"] is None
+            or baseline["mean_log_growth_per_day"] is None
+            else round(
+                row["mean_log_growth_per_day"] - baseline["mean_log_growth_per_day"], 8
+            )
+        )
+        row["delta_bank"] = round(row["final_bank"] - baseline["final_bank"], 3)
+    return {
+        "mode": "card_freezes",
+        "rows": rows,
+        "note": (
+            "a seventh freeze shrinks every stake on every day, so the comparison is the whole "
+            "schedule and not the extra slot"
+        ),
+    }
+
+
 def lane_barbell_report(
     days: Sequence[DayEvidence],
     *,
