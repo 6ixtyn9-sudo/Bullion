@@ -38,6 +38,7 @@ from bullion.replay import (  # noqa: E402
     VALID_RANKING_METRICS,
     card_league_split,
     card_opportunity_cost,
+    card_rejection_ledger,
     card_report,
     check_parity,
     dial_census,
@@ -260,6 +261,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
     parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
     args = parser.parse_args(argv)
 
@@ -350,7 +352,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
-    if args.card or args.oppcost or args.split:
+    if args.card or args.oppcost or args.split or args.rejects:
         # The card was the one betting surface with no harness: --parity and
         # --dial replay lane receipts, so the composed card could be quoted but
         # never checked. Measure it on the lane metric (mean log growth per
@@ -502,6 +504,54 @@ def main(argv: Optional[List[str]] = None) -> int:
                         " days can be good for every ticket. The counterfactual is the marginal value."
                     )
                 print(f"[SPLIT] {split.get('verdict')} {split.get('low_sample_flag') or ''}".rstrip())
+        if args.rejects:
+            rejects = card_rejection_ledger(localdata)
+            report["rejects"] = rejects
+            if not args.json:
+                print("\n[REJECTS] every leg the evidence contains, by the gate that stopped it")
+                print(
+                    f"  {'gate':<22}{'legs':>6}{'graded':>7}{'W-L':>11}{'flat ROI':>10}"
+                    f"{'hit':>6}{'mean price':>12}"
+                )
+                for cell in rejects.get("census") or []:
+                    roi = f"{cell['flat_roi']:+.1%}" if cell["flat_roi"] is not None else "-"
+                    hit = f"{cell['hit_rate']:.0%}" if cell["hit_rate"] is not None else "-"
+                    price = f"{cell['mean_price']:.2f}" if cell["mean_price"] is not None else "-"
+                    wl = f"{cell['wins']}-{cell['losses']}" if cell["graded"] else "-"
+                    print(
+                        f"  {cell['gate']:<22}{cell['legs']:>6}{cell['graded']:>7}{wl:>11}"
+                        f"{roi:>10}{hit:>6}{price:>12}"
+                    )
+                cover = rejects.get("coverage") or {}
+                print(
+                    f"  balance: {cover.get('unique_legs')} legs seen, {cover.get('accounted')} accounted"
+                    f" — {'balanced' if cover.get('balanced') else 'NOT balanced'}"
+                )
+                print("  could tune:")
+                for cell in rejects.get("census") or []:
+                    if cell["legs"]:
+                        print(f"    {cell['gate']} ({cell['legs']})  {cell['could_tune']}")
+                if rejects.get("admissions"):
+                    print("\n[REJECTS] admitting a stratum back into the pool — same days, same staking, one gate relaxed")
+                    print(
+                        f"  {'stratum':<22}{'tickets':>8}{'d tickets':>10}{'flat ROI':>10}"
+                        f"{'d log g/day':>13}{'95% CI':>22}{'p':>6}{'n':>4}  verdict"
+                    )
+                    for row in rejects["admissions"]:
+                        roi = f"{row['flat_roi']:+.1%}" if row["flat_roi"] is not None else "-"
+                        ci = row["ci95"]
+                        ci_txt = f"[{ci[0]:+.4f},{ci[1]:+.4f}]" if ci else "-"
+                        p_txt = f"{row['p_variant_better']:.2f}" if row["p_variant_better"] is not None else "-"
+                        print(
+                            f"  {row['stratum']:<22}{row['tickets']:>8}{row['delta_tickets']:>+10}"
+                            f"{roi:>10}{row['mean_daily_log_growth_diff']:>+13.5f}{ci_txt:>22}"
+                            f"{p_txt:>6}{row['paired_days']:>4}  {row['verdict']}"
+                        )
+                    print(
+                        "  reading: the leg census is the unit the gate operates on, so it carries the"
+                        " n; the day bootstrap is the same test at ticket level and is underpowered."
+                    )
+                print(f"[REJECTS] {rejects.get('low_sample_flag')}")
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0

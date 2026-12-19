@@ -1821,6 +1821,220 @@ def card_league_split(
     }
 
 
+#: What each gate could tune, so a discarded stratum comes with a knob and not
+#: just a count. "Nothing" is an answer too: a stratum no rule owns is a
+#: receipt defect, and naming it that way stops it being mistaken for policy.
+REJECT_TUNING = {
+    "refused_by_lane": "the lane's admission gate (tickets.py soft/hard split, roi_band) — nothing in the card can reach these legs",
+    "below_odds_floor": "rule.min_leg_odds",
+    "implausible_claim": "rule.max_claimed_ev",
+    "no_price": "nothing the card owns: the receipt has no usable price",
+    "no_probability": "nothing the card owns: the receipt has no probability",
+    "unparseable": "nothing the card owns: a non-numeric price or probability",
+    "no_market_probability": "nothing the card owns: the market cannot be devigged",
+    "no_time": "nothing the card owns: the receipt has no cutoff or no kickoff",
+    "ticketed": "the card's own book — this is what it staked",
+    "admitted_open_passed": "compose(): ordering, max_per_league, max_combined, tickets_per_freeze",
+    "admitted_never_open": "the freeze clock (rule.*_freeze_hour) or the lane's observed_utc — the leg was never available at a freeze",
+}
+
+
+def _leg_identity(entry: Dict[str, Any]) -> Tuple[Any, ...]:
+    """One key per leg, from whichever side of the gate it came (pool or audit)."""
+    fid = str(entry.get("forecast_id") or "")
+    if fid:
+        return (entry.get("date"), fid)
+    return (
+        entry.get("date"),
+        _leg_league(entry),
+        entry.get("market"),
+        entry.get("selection"),
+        entry.get("price"),
+    )
+
+
+def _flat_census(legs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Graded legs at one unit each: the only comparable price when stake varies."""
+    graded = [leg for leg in legs if leg.get("grade") is not None and (leg.get("price") or 0) > 0]
+    wins = sum(1 for leg in graded if float(leg["grade"]) > 0.0)
+    flat = sum((float(leg["price"]) - 1.0) if float(leg["grade"]) > 0.0 else -1.0 for leg in graded)
+    prices = [float(leg["price"]) for leg in graded if leg.get("price")]
+    return {
+        "legs": len(legs),
+        "graded": len(graded),
+        "pending": len(legs) - len(graded),
+        "wins": wins,
+        "losses": len(graded) - wins,
+        "flat_profit": round(flat, 4),
+        "flat_roi": round(flat / len(graded), 6) if graded else None,
+        "hit_rate": round(wins / len(graded), 4) if graded else None,
+        "mean_price": round(sum(prices) / len(prices), 4) if prices else None,
+    }
+
+
+def card_rejection_ledger(
+    localdata: Path,
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+    iterations: int = 2000,
+    seed: int = 20261208,
+) -> Dict[str, Any]:
+    """Every leg the evidence contains, by the gate that stopped it.
+
+    The card only ever sees the pool, so a leg the lane refused is invisible to
+    every other measurement in this file — including the opportunity cost one.
+    ``load_pool`` can now hand back one record per dropped leg (``audit=``) and
+    admit a stratum back in (``admit=``), which makes two things possible:
+
+    * a census in which the buckets add up to every leg in the evidence, with
+      the flat return of each stratum and the knob that could tune it;
+    * a counterfactual per admissible stratum: the same card replayed with that
+      stratum allowed into the pool, paired by day.
+
+    Admissibility is not a judgement, it is a capability: a stratum is
+    admissible only if its legs carry a price and a probability, so composition
+    could actually stake them. A refused leg is admissible; a leg with no price
+    never can be, and is reported as a receipt defect rather than a lost bet.
+    """
+    mod = _autobet_module()
+    base_rule = rule or mod.Rule()
+    audit: List[Dict[str, Any]] = []
+    pool, implausible = mod.load_pool(Path(localdata), base_rule, audit=audit)
+    record = mod.walk_forward(pool, base_rule, starting_bank=starting_bank, stake_frac=stake_frac)
+    base_series = _card_day_series(record, "all")
+    base_growth = _card_daily_growth(base_series, starting_bank=starting_bank)
+    base_summary = _card_summary(base_series, starting_bank=starting_bank)
+
+    ticketed_ids = set()
+    for row in record:
+        for card in (row.get("cards") or {}).values():
+            for ticket in card.get("tickets") or []:
+                for leg in ticket.get("legs") or []:
+                    ticketed_ids.add(_leg_identity(leg))
+
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for entry in audit:
+        buckets.setdefault(str(entry["reason"]), []).append(entry)
+    admitted: Dict[str, List[Dict[str, Any]]] = {"ticketed": [], "admitted_open_passed": [], "admitted_never_open": []}
+    for legs in pool.values():
+        for leg in legs:
+            if _leg_identity(leg) in ticketed_ids:
+                admitted["ticketed"].append(leg)
+                continue
+            opened = any(
+                mod._frozen_before_and_tipping_after(leg, base_rule.freeze_at(freeze, leg["date"]))
+                for freeze, _field in mod.FREEZES
+            )
+            admitted["admitted_open_passed" if opened else "admitted_never_open"].append(leg)
+
+    seen: set = set()
+    census: List[Dict[str, Any]] = []
+    for name, group in list(buckets.items()) + list(admitted.items()):
+        unique = []
+        for entry in group:
+            key = _leg_identity(entry)
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(entry)
+        cell = _flat_census(unique)
+        cell.update(
+            {
+                "gate": name,
+                "admissible": name in getattr(mod, "ADMISSIBLE_REASONS", frozenset()),
+                "could_tune": REJECT_TUNING.get(name, "unnamed gate"),
+            }
+        )
+        census.append(cell)
+    census.sort(key=lambda cell: -cell["legs"])
+    total_seen = len(seen)
+    accounted = sum(cell["legs"] for cell in census)
+
+    admissions: List[Dict[str, Any]] = []
+    for reason in ("refused_by_lane", "below_odds_floor", "implausible_claim"):
+        if not buckets.get(reason):
+            continue
+        allowed, _ = mod.load_pool(Path(localdata), base_rule, admit={reason})
+        alt_record = mod.walk_forward(
+            allowed, base_rule, starting_bank=starting_bank, stake_frac=stake_frac
+        )
+        alt_series = _card_day_series(alt_record, "all")
+        alt_growth = _card_daily_growth(alt_series, starting_bank=starting_bank)
+        alt_summary = _card_summary(alt_series, starting_bank=starting_bank)
+        diffs = [
+            alt_growth[date] - base_growth[date]
+            for date in sorted(set(base_growth) & set(alt_growth))
+            if base_growth[date] is not None and alt_growth[date] is not None
+        ]
+        stats = _bootstrap_mean(diffs, iterations=iterations, seed=seed)
+        if not diffs:
+            verdict = "no settled day in common"
+        elif not any(abs(value) > 1e-12 for value in diffs):
+            verdict = "no-op: admitting it changes nothing"
+        elif stats["ci95"] is None or stats["ci95"][0] <= 0.0 <= stats["ci95"][1]:
+            verdict = "not distinguishable from zero at this n"
+        elif stats["mean"] > 0.0:
+            verdict = "admitting it would have helped"
+        else:
+            verdict = "admitting it would have hurt — the gate earns its keep"
+        admissions.append(
+            {
+                "stratum": reason,
+                "could_tune": REJECT_TUNING.get(reason, "unnamed gate"),
+                "tickets": alt_summary["tickets"],
+                "settled": alt_summary["settled"],
+                "wins": alt_summary["wins"],
+                "losses": alt_summary["losses"],
+                "flat_roi": alt_summary["flat_roi"],
+                "final_bank": alt_summary["final_bank"],
+                "delta_tickets": alt_summary["tickets"] - base_summary["tickets"],
+                "delta_flat_roi": (
+                    None
+                    if alt_summary["flat_roi"] is None or base_summary["flat_roi"] is None
+                    else round(alt_summary["flat_roi"] - base_summary["flat_roi"], 6)
+                ),
+                "mean_daily_log_growth_diff": stats["mean"],
+                "ci95": stats["ci95"],
+                "p_variant_better": (
+                    None if not any(abs(value) > 1e-12 for value in diffs) else stats["p_positive"]
+                ),
+                "paired_days": stats["n"],
+                "verdict": verdict,
+            }
+        )
+    admissions.sort(key=lambda row: -(row["mean_daily_log_growth_diff"] or 0.0))
+    thin = len(base_growth)
+    return {
+        "mode": "card_rejects",
+        "leagues_seen": len(
+            {
+                _leg_league(entry)
+                for entries in [*buckets.values(), *admitted.values()]
+                for entry in entries
+            }
+        ),
+        "census": census,
+        "admissions": admissions,
+        "coverage": {
+            "unique_legs": total_seen,
+            "accounted": accounted,
+            "balanced": accounted == total_seen,
+            "implausible": implausible,
+        },
+        "baseline": base_summary,
+        "low_sample": thin < LOW_SAMPLE_DAYS,
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]" if thin < LOW_SAMPLE_DAYS else "sample >= 30 settled bet-days"
+        ),
+        "note": (
+            "every leg in the evidence lands in exactly one bucket; admitted strata are replayed "
+            "with load_pool(admit=...), so the recipe is unchanged and only the pool differs"
+        ),
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,

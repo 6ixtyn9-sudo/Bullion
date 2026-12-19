@@ -51,7 +51,7 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Container, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -224,10 +224,74 @@ def _pick_line(line: Any, market: str, selection: str) -> Optional[float]:
         return None
 
 
-def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
-    """date -> eligible Bullion legs with grade attached."""
+#: Every reason a leg can fail to reach the card, named at the layer that
+#: dropped it. A leg is dropped at the first check it fails, so the reasons are
+#: disjoint and the counts add up to every leg the evidence contains.
+REJECT_REASONS = {
+    "refused_by_lane": "the lane's own ticket gate said no bet",
+    "no_price": "the receipt carries no usable selected price",
+    "below_odds_floor": "price under rule.min_leg_odds",
+    "no_probability": "no calibrated and no raw probability",
+    "unparseable": "price or probability is not a number",
+    "implausible_claim": "claimed EV over rule.max_claimed_ev",
+    "no_market_probability": "cannot devig a market probability",
+    "no_time": "no observed_utc or no scheduled_utc",
+}
+
+#: Strata the card could in principle stake if the rule in front of them were
+#: relaxed: they carry a price and a probability, so composition can use them.
+ADMISSIBLE_REASONS = frozenset({"refused_by_lane", "below_odds_floor", "implausible_claim"})
+
+
+def load_pool(
+    localdata: Path,
+    rule: Rule,
+    *,
+    audit: Optional[List[dict]] = None,
+    admit: Container[str] = frozenset(),
+) -> Tuple[Dict[str, List[dict]], int]:
+    """date -> eligible Bullion legs with grade attached.
+
+    ``audit`` collects one record per leg that fails a gate, and ``admit`` names
+    the reasons that stay in the pool instead of being dropped. Both default to
+    "do nothing", so production behaviour is byte-for-byte what it was: the pool
+    a card bets from still refuses everything the lane refused. They exist so
+    the harness can see what the card never sees, and can price a rejected
+    stratum by replaying with it allowed in.
+    """
     pool: Dict[str, List[dict]] = defaultdict(list)
     implausible = 0
+
+    def _reject(reason: str, row: dict, day, price=None, p=None, ev=None) -> bool:
+        """Record the drop; return True when the leg should still be skipped."""
+        # the first gate fires before price is read, but a census of a rejected
+        # stratum is worthless without its price and outcome, so read them here
+        if price is None:
+            price = (row.get("book") or {}).get("selected_decimal_price")
+        if p is None:
+            p = row.get("calibrated_probability")
+            if p is None:
+                p = row.get("raw_probability")
+        fid = str(row.get("forecast_id") or row.get("pick_id") or "")
+        outcome = day.outcomes_by_fid.get(fid)
+        grade = 1.0 if outcome == "win" else 0.0 if outcome == "loss" else None
+        if audit is not None:
+            audit.append(
+                {
+                    "reason": reason,
+                    "date": day.date,
+                    "forecast_id": fid,
+                    "league": str(row.get("league") or day.league or day.lane).lower(),
+                    "market": str(row.get("market") or "").lower(),
+                    "price": float(price) if isinstance(price, (int, float)) else None,
+                    "p": float(p) if isinstance(p, (int, float)) else None,
+                    "claimed_ev": float(ev) if isinstance(ev, (int, float)) else None,
+                    "grade": grade,
+                    "admissible": reason in ADMISSIBLE_REASONS,
+                }
+            )
+        return reason not in admit
+
     # Load via replay evidence (candidate_pool + outcomes)
     # This reads localdata/<lane>/auto_tickets_*.json and performance outcomes
     evidence = load_evidence(localdata)
@@ -239,7 +303,7 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
             # flowing so an old day still reproduces, but nothing new takes that
             # path.
             elig = row.get("eligibility") or {}
-            if elig and not elig.get("acca_eligible"):
+            if elig and not elig.get("acca_eligible") and _reject("refused_by_lane", row, day):
                 # The lane's own ticket gate is the only admission with
                 # authority here: the card is a betting card, not a second
                 # opinion. A refused leg was refused on evidence this file does
@@ -258,22 +322,28 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
                 continue
             book = row.get("book") or {}
             price = book.get("selected_decimal_price")
-            if not isinstance(price, (int, float)) or price < rule.min_leg_odds:
+            if not isinstance(price, (int, float)):
+                if _reject("no_price", row, day, price):
+                    continue
+            elif price < rule.min_leg_odds and _reject("below_odds_floor", row, day, price):
                 continue
             # p for autobet: calibrated if available else raw
             p = row.get("calibrated_probability")
             if p is None:
                 p = row.get("raw_probability")
             if p is None:
-                continue
+                if _reject("no_probability", row, day, price):
+                    continue
             try:
                 p = float(p)
                 price = float(price)
             except (TypeError, ValueError):
-                continue
+                if _reject("unparseable", row, day, price, p):
+                    continue
             if p * price - 1.0 > rule.max_claimed_ev:
                 implausible += 1
-                continue
+                if _reject("implausible_claim", row, day, price, p, p * price - 1.0):
+                    continue
             # p_market via devig — strict two-sided for EDGE/MODEL, fallback
             # only for BANKER baseline. Using vig-inclusive 1/price for edge
             # selection contaminates claimed edge by ~4.5% (H-03).
@@ -285,7 +355,8 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
                 try:
                     p_market_fallback = 1.0 / price
                 except ZeroDivisionError:
-                    continue
+                    if _reject("no_market_probability", row, day, price, p):
+                        continue
             # For pool we store the strict value when available; single-sided
             # legs get the fallback but are marked as fallback for later filter
             p_market = p_market_strict if p_market_strict is not None else p_market_fallback
@@ -312,7 +383,8 @@ def load_pool(localdata: Path, rule: Rule) -> Tuple[Dict[str, List[dict]], int]:
             tip = str(row.get("scheduled_utc") or "")
             cutoff = str(book.get("observed_utc") or day.frozen_at)
             if not tip or not cutoff:
-                continue
+                if _reject("no_time", row, day, price, p):
+                    continue
             pool[day.date].append({
                 "league": league,
                 "date": day.date,
