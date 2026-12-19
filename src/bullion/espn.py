@@ -692,6 +692,233 @@ def _string_leaves(node: Any, depth: int = 4, name: str = "") -> List[Tuple[str,
     return found
 
 
+#: DraftKings prop-board type ids seen in the live feed (2026-12-19 census).
+#: Only the ones this file can name unambiguously are listed; everything else is
+#: reported by name as observed, never mapped to a market we do not grade.
+PROP_TYPE_IDS = {
+    "152": "both_teams_to_score",
+    "262": "both_teams_to_score_2h",
+    "284": "correct_score",
+    "72": "total_1h",
+    "73": "moneyline_1h",
+}
+
+
+def fractional_price(text: Any) -> Optional[float]:
+    """Decimal odds from a fractional display string: ``"2/5"`` -> ``1.40``.
+
+    ESPN publishes prop-board and Bet 365 prices as fractions (``"16/1"``,
+    ``"13/10"``) with the decimal alongside only sometimes. A fraction that does
+    not parse is ``None`` — never a guess, never 1.0.
+    """
+    if text is None:
+        return None
+    raw = str(text).strip()
+    if not raw:
+        return None
+    if raw.upper() in ("EVS", "EVENS"):
+        return 2.0
+    match = re.fullmatch(r"\s*(\d+)\s*[/:]\s*(\d+)\s*", raw)
+    if not match:
+        return None
+    num, den = int(match.group(1)), int(match.group(2))
+    if den == 0:
+        return None
+    return round(1.0 + num / den, 6)
+
+
+def _prop_entry_type(entry: Dict[str, Any]) -> Tuple[str, str]:
+    """``(type_id, type_name)`` for one prop-board entry, or ``("","")``."""
+    kind = entry.get("type")
+    if isinstance(kind, dict):
+        return str(kind.get("id") or ""), str(kind.get("name") or "")
+    if isinstance(kind, str):
+        return "", kind
+    return "", str(entry.get("name") or "")
+
+
+def prop_page_census(payload: Any) -> Dict[str, Any]:
+    """What one prop-board page contains, counted rather than assumed.
+
+    The board is the only place ESPN quotes both-teams-to-score, and it arrives
+    through a ``$ref`` this repo never followed. Paths are not assumed: an entry
+    counts as a prop when it names a type, and prices are read wherever the page
+    puts them (``value`` beside ``displayValue``/``summary``), so a shape change
+    reduces to a lower count instead of a silent zero.
+
+    Two facts the live board forces on any consumer: BTTS arrives as **two
+    entries with the same type and side ``over``** (2026-12-19 census), so Yes and
+    No are distinguished by position, not by a label — a parser that invents a
+    side would be inventing a bet. ``side_labelled`` records whether the page
+    actually told us, and it is ``False`` on every page seen so far.
+    """
+    items: List[Any] = []
+    if isinstance(payload, dict):
+        for key in ("items", "propBets", "entries"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list):
+                items = candidate
+                break
+        if not items and isinstance(payload.get("props"), list):
+            items = payload["props"]
+    elif isinstance(payload, list):
+        items = payload
+
+    types: Dict[str, int] = {}
+    type_ids: Dict[str, str] = {}
+    btts_entries: List[Dict[str, Any]] = []
+    sides_seen: set = set()
+    btts_sides: List[str] = []
+    priced = 0
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        type_id, type_name = _prop_entry_type(entry)
+        if not type_name and not type_id:
+            continue
+        name = type_name or f"type:{type_id}"
+        types[name] = types.get(name, 0) + 1
+        if type_id:
+            type_ids[name] = type_id
+        prices: List[Dict[str, Any]] = []
+        for key, value in entry.items():
+            if not isinstance(value, dict):
+                continue
+            fraction = value.get("displayValue") or value.get("summary")
+            decimal = value.get("value")
+            if fraction is None and decimal is None:
+                continue
+            prices.append(
+                {
+                    "phase": key,
+                    "decimal": decimal if isinstance(decimal, (int, float)) else None,
+                    "display": fraction,
+                    "from_fraction": fractional_price(fraction),
+                }
+            )
+        if prices:
+            priced += 1
+        side = entry.get("side")
+        if isinstance(side, str) and side.strip():
+            sides_seen.add(side.strip())
+        haystack = f"{type_name} {type_id}".lower()
+        if any(token in haystack for token in BTTS_TOKENS) or type_id in ("152", "262"):
+            if isinstance(side, str) and side.strip():
+                btts_sides.append(side.strip())
+            btts_entries.append(
+                {
+                    "type_id": type_id,
+                    "type": type_name,
+                    "side": side if isinstance(side, str) else None,
+                    "prices": prices,
+                }
+            )
+
+    page_count = None
+    page_index = None
+    if isinstance(payload, dict):
+        for key, target in (("pageCount", "page_count"), ("pageIndex", "page_index")):
+            value = payload.get(key)
+            if isinstance(value, int):
+                if target == "page_count":
+                    page_count = value
+                else:
+                    page_index = value
+    return {
+        "entries": len(items),
+        "priced_entries": priced,
+        "types": dict(sorted(types.items())),
+        "type_ids": type_ids,
+        "btts_present": bool(btts_entries),
+        "btts_entries": btts_entries[:4],
+        "btts_count": len(btts_entries),
+        # Yes/No arrive as two entries with the SAME side ("over"), so a page is
+        # only side-labelled when its BTTS entries disagree — which none has yet.
+        "btts_sides": sorted(set(btts_sides)),
+        "side_labelled": len(set(btts_sides)) > 1,
+        "page_count": page_count,
+        "page_index": page_index,
+    }
+
+
+def prop_board_sweep(
+    fetch: Any,
+    ref: str,
+    *,
+    max_pages: int = 3,
+) -> Dict[str, Any]:
+    """Follow a ``propBets`` ``$ref`` for at most ``max_pages`` pages.
+
+    Honest by construction: the board runs to 50-63 pages on a single top-flight
+    fixture, so a capped sweep is a *sample*, and BTTS sitting deep in it means a
+    short sweep can miss a market that exists. Coverage is reported as the
+    fraction actually read, so the next reader can tell "not there" from "not
+    looked at" — the distinction this whole thread turned on.
+    """
+    census: Dict[str, Any] = {
+        "ref": ref,
+        "pages_fetched": 0,
+        "pages_total": None,
+        "coverage": None,
+        "entries": 0,
+        "types": {},
+        "type_ids": {},
+        "btts_present": False,
+        "btts_count": 0,
+        "btts_entries": [],
+        "btts_sides": [],
+        "side_labelled": False,
+        "errors": [],
+    }
+    if not ref:
+        return census
+    seen_types: Dict[str, int] = {}
+    seen_ids: Dict[str, str] = {}
+    btts: List[Dict[str, Any]] = []
+    # The board's own paging key, read from the ref rather than assumed: the live
+    # feed answers ``page=N`` and ignores ``pageSize``/``limit`` (25 per page,
+    # fixed), while an internal caller may hand us a ``pageIndex=`` ref.
+    if "pageIndex=" in ref:
+        param = "pageIndex"
+    elif re.search(r"[?&]page=", ref):
+        param = "page"
+    else:
+        param = "page"
+    base = re.sub(rf"([?&]){param}=\d+", "", ref)
+    joiner = "&" if "?" in base else "?"
+    for page in range(max(int(max_pages), 0)):
+        url = f"{base}{joiner}{param}={page}"
+        try:
+            payload = fetch(url)
+        except Exception as exc:  # a probe never fails a lane
+            census["errors"].append(f"page {page}: {exc}")
+            break
+        page_census = prop_page_census(payload)
+        census["pages_fetched"] += 1
+        if page_census["page_count"] is not None:
+            census["pages_total"] = page_census["page_count"]
+        census["entries"] += page_census["entries"]
+        for name, count in page_census["types"].items():
+            seen_types[name] = seen_types.get(name, 0) + count
+        seen_ids.update(page_census["type_ids"])
+        if page_census["btts_count"]:
+            census["btts_present"] = True
+            census["btts_count"] += page_census["btts_count"]
+            btts.extend(page_census["btts_entries"])
+            census["side_labelled"] = census["side_labelled"] or page_census["side_labelled"]
+        if page_census["page_count"] is not None and page + 1 >= page_census["page_count"]:
+            break
+        if page_census["entries"] == 0:
+            break
+    census["types"] = dict(sorted(seen_types.items()))
+    census["type_ids"] = seen_ids
+    census["btts_entries"] = btts[:4]
+    census["btts_sides"] = sorted({side for entry in btts for side in [entry.get("side")] if isinstance(side, str)})
+    if census["pages_total"]:
+        census["coverage"] = round(census["pages_fetched"] / census["pages_total"], 4)
+    return census
+
+
 def _is_soccer(league_key: str) -> bool:
     return league_key in LEAGUES and LEAGUES[league_key].sport is Sport.SOCCER
 
