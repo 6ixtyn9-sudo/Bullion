@@ -38,6 +38,7 @@ from bullion.replay import (  # noqa: E402
     VALID_RANKING_METRICS,
     card_league_split,
     card_opportunity_cost,
+    card_permutation_report,
     card_ranking_sweep,
     card_rejection_ledger,
     card_report,
@@ -263,6 +264,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--permutations", type=int, metavar="N", help="every ordering, on every pool the card could be given (including the refused legs), with N seeded permutations per pool")
     parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
     parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
     parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
@@ -637,8 +639,68 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         return 0
 
+    if args.permutations is not None and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+    ):
+        report["permutations"] = card_permutation_report(
+            localdata, permutations=args.permutations
+        )
+        if not args.json:
+            print("\n[PERMUTE] every ordering, on every pool the card could be handed — including the legs the gate refused")
+            for arm in report["permutations"]["arms"]:
+                base = arm["baseline"]
+                print(
+                    f"\n  arm: {arm['arm']} — {base['tickets']} tickets, {base['flat_roi']:+.1%} flat,"
+                    f" log g/day {base['mean_log_growth_per_day']:+.5f}"
+                )
+                print(f"    {'ordering':<14}{'tickets':>8}{'W-L':>9}{'flat ROI':>10}{'log g/day':>12}{'rank':>6}")
+                ordered = sorted(
+                    arm["orderings"],
+                    key=lambda row: -(row["mean_log_growth_per_day"] or -1e9),
+                )
+                for position, row in enumerate(ordered, start=1):
+                    print(
+                        f"    {row['label']:<14}{row['tickets']:>8}"
+                        f"{str(row['wins']) + '-' + str(row['losses']):>9}"
+                        f"{row['flat_roi']:>+10.1%}{row['mean_log_growth_per_day']:>+12.5f}"
+                        f"{position:>6}/{len(ordered)}"
+                    )
+                spread = arm["permutations"]["flat_roi"]
+                growth = arm["permutations"]["log_growth"]
+                print(
+                    f"    {arm['permutations']['requested']} seeds: flat ROI median {spread['median']:+.1%}"
+                    f" ({spread['positive']}/{spread['n']} positive), log g median"
+                    f" {growth['median']:+.5f} — best seed {growth['max']:+.5f}"
+                )
+                if arm.get("leaders"):
+                    print(
+                        "    leaders (drop-one-day): "
+                        + "; ".join(
+                            f"{cell['label']} {cell['mean_log_growth_per_day']:+.5f}"
+                            f" {'survives' if cell['survives_loo'] else 'does NOT survive'}"
+                            for cell in arm["leaders"]
+                        )
+                    )
+            if report["permutations"].get("comparison"):
+                print("\n[PERMUTE] same ordering, wider pool — paired by ordering, top movers")
+                for cell in report["permutations"]["comparison"][:6]:
+                    print(
+                        f"    {cell['ordering']:<14}{cell['arm']:<32}"
+                        f" {cell['production_log_growth']:+.5f} -> {cell['arm_log_growth']:+.5f}"
+                        f"  ({cell['delta_log_growth']:+.5f})"
+                    )
+            print(
+                "\n  reading: the production pool is itself a selection, so an ordering that wins there"
+                " may be winning because the bad prices were never on the board. Every permutation is a"
+                " distribution of N seeded shuffles, not an enumeration."
+            )
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
     if args.barbell and not (args.card or args.oppcost or args.split or args.rejects or args.sweep):
-        report["barbell"] = lane_barbell_report(days)
+        report["barbell"] = lane_barbell_report(days, include_admitted=True)
         if not args.json:
             rows = report["barbell"]["lanes"]
             print("\n[BARBELL] every lane under its own ranking and under a barbell — same days, same staking")
@@ -663,6 +725,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f" on {pooled['base_flat_staked']:.0f}u -> {pooled['barbell_flat_staked']:.0f}u;"
                 f" mean lane log g {pooled['base_mean_log_growth']:+.5f} -> {pooled['barbell_mean_log_growth']:+.5f}"
             )
+            admitted = pooled.get("admitted_pooled") or totals.get("admitted_pooled")
+            if admitted:
+                print(
+                    f"[BARBELL] with the refused legs admitted: flat ROI {admitted['flat_roi']:+.1%} ->"
+                    f" {admitted['barbell_flat_roi']:+.1%}; banks {admitted['bank_total']:.2f} ->"
+                    f" {admitted['barbell_bank_total']:.2f}"
+                )
             print(
                 "  reading: a bank at 25% daily is a path, not a rate, so the pooled flat ROI is the"
                 " comparison. At the card level the barbell looked best and died on drop-one-day; here it"
