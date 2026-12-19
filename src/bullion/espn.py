@@ -919,6 +919,253 @@ def prop_board_sweep(
     return census
 
 
+#: Every market family the provider has been observed to quote, and the three
+#: gates that stand between "quoted" and "traded". Built from the 2026-12-19
+#: census: 24 prop types on one EPL fixture, Bet 365's own market block, and the
+#: three markets the parser reads. ``needs`` is the specific thing missing, so a
+#: family is never dismissed as "not supported" without saying what support means.
+#:
+#: ``parsed``   the parser produces quotes for it today
+#: ``graded``   resolve_outcome can settle it from data we already keep
+#: ``priced``   an engine in this repo can produce a probability for it
+MARKET_GATES: Dict[str, Dict[str, Any]] = {
+    "moneyline": {"parsed": True, "graded": True, "priced": True, "needs": ""},
+    "moneyline_draw": {"parsed": True, "graded": True, "priced": True, "needs": ""},
+    "spread": {"parsed": True, "graded": True, "priced": True, "needs": ""},
+    "total": {"parsed": True, "graded": True, "priced": True, "needs": ""},
+    "btts": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "a parser for prop type 152 (two entries, Yes/No positional), and a 4th market in ticket_markets",
+    },
+    "btts_2h": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "half-time scorelines persisted per fixture",
+    },
+    "double_chance": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "a parser for the doubleChance block or the prop type, and a market entry",
+    },
+    "draw_no_bet": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
+    "correct_score": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "parser; the score matrix already carries the whole distribution",
+    },
+    "team_total": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "parser (lines ride in current.target) + market entry",
+    },
+    "odd_even": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
+    "asian_handicap": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "parser for Bet 365's goal line; quarter lines stay pending by rule",
+    },
+    "first_half_total": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "half-time scorelines persisted per fixture",
+    },
+    "first_half_moneyline": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "half-time scorelines persisted per fixture",
+    },
+    "corners": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "corner counts in the stored box score (the feed has them, we keep none)",
+    },
+    "cards": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "card counts in the stored box score",
+    },
+    "goalscorer": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "player-level soccer box score and a player model",
+    },
+    "player_prop": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "a per-player model; the basketball box score exists, the model does not",
+    },
+    "clean_sheet": {
+        "parsed": False,
+        "graded": True,
+        "priced": True,
+        "needs": "parser; derivable from the same score matrix",
+    },
+    "ht_ft": {
+        "parsed": False,
+        "graded": False,
+        "priced": False,
+        "needs": "half-time scorelines persisted per fixture",
+    },
+}
+
+#: Tokens that map an observed provider string onto a ``MARKET_GATES`` family.
+MARKET_FAMILY_TOKENS: Tuple[Tuple[str, str], ...] = (
+    ("both teams to score - 2nd", "btts_2h"),
+    ("both teams to score 2nd", "btts_2h"),
+    ("both teams to score", "btts"),
+    ("bothteamstoscore", "btts"),
+    ("btts", "btts"),
+    ("double chance", "double_chance"),
+    ("doublechance", "double_chance"),
+    ("draw no bet", "draw_no_bet"),
+    ("correct score", "correct_score"),
+    ("team total", "team_total"),
+    ("odd/even", "odd_even"),
+    ("odd-even", "odd_even"),
+    ("oddoreven", "odd_even"),
+    ("clean sheet", "clean_sheet"),
+    ("goalscorer", "goalscorer"),
+    ("to score", "goalscorer"),
+    ("assists", "player_prop"),
+    ("tackles", "player_prop"),
+    ("saves", "player_prop"),
+    ("corner", "corners"),
+    ("cards", "cards"),
+    ("goal line", "asian_handicap"),
+    ("goalline", "asian_handicap"),
+    ("1st half", "first_half_total"),
+    ("1sthalf", "first_half_total"),
+    ("first half", "first_half_total"),
+    ("half time/full time", "ht_ft"),
+    ("ht/ft", "ht_ft"),
+)
+
+
+def classify_market_family(name: str, type_id: str = "") -> str:
+    """Map an observed market or prop-type name onto a gate family."""
+    token = f"{name} {type_id}".strip().lower()
+    if type_id == "152":
+        return "btts"
+    if type_id == "262":
+        return "btts_2h"
+    if type_id == "284":
+        return "correct_score"
+    for needle, family in MARKET_FAMILY_TOKENS:
+        if needle in token:
+            return family
+    return "unclassified"
+
+
+def market_surface_census(
+    items: Any,
+    *,
+    prop_types: Optional[Dict[str, int]] = None,
+    betting_odds: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Every market family on offer, and the gate that stands in the way of each.
+
+    Counting only what the parser reads is how a three-market system reports
+    three markets forever. This walks what the payload *offers* — the item's own
+    keys, Bet 365's ``bettingOdds`` block, and prop types from a board sweep —
+    then classifies each against ``MARKET_GATES``. A family is reported with the
+    specific missing piece, so "unrestricted" becomes a list of work rather than
+    a slogan.
+    """
+    families: Dict[str, Dict[str, Any]] = {}
+
+    def _note(family: str, source: str, label: str) -> None:
+        row = families.setdefault(
+            family,
+            {
+                "family": family,
+                "labels": [],
+                "sources": [],
+                "gate": MARKET_GATES.get(
+                    family,
+                    {"parsed": False, "graded": False, "priced": False,
+                     "needs": "not yet classified — no gate rule exists for this family"},
+                ),
+            },
+        )
+        if source not in row["sources"]:
+            row["sources"].append(source)
+        if label and label not in row["labels"]:
+            row["labels"].append(label)
+
+    board_refs = 0
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        for key, value in item.items():
+            if not isinstance(value, dict):
+                continue
+            if key == "bettingOdds":
+                # One book's own market block: enumerate its children, not the key.
+                for sub in value:
+                    _note(classify_market_family(str(sub)), "betting_odds", str(sub))
+                continue
+            if key in MARKET_REF_KEYS:
+                if isinstance(value.get("$ref"), str) or isinstance(value.get("ref"), str):
+                    board_refs += 1
+                continue
+            if key in ("provider", "details", "link", "links", "current", "odds", "hasOdds",
+                       "homeTeamOdds", "awayTeamOdds", "drawOdds", "spread", "overUnder"):
+                continue
+            family = classify_market_family(key)
+            if family != "unclassified" or key in KNOWN_MARKET_KEYS:
+                _note(family if family != "unclassified" else key, "core_odds", key)
+    for key in betting_odds or {}:
+        family = classify_market_family(str(key))
+        _note(family, "betting_odds", str(key))
+    if board_refs:
+        for row in families.values():
+            row.setdefault("sources", [])
+        # the board is a source, not a family: recorded separately so it cannot
+        # masquerade as a market nobody priced
+    for name, count in (prop_types or {}).items():
+        family = classify_market_family(str(name))
+        row = families.get(family)
+        _note(family, "prop_board", str(name))
+        families[family]["count"] = families[family].get("count", 0) + int(count)
+
+    rows = sorted(families.values(), key=lambda row: row["family"])
+    for row in rows:
+        gate = row["gate"]
+        row["ready"] = bool(gate.get("parsed") and gate.get("graded") and gate.get("priced"))
+        row["blockers"] = [
+            label
+            for label, key in (("parser", "parsed"), ("grader", "graded"), ("model", "priced"))
+            if not gate.get(key)
+        ]
+    return {
+        "mode": "market_surface",
+        "families": rows,
+        "totals": {
+            "families": len(rows),
+            "ready": sum(1 for row in rows if row["ready"]),
+            "blocked": sum(1 for row in rows if not row["ready"]),
+            "prop_board_refs": board_refs,
+        },
+        "note": (
+            "a family is 'ready' only when a parser produces its quotes, the grader settles it "
+            "from data we keep, and an engine can price it; everything else names the gate"
+        ),
+    }
+
+
 def _is_soccer(league_key: str) -> bool:
     return league_key in LEAGUES and LEAGUES[league_key].sport is Sport.SOCCER
 
