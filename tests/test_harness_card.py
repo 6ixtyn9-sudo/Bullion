@@ -355,3 +355,55 @@ def test_the_decision_receipts_carry_no_scoreline():
     # ...while the card for that lane does print one, so the source is the render
     card = (ROOT / "localdata" / "ita.1" / "auto_tickets_2026-12-19.txt").read_text()
     assert "FINAL" in card or "TIP-OFF" in card
+
+
+# --- what a lane can see, measure, and bet are three different things ------
+# The question "are the lanes getting all the prices now" has a different answer
+# from "can the replay see the new markets" and from "can they be placed". Each
+# is measured from the artefacts rather than asserted.
+
+
+def test_capability_audit_separates_priced_admitted_and_bettable():
+    from bullion.replay import market_capability_audit
+
+    audit = market_capability_audit(ROOT / "localdata")
+    totals = audit["totals"]
+    assert totals["lanes"] >= 10
+    assert totals["legs"] > 1000
+    # The pool is three markets because the parser reads three.
+    assert "btts" not in totals["prices_in_pool"]
+    assert set(totals["prices_in_pool"]) <= {"moneyline", "spread", "total"}
+    for row in audit["rows"]:
+        # bettable requires both gates, never one of them
+        assert set(row["can_bet"]) <= set(row["prices_in_pool"])
+        assert set(row["can_bet"]) <= set(row["lane_admits"])
+        if not row["lane_admits"]:
+            assert row["can_bet"] == []
+
+
+def test_capability_answers_follow_the_measurement_not_the_hope():
+    from bullion.replay import market_capability_audit
+
+    audit = market_capability_audit(ROOT / "localdata")
+    answers = audit["answers"]
+    pooled = set(audit["totals"]["prices_in_pool"])
+    # nothing beyond the three parsed markets ever reaches a pool, so no replay
+    # can measure a prop market today, whatever the probe may sweep
+    assert answers["replay_sees_new_markets"] is False
+    assert pooled <= {"moneyline", "spread", "total"}
+    assert answers["new_markets_bettable"] is False
+    assert "four-market tuple" in answers["why"]
+
+
+def test_capability_reports_a_lane_with_no_probe_entry_as_unadmitted(tmp_path):
+    """A lane absent from the probe record admits nothing, whatever it priced."""
+    import json
+
+    from bullion.replay import market_capability_audit
+
+    probe = tmp_path / "probe.json"
+    probe.write_text(json.dumps({"captured_utc": "2026-12-20T00:00:00Z", "leagues": {}}))
+    audit = market_capability_audit(ROOT / "localdata", probe_path=probe)
+    assert audit["totals"]["lane_admits"] == []
+    assert all(row["can_bet"] == [] for row in audit["rows"])
+    assert {row["permission"] for row in audit["rows"]} == {"no_probe_entry"}

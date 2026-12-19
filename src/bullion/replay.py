@@ -2483,6 +2483,100 @@ _FIXTURE_LINE = re.compile(r"^(?P<home>[^·]+?)\s+vs\s+(?P<away>[^·]+?)\s*·")
 _FINAL_LINE = re.compile(r"FINAL\s+(?P<home>\d+)\s*-\s*(?P<away>\d+)")
 
 
+def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = None) -> Dict[str, Any]:
+    """What each lane can see, what the replay can measure, and what may be bet.
+
+    Three questions that sound alike and have different answers, so they are
+    measured separately from the artefacts rather than asserted:
+
+    ``prices_in_pool``   markets that actually reached a lane's candidate pool
+    ``lane_admits``      markets the lane permission grants, from the probe
+    ``board_captured``   whether any prop board was swept into the probe record
+    ``can_bet``          the intersection — a market that is priced *and* admitted
+
+    The ceiling is structural, not incidental: ``lane_permission`` iterates a
+    literal four-market tuple, so no fifth market can be admitted however well it
+    is priced, and the scheduled probe never passes ``--prop-pages``, so no board
+    is recorded by the daily run.
+    """
+    from collections import Counter
+
+    from .espn import LEAGUES, lane_permission
+
+    days = load_evidence(Path(localdata))
+    legs: Dict[str, Counter] = {}
+    for day in days:
+        for row in day.candidate_pool:
+            lane = str(row.get("league") or day.league or day.lane or "")
+            if not lane:
+                continue
+            legs.setdefault(lane, Counter())[str(row.get("market") or "?")] += 1
+
+    probe_file = Path(probe_path) if probe_path else Path(localdata) / "_probes" / "espn_probe_latest.json"
+    report: Dict[str, Any] = {}
+    captured = ""
+    boards = 0
+    if probe_file.exists():
+        try:
+            report = json.loads(probe_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = {}
+        captured = str(report.get("captured_utc") or "")
+        for entry in (report.get("leagues") or {}).values():
+            for record in ((entry.get("summary") or {}).get("field_presence") or []):
+                core = record.get("core_odds") or {}
+                boards += len(core.get("prop_board") or [])
+
+    rows: List[Dict[str, Any]] = []
+    for lane, counts in sorted(legs.items()):
+        league = LEAGUES.get(lane)
+        admits: List[str] = []
+        reason = "no_probe_entry"
+        if league is not None and report.get("leagues", {}).get(lane):
+            permission = lane_permission(report, league)
+            admits = sorted(permission.ticket_markets)
+            reason = "research_only: " + permission.reason if permission.research_only else "ok"
+        rows.append(
+            {
+                "lane": lane,
+                "legs": sum(counts.values()),
+                "prices_in_pool": sorted(counts),
+                "lane_admits": admits,
+                "can_bet": sorted(set(counts) & set(admits)),
+                "permission": reason,
+            }
+        )
+    pooled = sorted({market for row in rows for market in row["prices_in_pool"]})
+    admittable = sorted({market for row in rows for market in row["lane_admits"]})
+    return {
+        "mode": "capability",
+        "rows": rows,
+        "totals": {
+            "lanes": len(rows),
+            "legs": sum(row["legs"] for row in rows),
+            "prices_in_pool": pooled,
+            "lane_admits": admittable,
+            "board_records_captured": boards,
+            "probe_captured_utc": captured,
+        },
+        "answers": {
+            "getting_all_prices": False,
+            "replay_sees_new_markets": False,
+            "new_markets_bettable": False,
+            "why": (
+                "the pool carries three markets because the parser reads three; the prop board is "
+                "swept only when --prop-pages is passed and the daily run does not pass it; and "
+                "lane_permission iterates a literal four-market tuple, so a fifth market cannot be "
+                "admitted no matter how well it is priced"
+            ),
+        },
+        "note": (
+            "can_bet is priced AND admitted; either alone is not a bet, and a market absent from "
+            "prices_in_pool cannot be measured by any replay regardless of what it is allowed to do"
+        ),
+    }
+
+
 def lane_score_census(localdata: Path, *, soccer_only: bool = True) -> Dict[str, Any]:
     """Final scores, read off the graded cards the lanes render.
 

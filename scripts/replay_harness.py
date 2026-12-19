@@ -38,6 +38,7 @@ from bullion.replay import (  # noqa: E402
     VALID_RANKING_METRICS,
     card_freeze_sweep,
     lane_score_census,
+    market_capability_audit,
     card_league_split,
     card_opportunity_cost,
     card_permutation_report,
@@ -266,6 +267,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--capability", action="store_true", help="per lane: markets priced, markets admitted, markets that can actually be bet")
     parser.add_argument("--surface", action="store_true", help="every market family the provider is known to quote, with the gate blocking it (static contract, no network)")
     parser.add_argument("--scores", action="store_true", help="final scores and both-teams-to-score rates per soccer lane, read from the graded cards")
     parser.add_argument("--freezes", metavar="H,H", help="measure an optional extra freeze slot (hours UTC, e.g. 16.5,17) against the six-freeze day")
@@ -658,6 +660,37 @@ def main(argv: Optional[List[str]] = None) -> int:
                     " unremarkable — and a best-of-N that dies on drop-one-day found the day, not the edge."
                 )
                 print(f"[SWEEP] {sweep.get('low_sample_flag')}")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
+    if args.capability and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+        or args.permutations is not None or args.freezes or args.scores or args.surface
+    ):
+        audit = market_capability_audit(localdata)
+        report["capability"] = audit
+        if not args.json:
+            totals = audit["totals"]
+            print("\n[CAPABILITY] three questions that are not the same question")
+            print(f"  {'lane':<16}{'legs':>6}  prices in pool → admitted → bettable")
+            for row in audit["rows"]:
+                prices = ",".join(row["prices_in_pool"]) or "-"
+                admits = ",".join(row["lane_admits"]) or "-"
+                bet = ",".join(row["can_bet"]) or "-"
+                print(f"  {row['lane']:<16}{row['legs']:>6}  {prices}  →  {admits}  →  {bet}")
+            print(
+                f"  pooled prices: {', '.join(totals['prices_in_pool'])}"
+                f" · admitted: {', '.join(totals['lane_admits']) or '-'}"
+                f" · prop boards captured: {totals['board_records_captured']}"
+                f" (probe {totals['probe_captured_utc'] or 'none'})"
+            )
+            print(
+                "  a market that is priced but not admitted cannot be bet; a market that is admitted"
+                " but never priced cannot be measured. Both must be true, and neither is today for"
+                " anything beyond moneyline/spread/total."
+            )
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
