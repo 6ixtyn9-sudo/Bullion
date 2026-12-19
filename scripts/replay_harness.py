@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
+    card_opportunity_cost,
     card_report,
     check_parity,
     dial_census,
@@ -255,6 +256,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet", action="store_true", help="replay Bullion Autobet (cross-league 4-freeze 25%% daily_pct) instead of per-lane")
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
+    parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
     args = parser.parse_args(argv)
 
     localdata = Path(args.localdata)
@@ -344,7 +346,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
-    if args.card:
+    if args.card or args.oppcost:
         # The card was the one betting surface with no harness: --parity and
         # --dial replay lane receipts, so the composed card could be quoted but
         # never checked. Measure it on the lane metric (mean log growth per
@@ -393,6 +395,47 @@ def main(argv: Optional[List[str]] = None) -> int:
             for name, n, roi, growth in rows:
                 roi_txt = f"{roi:+.1%}" if roi is not None else "-"
                 print(f"  {name:<14}{n:>4}{roi_txt:>11}{growth:>+12.5f}")
+        if args.oppcost:
+            cost = card_opportunity_cost(localdata)
+            report["oppcost"] = cost
+            if not args.json:
+                print("\n[OPPCOST] what the card's own rules cost it — same pools, same days, same staking, one rule relaxed")
+                print(f"  {'rule change':<44}{'tickets':>8}{'d ROI':>9}{'d log g/day':>13}{'95% CI':>22}{'p':>7}{'n':>4}  verdict")
+                for row in cost.get("rule_variants") or []:
+                    roi = f"{row['delta_flat_roi']:+.1%}" if row["delta_flat_roi"] is not None else "-"
+                    ci = row["ci95"]
+                    ci_txt = f"[{ci[0]:+.4f},{ci[1]:+.4f}]" if ci else "-"
+                    p_txt = f"{row['p_variant_better']:.2f}" if row["p_variant_better"] is not None else "-"
+                    print(
+                        f"  {row['rule_change']:<44}{row['tickets']:>8}{roi:>9}"
+                        f"{row['mean_daily_log_growth_diff']:>+13.5f}{ci_txt:>22}"
+                        f"{p_txt:>7}{row['paired_days']:>4}  {row['verdict']}"
+                    )
+                print(
+                    "  reading: positive d log g/day = the rule is costing growth; negative = the rule is"
+                    " earning its keep; a CI spanning zero is unmeasured, not free."
+                )
+                dep = cost.get("deployment") or {}
+                if dep.get("freeze_slots"):
+                    print(
+                        f"\n[OPPCOST] capacity: {dep['tickets']} tickets in {dep['freeze_slots']} freeze slots"
+                        f" ({dep['slot_fill']:.0%}); {dep['budget_staked']:.1f}u staked of"
+                        f" {dep['budget_offered']:.1f}u offered ({dep['budget_used']:.0%})"
+                    )
+                legs = cost.get("legs") or {}
+                st, pa = legs.get("staked") or {}, legs.get("passed") or {}
+                if st.get("legs") and pa.get("legs"):
+                    print(
+                        f"[OPPCOST] legs: {st['legs']} staked graded legs {st['flat_roi']:+.1%} flat"
+                        f" ({st['hit_rate']:.0%} hit) vs {pa['legs']} passed graded legs"
+                        f" {pa['flat_roi']:+.1%} flat ({pa['hit_rate']:.0%} hit)"
+                    )
+                    print(
+                        "  the passed legs are not money forgone: 1u on every one is thousands of units"
+                        " at risk at once and same-game legs are correlated. It is the drift of the pool"
+                        " the card chooses from."
+                    )
+                print(f"[OPPCOST] {cost.get('low_sample_flag')}")
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
