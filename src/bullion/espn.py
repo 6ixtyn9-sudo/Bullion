@@ -1057,12 +1057,8 @@ MARKET_FAMILY_TOKENS: Tuple[Tuple[str, str], ...] = (
 def classify_market_family(name: str, type_id: str = "") -> str:
     """Map an observed market or prop-type name onto a gate family."""
     token = f"{name} {type_id}".strip().lower()
-    if type_id == "152":
-        return "btts"
-    if type_id == "262":
-        return "btts_2h"
-    if type_id == "284":
-        return "correct_score"
+    if type_id and str(type_id) in PROP_TYPE_FAMILIES:
+        return PROP_TYPE_FAMILIES[str(type_id)]
     for needle, family in MARKET_FAMILY_TOKENS:
         if needle in token:
             return family
@@ -1162,6 +1158,136 @@ def market_surface_census(
         "note": (
             "a family is 'ready' only when a parser produces its quotes, the grader settles it "
             "from data we keep, and an engine can price it; everything else names the gate"
+        ),
+    }
+
+
+
+#: Type ids observed in the live prop board, mapped to a gate family. Kept as
+#: data because the board grows: a new id must either be listed here or fall to
+#: ``unclassified`` and be reported, never silently dropped.
+PROP_TYPE_FAMILIES: Dict[str, str] = {
+    "37": "goalscorer", "38": "goalscorer", "230": "goalscorer", "279": "goalscorer",
+    "39": "to_score_multi", "40": "to_score_multi",
+    "72": "first_half_total", "73": "first_half_moneyline", "74": "first_half_spread",
+    "75": "quarter_market", "76": "quarter_market", "77": "quarter_market",
+    "78": "quarter_market", "79": "quarter_market", "80": "quarter_market",
+    "81": "quarter_market", "82": "quarter_market", "83": "quarter_market",
+    "84": "quarter_market", "85": "quarter_market", "86": "quarter_market",
+    "1": "player_milestone", "2": "player_milestone", "3": "player_milestone",
+    "4": "player_milestone", "6": "player_milestone", "218": "player_milestone",
+    "219": "player_milestone", "220": "player_milestone", "221": "player_milestone",
+    "222": "player_milestone", "223": "player_milestone", "224": "player_milestone",
+    "87": "player_combo", "88": "player_combo", "89": "player_combo",
+    "90": "player_combo", "225": "player_combo", "226": "player_combo",
+    "227": "player_combo", "92": "double_double", "93": "double_double",
+    "94": "first_basket", "96": "first_fg_scorer", "97": "first_fg_scorer",
+    "98": "team_total_points", "99": "team_total_points", "101": "team_threes",
+    "150": "first_goal_team", "152": "btts", "153": "overtime",
+    "154": "odd_even", "261": "btts_1h", "262": "btts_2h",
+    "253": "team_total", "255": "team_total_1h", "300": "exact_team_total",
+    "256": "clean_sheet", "282": "double_chance", "283": "ht_ft", "284": "correct_score",
+    "285": "first_goal_method", "286": "second_half_moneyline", "287": "to_score_half",
+    "288": "to_score_half", "289": "to_win_both_halves", "290": "win_by_two",
+    "297": "exact_goals", "298": "total_goals_bands", "301": "win_from_behind",
+    "272": "to_score_both_halves", "273": "outscore_opposition", "311": "team_odd_even",
+    "208": "player_tackles", "264": "player_cards", "265": "player_cards",
+    "281": "player_cards", "266": "player_shots", "267": "player_shots",
+    "275": "player_shots", "276": "player_shots", "277": "player_shots",
+    "278": "player_shots", "268": "player_offsides", "269": "player_fouls",
+    "270": "player_fouls", "271": "gk_saves",
+    "254": "first_corner", "257": "corners_total", "259": "last_corner",
+    "260": "team_corners", "258": "corner_handicap", "302": "corners_total",
+    "303": "corners_total", "304": "team_corners", "305": "team_corners",
+    "293": "corner_race", "294": "corner_race", "295": "corner_race", "296": "corner_race",
+    "308": "first_goal_team",
+}
+
+_HALF_NEED = "half-time scorelines persisted per fixture"
+_BOX_NEED = "corner/card counts in the stored box score"
+_PLAYER_NEED = "player-level box score and a per-player model"
+
+MARKET_GATES.update(
+    {
+        "btts_1h": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "to_score_multi": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "first_half_spread": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "second_half_moneyline": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "to_score_half": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "to_score_both_halves": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "to_win_both_halves": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "team_total_1h": {"parsed": False, "graded": False, "priced": False, "needs": _HALF_NEED},
+        "exact_team_total": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the score matrix carries the distribution"},
+        "exact_goals": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
+        "total_goals_bands": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
+        "win_by_two": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
+        "win_from_behind": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline (when each goal was scored)"},
+        "outscore_opposition": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement definition — 'outscore' is not one margin"},
+        "team_odd_even": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
+        "first_goal_team": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline"},
+        "first_goal_method": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline and how each goal was scored"},
+        "first_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
+        "last_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
+        "corners_total": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
+        "team_corners": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
+        "corner_handicap": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
+        "corner_race": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED + ", in order"},
+        "player_cards": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "player_shots": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "player_tackles": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "player_fouls": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "player_offsides": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "gk_saves": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "quarter_market": {"parsed": False, "graded": False, "priced": False, "needs": "a period-level settlement rule and a quarter model (period scores are stored)"},
+        "team_total_points": {"parsed": False, "graded": False, "priced": False, "needs": "a parser and a market entry; team scores are stored"},
+        "team_threes": {"parsed": False, "graded": False, "priced": False, "needs": "3-point makes in the stored box score, plus a model"},
+        "first_basket": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
+        "first_fg_scorer": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
+        "overtime": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement rule over overtime_periods, which is stored"},
+        "player_milestone": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "player_combo": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+        "double_double": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
+    }
+)
+
+
+def btts_side_labels(rows: Any) -> Dict[str, Any]:
+    """Which of the two both-teams-to-score rows is Yes — and refuse to guess.
+
+    The live board publishes two rows per fixture with the same type (152), the
+    same side ("over") and no label; the 2026-12-20 census recorded "shorter
+    decimal = yes" as an *assumption*, which is the dangerous kind of knowledge:
+    it is right whenever Yes is favoured and inverts the moment No is (a low-total
+    fixture, or a game already 1-0 in play). An inverted leg is not a bad bet, it
+    is a bet on the other side of the book.
+
+    So this returns ``labelled: False`` with the reason, and only names a side
+    when the payload itself distinguishes the rows.
+    """
+    labelled: List[Dict[str, Any]] = []
+    unlabelled = 0
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        label = ""
+        for field_name in ("side", "label", "name", "shortName", "abbreviation", "displayName"):
+            value = row.get(field_name)
+            if isinstance(value, str) and value.strip() and value.strip().lower() not in ("over", "under"):
+                label = value.strip()
+                break
+        if label:
+            labelled.append({"label": label, "row": row})
+        else:
+            unlabelled += 1
+    if len(labelled) >= 2:
+        return {"labelled": True, "sides": labelled, "unlabelled": unlabelled, "reason": ""}
+    return {
+        "labelled": False,
+        "sides": [],
+        "unlabelled": unlabelled,
+        "reason": (
+            "both rows carry the same type and side and no label; 'shorter decimal = yes' is an "
+            "assumption that inverts whenever No is favoured, so no side is named"
         ),
     }
 
