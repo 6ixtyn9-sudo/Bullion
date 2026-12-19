@@ -51,7 +51,7 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Container, Dict, List, Optional, Tuple
+from typing import Any, Callable, Container, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -101,6 +101,11 @@ class Rule:
     min_leg_odds: float = 1.30
     max_claimed_ev: float = 0.15
     max_per_league: int = 1
+    #: Ticket ordering. ``None`` keeps each card's own ordering, which is what
+    #: production runs; naming one overrides it for every card so the harness can
+    #: ask whether a result is an artefact of the ordering it was built with.
+    ranking: Optional[str] = None
+    ranking_seed: int = 0
     #: A lane whose own realised record has proven it (shrunk cell edge above
     #: zero at the verdict z) may put this many legs in one ticket instead of
     #: ``max_per_league``. Merit, not volume: a lane earns the extra slot with a
@@ -115,7 +120,7 @@ class Rule:
     night_freeze_hour: float = 23.5
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24):
+    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, ranking: Optional[str] = None, ranking_seed: int = 0, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24):
         self.min_ev = min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
@@ -128,6 +133,8 @@ class Rule:
         self.min_leg_odds = min_leg_odds
         self.max_claimed_ev = max_claimed_ev
         self.max_per_league = max_per_league
+        self.ranking = ranking
+        self.ranking_seed = ranking_seed
         self.proven_lane_legs = proven_lane_legs
         self.tickets_per_freeze = tickets_per_freeze
         self.allow_singles = allow_singles
@@ -446,13 +453,60 @@ def _leg_cap(leg: dict, stats: Dict[Tuple[str, str], CellStat], rule: Rule) -> i
     return base
 
 
+#: Named orderings a ticket builder can use. ``card`` is not in here: it means
+#: "each card's own ordering", the production path, and is the baseline every
+#: other ordering is measured against. ``random`` is a seeded permutation.
+#:
+#: Sorting by a key is enough to express most orderings, including a barbell:
+#: ranking by distance from a central price brings the cheapest and the longest
+#: legs to the front, so a ticket is built from both ends at once instead of
+#: from a band in the middle.
+RANKINGS: Dict[str, Callable[[dict], float]] = {
+    "ev": lambda leg: -leg.get("ev", 0.0),
+    "edge": lambda leg: -leg.get("edge", 0.0),
+    "price": lambda leg: -leg.get("price", 1.0),
+    "short_price": lambda leg: leg.get("price", 1.0),
+    "prob": lambda leg: -leg.get("p", 0.0),
+    "market_prob": lambda leg: -leg.get("p_market", 0.0),
+    "barbell": lambda leg: -abs(leg.get("price", 1.0) - 2.0),
+    "barbell_wide": lambda leg: -abs(leg.get("price", 1.0) - 3.0),
+}
+
+RANKING_NAMES: Tuple[str, ...] = tuple(sorted(RANKINGS)) + ("random",)
+
+
+def _stable_hash(text: str) -> float:
+    """Deterministic across processes, unlike hash() on str."""
+    import zlib
+
+    return float(zlib.crc32(text.encode("utf-8")))
+
+
+def _ranking_key(name: str, seed: int = 0):
+    """Sort key for a named ordering; raises on an unknown name."""
+    if name == "random":
+        return lambda leg: _stable_hash(f"{seed}:{leg.get('forecast_id') or leg.get('game')}")
+    try:
+        return RANKINGS[name]
+    except KeyError as exc:  # a typo must not quietly become the production ordering
+        raise ValueError(f"unknown ranking {name!r}; known: card, {', '.join(RANKING_NAMES)}") from exc
+
+
 def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule, spec: CardSpec, a: float = 1.0):
     for leg in legs:
         leg["p_adj"], leg["ev"] = adjusted_value(leg, stats.get((leg["league"], leg["market"])))
+    ranking = getattr(rule, "ranking", None)
     if spec.key == "edge":
-        threshold, rank, keep = a * rule.min_ev, (lambda leg: -leg["ev"]), (lambda leg: True)
+        threshold, keep = a * rule.min_ev, (lambda leg: True)
     elif spec.key == "model":
         threshold, keep = None, (lambda leg: True)
+    else:
+        threshold, keep = None, (lambda leg: leg["p_market"] >= BANKER_MIN_P)
+    if ranking:
+        rank = _ranking_key(ranking, int(getattr(rule, "ranking_seed", 0) or 0))
+    elif spec.key == "edge":
+        rank = lambda leg: -leg["ev"]  # noqa: E731
+    elif spec.key == "model":
         if any(str(leg.get("date") or "") >= MODEL_FADE_FROM for leg in legs):
             for leg in legs:
                 leg["model_ev"] = model_value(leg, stats.get((leg["league"], leg["market"])))
@@ -460,7 +514,7 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
         else:
             rank = lambda leg: -leg["edge"]  # noqa: E731
     else:
-        threshold, rank, keep = None, (lambda leg: -leg["p_market"]), (lambda leg: leg["p_market"] >= BANKER_MIN_P)
+        rank = lambda leg: -leg["p_market"]  # noqa: E731
     best_per_game: Dict[str, dict] = {}
     for leg in legs:
         # H-03: single-sided fallback legs have vig and must not drive EDGE/MODEL

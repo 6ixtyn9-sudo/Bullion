@@ -38,6 +38,7 @@ from bullion.replay import (  # noqa: E402
     VALID_RANKING_METRICS,
     card_league_split,
     card_opportunity_cost,
+    card_ranking_sweep,
     card_rejection_ledger,
     card_report,
     check_parity,
@@ -261,6 +262,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
+    parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
     parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
     parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
     args = parser.parse_args(argv)
@@ -352,7 +355,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
-    if args.card or args.oppcost or args.split or args.rejects:
+    if args.card or args.oppcost or args.split or args.rejects or args.sweep:
         # The card was the one betting surface with no harness: --parity and
         # --dial replay lane receipts, so the composed card could be quoted but
         # never checked. Measure it on the lane metric (mean log growth per
@@ -552,6 +555,81 @@ def main(argv: Optional[List[str]] = None) -> int:
                         " n; the day bootstrap is the same test at ticket level and is underpowered."
                     )
                 print(f"[REJECTS] {rejects.get('low_sample_flag')}")
+        if args.sweep:
+            sweep = card_ranking_sweep(localdata, permutations=args.sweep_permutations)
+            report["sweep"] = sweep
+            if not args.json:
+                base = sweep["baseline"]
+                print("\n[SWEEP] is the card's book a result, or an artefact of the order it was built in?")
+                print(f"  {'ordering':<20}{'tickets':>8}{'W-L':>9}{'flat ROI':>10}{'log g/day':>12}{'vs production':>15}  same book")
+                rows = sorted(
+                    sweep["rankings"],
+                    key=lambda row: -(row["mean_log_growth_per_day"] or -1e9),
+                )
+                for row in rows:
+                    wl = f"{row['wins']}-{row['losses']}"
+                    print(
+                        f"  {row['label']:<20}{row['tickets']:>8}{wl:>9}"
+                        f"{row['flat_roi']:>+10.1%}{row['mean_log_growth_per_day']:>+12.5f}"
+                        f"{row['delta_log_growth']:>+15.5f}  {'yes' if row['identical_to_baseline'] else 'no'}"
+                    )
+                print(
+                    f"  {'card (production)':<20}{base['tickets']:>8}{'':>9}{base['flat_roi']:>+10.1%}"
+                    f"{base['mean_log_growth_per_day']:>+12.5f}"
+                )
+                perms = sweep["permutations"]
+                print(
+                    f"\n  permutations of the leg list ({perms['requested']} seeded draws, "
+                    f"{perms['distinct_books']} distinct books)"
+                )
+                print(
+                    f"    flat ROI  min {perms['flat_roi']['min']:+.1%}  median"
+                    f" {perms['flat_roi']['median']:+.1%}  max {perms['flat_roi']['max']:+.1%}"
+                    f"   positive in {perms['flat_roi']['positive']}/{perms['flat_roi']['n']}"
+                )
+                print(
+                    f"    log g/day min {perms['log_growth']['min']:+.5f}  median"
+                    f" {perms['log_growth']['median']:+.5f}  max {perms['log_growth']['max']:+.5f}"
+                    f"   better than production in"
+                    f" {sum(1 for row in perms['rows'] if (row['mean_log_growth_per_day'] or -1e9) > (base['mean_log_growth_per_day'] or -1e9))}/{perms['variants']}"
+                )
+                print("\n  floors and ceilings (production setting is the baseline, marked *)")
+                print(f"  {'knob':<20}{'cells':<10}{'prod rank':>10}{'best alt':>10}  ladder (flat ROI)")
+                for knob in sweep["grid"]["knobs"]:
+                    cells = " ".join(
+                        f"{cell['setting']}{'*' if cell['setting'] == knob['production'] else ''}:"
+                        f"{('%.1f%%' % (cell['flat_roi'] * 100)) if cell['flat_roi'] is not None else '-'}"
+                        for cell in knob["cells"]
+                    )
+                    rank = f"{knob['production_rank']}/{knob['n_distinct_books']}" if knob["binding"] else "not binding"
+                    print(
+                        f"  {knob['knob']:<20}{len(knob['cells']):<10}{rank:>10}"
+                        f"{str(knob['best_setting']):>10}  {cells}"
+                    )
+                if sweep.get("leaders"):
+                    print("\n  the three best books, drop-one-day")
+                    for leader in sweep["leaders"]:
+                        worst = leader["worst_drop"] or {}
+                        print(
+                            f"    {leader['label']:<14}{leader['flat_roi']:>+7.1%}"
+                            f"{leader['mean_log_growth_per_day']:>+10.5f}   worst drop"
+                            f" {worst.get('date')} -> {worst.get('flat_roi', 0):+.1%} /"
+                            f" {worst.get('mean_log_growth_per_day', 0):+.5f}"
+                            f"   {'survives' if leader['survives_loo'] else 'does NOT survive'}"
+                        )
+                totals = sweep["totals"]
+                print(
+                    f"\n[SWEEP] {totals['variants_run']} variants, {totals['distinct_books']} distinct books,"
+                    f" {totals['identical_to_baseline']} identical to production; production ranks"
+                    f" {totals['baseline_rank']}/{totals['distinct_books']} by log g/day;"
+                    f" {totals['sign_positive']}/{totals['distinct_books']} keep a positive flat ROI"
+                )
+                print(
+                    "  reading: every permutation of a real pool is not enumerable, so this is a"
+                    " distribution. A production setting that sits mid-pack is not wrong, it is"
+                    " unremarkable — and a best-of-N that dies on drop-one-day found the day, not the edge."
+                )
+                print(f"[SWEEP] {sweep.get('low_sample_flag')}")
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
