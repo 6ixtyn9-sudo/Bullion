@@ -47,6 +47,7 @@ from bullion.espn import (  # noqa: E402
     line_number,
     nested,
     odds_item_census,
+    prop_board_sweep,
     parse_pickcenter,
     canonical_book,
     parse_predictor,
@@ -292,7 +293,7 @@ def _coverage_block(counts: Dict[str, int], sample: int, denominator: str) -> Di
 
 
 def _probe_core_odds(
-    client: EspnClient, league, game, captured: str
+    client: EspnClient, league, game, captured: str, prop_pages: int = 0
 ) -> Dict[str, Any]:
     """What the core ``/odds`` feed says about this event, at this moment.
 
@@ -344,13 +345,47 @@ def _probe_core_odds(
     record["item_keys"] = census["item_keys"]
     record["betting_odds_keys"] = census["betting_odds_keys"]
     record["market_refs"] = census["market_refs"]
-    record["btts_quoted"] = census["btts_quoted"]
+    record["btts_quoted"] = census["btts_tokens"] and census["btts_quoted"]
     record["btts_tokens"] = census["btts_tokens"]
+    # The board is where both-teams-to-score actually lives, and it sits behind a
+    # $ref this probe never followed. A capped sweep is a sample, so the coverage
+    # fraction is recorded with it: "not there" and "not looked at" are different
+    # facts and the earlier census conflated them.
+    if prop_pages > 0:
+        boards = []
+        for item in items:
+            ref = nested(item, "propBets", "$ref") or nested(item, "propBets", "ref")
+            if not isinstance(ref, str) or not ref:
+                continue
+            board = prop_board_sweep(client.get, ref, max_pages=prop_pages)
+            boards.append(
+                {
+                    key: board[key]
+                    for key in (
+                        "pages_fetched",
+                        "pages_total",
+                        "coverage",
+                        "entries",
+                        "btts_present",
+                        "btts_count",
+                        "btts_sides",
+                        "side_labelled",
+                        "btts_entries",
+                        "errors",
+                    )
+                }
+            )
+        record["prop_board"] = boards
     return record
 
 
 def _probe_summary(
-    client: EspnClient, league, game, captured: str, entry: Dict[str, Any]
+    client: EspnClient,
+    league,
+    game,
+    captured: str,
+    entry: Dict[str, Any],
+    prop_pages: int = 0,
 ) -> Optional[Dict[str, Any]]:
     """Fetch one summary and record parse evidence plus observed paths."""
     entry["summary"]["attempts"] += 1
@@ -416,7 +451,9 @@ def _probe_summary(
             record["summary_parse"] = "ok"
         except Exception as exc:
             record["summary_parse"] = f"error: {exc}"
-    record["core_odds"] = _probe_core_odds(client, league, game, captured)
+    record["core_odds"] = _probe_core_odds(
+        client, league, game, captured, prop_pages=prop_pages
+    )
     entry["summary"]["field_presence"].append(record)
     return record
 
@@ -428,6 +465,7 @@ def probe_league(
     *,
     summary_samples: int = 8,
     predictor_samples: int = 3,
+    prop_pages: int = 0,
 ) -> Dict[str, Any]:
     captured = to_utc_z(datetime.now(timezone.utc))
     entry: Dict[str, Any] = {
@@ -567,7 +605,9 @@ def probe_league(
     summary_sample = 0
     for item in [*upcoming, *recent]:
         game = games_by_id[item["event"]["id"]]
-        record = _probe_summary(client, league, game, captured, entry)
+        record = _probe_summary(
+            client, league, game, captured, entry, prop_pages=prop_pages
+        )
         if record is None:
             continue
         if record["status"] == "pre":
@@ -769,6 +809,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="comma list of lane keys, 'soccer', 'basketball', or 'all'",
     )
     parser.add_argument("--season", type=int, default=None, help="season year for backfill probe")
+    parser.add_argument(
+        "--prop-pages",
+        type=int,
+        default=0,
+        help="pages of each prop board to sweep for both-teams-to-score (0 = skip)",
+    )
     parser.add_argument("--predictor-samples", type=int, default=3)
     parser.add_argument("--summary-samples", type=int, default=8)
     parser.add_argument(
@@ -837,6 +883,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             sast_days,
             summary_samples=args.summary_samples,
             predictor_samples=args.predictor_samples,
+            prop_pages=args.prop_pages,
         )
         # Per-lane measurement time. The report's top-level ``captured_utc``
         # only describes the lanes probed NOW; a carried-over lane keeps its

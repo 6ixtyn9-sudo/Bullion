@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -529,3 +530,164 @@ def test_the_reask_trigger_is_the_permission_gate_not_a_second_copy_of_it(tmp_pa
         "espn_probe_no_pre_match_events"
     )
     assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF) == []
+
+
+# --- both teams to score: the board the probe never read -------------------
+# The live board (2026-12-19 census) answers a $ref off each core-odds item:
+# .../odds/100/propBets?pageIndex=N, 46-63 pages on one top-flight fixture, with
+# BTTS as type 152. A short sweep can therefore MISS a market that exists, which
+# is exactly the distinction the earlier "ESPN does not quote it" verdict lost.
+
+
+def test_fractional_prices_parse_or_return_none():
+    from bullion.espn import fractional_price
+
+    assert fractional_price("2/5") == pytest.approx(1.40)
+    assert fractional_price("16/1") == pytest.approx(17.0)
+    assert fractional_price("13/10") == pytest.approx(2.30)
+    assert fractional_price("EVS") == pytest.approx(2.0)
+    for bad in (None, "", "off", "2/0", "-"):
+        assert fractional_price(bad) is None
+
+
+def test_a_btf_page_census_counts_yes_and_no_without_inventing_a_side():
+    from bullion.espn import prop_page_census
+
+    page = {
+        "pageCount": 63,
+        "pageIndex": 0,
+        "items": [
+            {
+                "type": {"id": "152", "name": "Both Teams To Score"},
+                "side": "over",
+                "current": {"value": 1.86, "displayValue": "43/50"},
+                "open": {"value": 1.74, "displayValue": "37/50"},
+            },
+            {
+                "type": {"id": "152", "name": "Both Teams To Score"},
+                "side": "over",
+                "current": {"value": 1.90, "displayValue": "9/10"},
+                "open": {"value": 1.95, "displayValue": "19/20"},
+            },
+            {
+                "type": {"id": "37", "name": "First Goalscorer"},
+                "side": "over",
+                "current": {"value": 56.0, "displayValue": "55/1"},
+            },
+        ],
+    }
+    census = prop_page_census(page)
+    assert census["entries"] == 3
+    assert census["page_count"] == 63
+    assert census["btts_present"] is True
+    assert census["btts_count"] == 2
+    # Both sides arrive labelled "over": Yes and No are positional, not labelled.
+    assert census["btts_sides"] == ["over"]
+    assert census["side_labelled"] is False
+    assert census["btts_entries"][0]["prices"][0]["decimal"] == pytest.approx(1.86)
+    assert census["btts_entries"][0]["prices"][1]["from_fraction"] == pytest.approx(1.74)
+
+
+def test_a_capped_sweep_reports_coverage_instead_of_absence():
+    from bullion.espn import prop_board_sweep
+
+    calls: list[str] = []
+
+    def fetch(url: str) -> dict:
+        calls.append(url)
+        return {"pageCount": 63, "pageIndex": 0, "items": [{"type": {"id": "37", "name": "First Goalscorer"}}]}
+
+    sweep = prop_board_sweep(fetch, "https://x/propBets?pageSize=25&pageIndex=0", max_pages=3)
+    assert sweep["pages_fetched"] == 3
+    assert sweep["pages_total"] == 63
+    assert sweep["coverage"] == pytest.approx(3 / 63, abs=1e-4)
+    assert sweep["btts_present"] is False
+    # the ref's own paging key is preserved, not rewritten
+    assert "pageIndex=0" in calls[0] and "pageIndex=2" in calls[-1]
+
+
+def test_the_live_paging_key_is_used_when_the_ref_has_none():
+    """The live board answers ``page=N`` (25/page fixed); ``pageIndex`` is internal."""
+    from bullion.espn import prop_board_sweep
+
+    calls: list[str] = []
+
+    def fetch(url: str) -> dict:
+        calls.append(url)
+        return {"pageCount": 63, "items": [{"type": {"id": "37", "name": "First Goalscorer"}}]}
+
+    prop_board_sweep(fetch, "https://x/propBets?limit=25", max_pages=2)
+    assert calls == [
+        "https://x/propBets?limit=25&page=0",
+        "https://x/propBets?limit=25&page=1",
+    ]
+
+
+def test_btts_is_found_on_a_later_page():
+    from bullion.espn import prop_board_sweep
+
+    def fetch(url: str) -> dict:
+        page = int(re.search(r"page(?:Index)?=(\d+)", url).group(1))
+        items = [{"type": {"id": "37", "name": "First Goalscorer"}}]
+        if page == 1:
+            items = [
+                {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over",
+                 "current": {"value": 1.68, "displayValue": "17/25"}},
+                {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over",
+                 "current": {"value": 2.15, "displayValue": "23/20"}},
+            ]
+        return {"pageCount": 2, "pageIndex": page, "items": items}
+
+    sweep = prop_board_sweep(fetch, "https://x/propBets?page=0", max_pages=4)
+    assert sweep["btts_present"] is True
+    assert sweep["btts_count"] == 2
+    assert sweep["pages_fetched"] == 2 and sweep["pages_total"] == 2
+
+
+def test_the_probe_records_the_board_it_swept(probe):
+    class BoardClient(FakeProbeClient):
+        def get(self, url: str) -> dict:
+            if "/propBets" in url:
+                found = re.search(r"page(?:Index)?=(\d+)", url)
+                page = int(found.group(1)) if found else 0
+                return {
+                    "pageCount": 63,
+                    "pageIndex": page,
+                    "items": (
+                        [
+                            {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over",
+                             "current": {"value": 1.86, "displayValue": "43/50"}},
+                        ]
+                        if page == 0
+                        else []
+                    ),
+                }
+            if "/competitions/" in url and "/odds" in url:
+                return {
+                    "count": 1,
+                    "items": [
+                        {
+                            "provider": {"name": "DraftKings", "id": "100"},
+                            "moneyline": {"home": {"close": {"odds": "-140"}}, "away": {"close": {"odds": "120"}}},
+                            "propBets": {"$ref": "http://sports.core.api.espn.com/v2/propBets?limit=25"},
+                        }
+                    ],
+                }
+            return super().get(url)
+
+    client = BoardClient()
+    entry = probe.probe_league(
+        client, LEAGUES["nhl"], [client.day], summary_samples=2, predictor_samples=1, prop_pages=2
+    )
+    json.dumps(entry)  # stays serialisable
+    records = [
+        row["core_odds"]
+        for row in entry["summary"]["field_presence"]
+        if "prop_board" in (row.get("core_odds") or {})
+    ]
+    assert records, "the sweep must be recorded on the core-odds record"
+    board = records[0]["prop_board"][0]
+    assert board["pages_total"] == 63
+    assert board["pages_fetched"] <= 2
+    assert board["btts_count"] == 1
+    assert board["coverage"] is not None and board["coverage"] < 1.0
