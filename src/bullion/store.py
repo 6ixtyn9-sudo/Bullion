@@ -7,6 +7,7 @@ slate cannot duplicate a quote or rotate a stored price.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sqlite3
@@ -156,6 +157,20 @@ CREATE INDEX IF NOT EXISTS forecast_league ON forecast_snapshots (league, observ
 -- fresh empty DB next to a manifest claiming 400 days were already captured,
 -- and the backfill would skip all of them forever while the lane sat at 0
 -- finals. Keeping the two in one file makes them fail together, recoverably.
+-- The raw summary payload, kept because it is the only artefact that carries
+-- what the futures markets need: half-time scorelines, corner and card counts,
+-- the goal timeline and player-level stats. The pipeline parses three markets
+-- out of it and discards the rest, which is why 40-odd quoted market families
+-- had no data behind them. Storing the payload costs disk and buys the option;
+-- nothing reads it yet, and that is stated rather than implied.
+CREATE TABLE IF NOT EXISTS game_details (
+    game_id TEXT NOT NULL,
+    captured_utc TEXT NOT NULL,
+    payload_sha256 TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    PRIMARY KEY (game_id, payload_sha256)
+);
+
 CREATE TABLE IF NOT EXISTS scoreboard_backfill_days (
     league TEXT NOT NULL,
     et_date TEXT NOT NULL,
@@ -414,6 +429,50 @@ class Store:
             ),
         )
         self.conn.commit()
+
+    def save_detail(
+        self, game_id: str, payload: Any, *, captured_utc: Optional[str] = None
+    ) -> str:
+        """Persist one summary payload verbatim, keyed by its own hash.
+
+        Content-addressed, so a re-fetch of an unchanged summary costs nothing and
+        a payload that changes (a goal, a card, a price move) is kept beside the
+        old one instead of overwriting it. Returns the hash.
+        """
+        blob = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(blob.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO game_details
+                (game_id, captured_utc, payload_sha256, payload_json)
+            VALUES (?, ?, ?, ?)
+            """,
+            (str(game_id), captured_utc or now_utc(), digest, blob),
+        )
+        self.conn.commit()
+        return digest
+
+    def details_for_game(self, game_id: str) -> List[Dict[str, Any]]:
+        """Every stored payload for one fixture, oldest first."""
+        rows = self.conn.execute(
+            "SELECT captured_utc, payload_sha256, payload_json FROM game_details"
+            " WHERE game_id=? ORDER BY captured_utc",
+            (str(game_id),),
+        ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"])
+            except (TypeError, ValueError):
+                continue
+            out.append(
+                {
+                    "captured_utc": row["captured_utc"],
+                    "payload_sha256": row["payload_sha256"],
+                    "payload": payload,
+                }
+            )
+        return out
 
     def box_for_game(self, game_id: str) -> Optional[Dict[str, Any]]:
         """The stored box payload for one fixture, or ``None`` if uncaptured."""

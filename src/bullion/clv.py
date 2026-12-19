@@ -55,7 +55,20 @@ from .tickets import latest_quotes
 CLOSE_GATE_N = 30
 
 #: Receipt market strings, as frozen. ``BookQuote.market`` uses the same three.
-RECEIPT_MARKETS = ("moneyline", "spread", "total")
+#: Markets a receipt may carry and CLV may score. Extended with the markets the
+#: grader can settle, so a captured price is not silently unscorable later.
+RECEIPT_MARKETS = (
+    "moneyline",
+    "spread",
+    "total",
+    "btts",
+    "double_chance",
+    "draw_no_bet",
+    "odd_even",
+    "correct_score",
+    "team_total",
+    "asian_handicap",
+)
 
 #: ESPN spells it ``pointSpread``; the store stores receipt vocabulary.
 _MARKET_ALIASES = {"pointspread": "spread"}

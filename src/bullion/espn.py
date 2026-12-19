@@ -692,6 +692,28 @@ def _string_leaves(node: Any, depth: int = 4, name: str = "") -> List[Tuple[str,
     return found
 
 
+#: The markets this pipeline tracks end to end: parsed, covered by the probe,
+#: admitted by lane permission, and carried on a receipt. One tuple so a new
+#: market cannot be added to three lists out of four — which is exactly how the
+#: surface stayed at three while the book quoted 101 types.
+#:
+#: ``moneyline_draw`` is a *measurement* of the draw price, not a market: soccer
+#: moneyline is refused without it, and ``lane_permission`` discards it before
+#: granting anything.
+TRACKED_MARKETS: Tuple[str, ...] = (
+    "moneyline",
+    "moneyline_draw",
+    "spread",
+    "total",
+    "btts",
+    "double_chance",
+    "draw_no_bet",
+    "odd_even",
+    "correct_score",
+    "team_total",
+    "asian_handicap",
+)
+
 #: DraftKings prop-board type ids seen in the live feed (2026-12-19 census).
 #: Only the ones this file can name unambiguously are listed; everything else is
 #: reported by name as observed, never mapped to a market we do not grade.
@@ -1281,6 +1303,11 @@ def btts_side_labels(rows: Any) -> Dict[str, Any]:
             unlabelled += 1
     if len(labelled) >= 2:
         return {"labelled": True, "sides": labelled, "unlabelled": unlabelled, "reason": ""}
+    # A price-keyed block needs no label guess: ``preMatchBothTeamsToScoreYes``
+    # names its own side.
+    keyed = btts_sides_from_keys(rows)
+    if keyed is not None:
+        return {"labelled": True, "sides": keyed, "unlabelled": unlabelled, "reason": "keyed"}
     return {
         "labelled": False,
         "sides": [],
@@ -1290,6 +1317,36 @@ def btts_side_labels(rows: Any) -> Dict[str, Any]:
             "assumption that inverts whenever No is favoured, so no side is named"
         ),
     }
+
+
+_BTTS_KEY = re.compile(r"both_?teams_?to_?score_?(?P<side>yes|no)", re.IGNORECASE)
+
+
+def btts_sides_from_keys(node: Any) -> Optional[List[Dict[str, Any]]]:
+    """Both-teams-to-score sides read from key names, which cannot be ambiguous.
+
+    Bet 365 keys its markets (``preMatchBothTeamsToScoreYes``); a key that says
+    ``yes`` or ``no`` is a label, unlike the prop board's two anonymous rows. This
+    is the only path that may name a side without a payload label, and it works
+    because the *provider* named it.
+    """
+    if not isinstance(node, dict):
+        return None
+    found: Dict[str, Any] = {}
+    for key, value in node.items():
+        match = _BTTS_KEY.search(str(key))
+        if not match:
+            continue
+        side = match.group("side").lower()
+        price = _betting_odds_value(value)
+        if price is not None:
+            found[side] = price
+    if {"yes", "no"} <= set(found):
+        return [
+            {"label": "yes", "price": found["yes"]},
+            {"label": "no", "price": found["no"]},
+        ]
+    return None
 
 
 def _is_soccer(league_key: str) -> bool:
@@ -1802,6 +1859,18 @@ def _book_market_quotes(
                         )
                     )
                     declared.append(_declared_main(entry, "total", ("over", "under")))
+            btts_sides = btts_sides_from_keys(team_odds)
+            if btts_sides is not None:
+                quotes.append(
+                    BookQuote(
+                        **common,
+                        market="btts",
+                        side_prices={
+                            side["label"]: float(side["price"]) for side in btts_sides
+                        },
+                    )
+                )
+                declared.append(False)
             double_chance_sides = sorted(
                 key for key in team_odds if "doublechance" in str(key).lower()
             )
@@ -1821,6 +1890,7 @@ def _book_market_quotes(
                 "preMatchOverUnderHandicap",
                 "preMatchGoalLine",
                 "preMatchDoubleChance",
+                "preMatchBothTeamsToScore",
                 "preMatchHandicap",
             )
             unknown = sorted(
@@ -3100,7 +3170,7 @@ def lane_permission(
     coverage = (entry.get("coverage") or {}).get("named_book_pre_tip") or {}
     markets: set[str] = set()
     evidence: Dict[str, Any] = {}
-    for market in ("moneyline", "total", "spread", "moneyline_draw"):
+    for market in TRACKED_MARKETS:
         value, status = _coverage_status(coverage.get(market) or {})
         evidence[market] = {
             "event_coverage": value,
@@ -3155,7 +3225,7 @@ def slate_coverage(
     offered = [game.game_id for game in games if game.status is not Status.FINAL]
     if not offered:
         return {}
-    seen: Dict[str, set] = {market: set() for market in ("moneyline", "spread", "total")}
+    seen: Dict[str, set] = {market: set() for market in TRACKED_MARKETS}
     for quote in quotes:
         if not quote.pre_match or quote.provenance != "named_book":
             continue

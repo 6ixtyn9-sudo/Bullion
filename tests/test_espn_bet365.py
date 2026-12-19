@@ -150,3 +150,45 @@ def test_the_betting_odds_block_no_longer_raises_a_blanket_ref_gap():
             {"provider": {"name": "DraftKings"}, "propBets": {"$ref": "u"}}, "eng.1", "1"
         )
     ] == ["pickcenter.market.propBets"]
+
+
+# --- both teams to score ---------------------------------------------------
+# The prop board ships two anonymous rows per fixture, so a side cannot be read
+# from it (§ btts_side_labels). A keyed block names its own side, so a parser can
+# price BTTS the moment the payload says which row is which.
+
+
+def test_btts_is_priced_from_a_keyed_block():
+    block = _betting_odds(double_chance=False)
+    block["teamOdds"]["preMatchBothTeamsToScoreYes"] = {"oddId": "20", "value": "7/5"}
+    block["teamOdds"]["preMatchBothTeamsToScoreNo"] = {"oddId": "21", "value": "4/6"}
+    parsed = parse_scoreboard(
+        {"events": [event(offers=[_bet365_offer(bettingOdds=block)])]}, ENG, OBSERVED
+    )
+    quote = next(q for q in parsed.quotes if q.market == "btts")
+    assert quote.book == "Bet365"
+    assert quote.side_prices["yes"] == pytest.approx(2.4)
+    assert quote.side_prices["no"] == pytest.approx(1.6666666666666665)
+    # a named market is not an unclassified one
+    assert not any("unclassified" in gap.field for gap in parsed.gaps)
+
+
+def test_btts_is_not_priced_when_only_one_side_is_present():
+    block = _betting_odds(double_chance=False)
+    block["teamOdds"]["preMatchBothTeamsToScoreYes"] = {"value": "7/5"}
+    parsed = parse_scoreboard(
+        {"events": [event(offers=[_bet365_offer(bettingOdds=block)])]}, ENG, OBSERVED
+    )
+    assert [q for q in parsed.quotes if q.market == "btts"] == []
+
+
+def test_btts_sides_come_from_keys_never_from_row_order():
+    from bullion.espn import btts_sides_from_keys
+
+    assert btts_sides_from_keys({"preMatchBothTeamsToScoreNo": {"value": 1.6},
+                                 "preMatchBothTeamsToScoreYes": {"value": 2.4}}) == [
+        {"label": "yes", "price": 2.4},
+        {"label": "no", "price": 1.6},
+    ]
+    # the anonymous prop-board shape names nothing, so nothing is returned
+    assert btts_sides_from_keys({"side": "over", "current": {"value": 1.52}}) is None

@@ -542,6 +542,10 @@ def _refresh_recent_finals(
             gaps.append(CoverageGap(league.key, "summary.refresh", str(exc), game.game_id))
             continue
         gaps.extend(summary_gaps)
+        try:
+            store.save_detail(game.game_id, payload)
+        except Exception as exc:  # noqa: BLE001 - capture never fails a tick
+            gaps.append(CoverageGap(league.key, "summary.detail", str(exc), game.game_id))
         store.upsert_game(final_game)
         refreshed += 1
     return refreshed
@@ -630,6 +634,10 @@ def _forecasts_for_game(
         else:
             parsed_pickcenter = parse_pickcenter(payload, game, observed_utc)
             gaps.extend(parsed_pickcenter.gaps)
+            try:
+                store.save_detail(game.game_id, payload)
+            except Exception as exc:  # noqa: BLE001 - capture never fails a tick
+                gaps.append(CoverageGap(league.key, "summary.detail", str(exc), game.game_id))
             if parsed_pickcenter.quotes:
                 # Capture must never cost the tick its pricing: the quotes are
                 # already parsed in memory, so a persistence failure is a
@@ -872,6 +880,15 @@ def run_lane(
             gaps.append(CoverageGap(league.key, "summary", str(exc), game.game_id))
             continue
         gaps.extend(summary_gaps)
+        # Keep the payload, not just the three markets parsed out of it. Half-time
+        # scorelines, corners, cards, the goal timeline and player stats all live
+        # in here and nothing else records them. Content-addressed, so a repeated
+        # fetch of an unchanged summary is free; a persistence failure is a gap
+        # and never costs the tick its result.
+        try:
+            store.save_detail(game.game_id, payload)
+        except Exception as exc:  # noqa: BLE001 - capture never fails a tick
+            gaps.append(CoverageGap(league.key, "summary.detail", str(exc), game.game_id))
         store.upsert_game(final_game)
 
     # Yesterday's late finals, refreshed before anything reads ``status='final'``.

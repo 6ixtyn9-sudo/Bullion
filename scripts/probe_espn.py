@@ -57,6 +57,7 @@ from bullion.espn import (  # noqa: E402
     predictor_url,
     quote_market_presence,
     scoreboard_url,
+    TRACKED_MARKETS,
     season_events_url,
     summary_url,
 )
@@ -70,7 +71,10 @@ from bullion.models import (  # noqa: E402
 )
 
 MAX_PATHS = 120
-MARKETS = ("moneyline", "moneyline_draw", "spread", "total")
+#: The probe covers the whole tracked vocabulary, imported so it cannot drift from
+#: the parser and the admission gate. A market with no quotes simply reports
+#: zero coverage, which is the honest answer and keeps admission closed.
+MARKETS = TRACKED_MARKETS
 
 
 def report_age_hours(path: Path, *, now: Optional[datetime] = None) -> Optional[float]:
