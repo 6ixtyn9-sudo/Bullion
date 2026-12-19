@@ -370,3 +370,56 @@ final verdict, and §0 of this report repeats it.
 
 **Gate audit:** the mbox series (`0001`–`0013`, verified applicable with matching tree hash) **is in
 the deliverable**; the round does not trip the R0 failure condition.
+
+## Dated clarifications — appended 2026-12-19
+
+Nothing above is edited. The charter and the pre-registered rows are the record
+of what was decided before the data arrived; a pre-registration amended after
+the fact stops being one. What follows is appended, stamped with the day it was
+made, and names the command or the receipt that reproduces it.
+
+### 2026-12-19 — the cold-start door now opens on a thin per-market band, and that door also downgrades `worse_than_book`
+
+**What changed.** `runner.py` decided `allow_provisional` from the lane's
+*pooled* ROI band. The per-leg gate reads the *per-market* band, so a lane could
+read positive pooled and hold no band the deciding gate would accept: on
+2026-12-19 eng.1 refused 35/35 rows and ita.1 21/21 on
+`prior_roi_insufficient_sample` with the door shut, and the picks that would
+have filled those bands were the picks the gate refused. PR #144 (merge
+`74c87ac`) adds `_thin_market_bands()`; a market whose band is
+`insufficient_sample` or `cold_start` now opens the same provisional window a
+cold lane gets. `non_positive` is deliberately not in that set — it is a
+record, not an absence.
+
+Blast radius, measured on the frozen book: **13 of 3,485 pool rows across 3
+lane-days** (ita.1 12-18 ×7, ita.1 12-19 ×4, eng.1 12-19 ×2).
+
+**The coupling this exposes.** `worse_than_book` and
+`book_benchmark_implausible` sit behind the same `allow_provisional` switch in
+`tickets.py` — inside a block whose own comment claims those gates "still
+refuse". The comment is wrong and predates this change. A lane admitted by the
+thin-band door therefore also admits legs whose model trails the book, with the
+trail printed on the card.
+
+**First admission under it, and the reason this note exists.** ita.1 2026-12-19
+froze one 2-leg acca at @4.305 for 15.341u — Roma/Juventus moneyline home
+@2.050, AC Milan/Como total 2.5 under @2.100. The moneyline leg carries
+`book: trails (+0.0207 over 32 paired games)`; the total leg carries
+`book: beaten (-0.0006 over 31)`. One of the two was admitted against a book
+that had out-forecast the model on the same fixtures.
+
+**Decision, 2026-12-19: keep the coupling until the 2026-12-22 review.** The
+sample gates and the book gate stay joined for the remainder of the freeze.
+Separating them is a one-conditional change — keep `worse_than_book` hard while
+the thin-band door is open — and that is the option on the table for the 22nd,
+not something to land quietly before it.
+
+**What decides it.** Not this note. The dial census graded on the staked arm
+these admissions join: refused 1,196 legs at 49.4% against a 51.9% break-even
+(-2.5pp, z -1.7), staked 130 at 53.8% against 53.8% (-0.0pp). Reproduce with
+`python3 scripts/replay_harness.py --dial`; the admission itself reproduces
+from `localdata/ita.1/auto_tickets_2026-12-19_decision.json`
+(`allow_provisional: true`, 10 of 14 rows `provisional_sample_gate_bypassed`)
+against the superseded
+`auto_tickets_2026-12-19_no_bet.superseded-2026-12-19T155532Z.json`
+(`allow_provisional: false`, 0 eligible).
