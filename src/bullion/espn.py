@@ -1350,6 +1350,49 @@ def _phased_prices(
     return {}, None
 
 
+def _fraction_decimal(raw: Any) -> Optional[float]:
+    """Bet 365 fractional price ``"39/40"`` -> decimal 1.975; numeric passes through.
+
+    Bet 365 prices arrive two ways — a numeric decimal under ``odds.value``
+    (``{"summary": "3/10", "value": 1.3}``) and a fractional *string* under
+    ``value`` in the ``bettingOdds`` rows (``"19/4"``). ``decimal_price`` reads
+    American scalars, so it returned None on every one of them and the entire
+    book was invisible. Anything outside the sane decimal window is unusable,
+    the same rule ``decimal_price`` applies.
+    """
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        price = float(raw)
+        return price if 1.0 < price <= 1000.0 else None
+    text = str(raw).strip()
+    match = re.fullmatch(r"(\d+)\s*/\s*(\d+)", text)
+    if match:
+        denominator = float(match.group(2))
+        if denominator <= 0:
+            return None
+        price = 1.0 + float(match.group(1)) / denominator
+        return price if 1.0 < price <= 1000.0 else None
+    try:
+        price = float(text)
+    except (TypeError, ValueError):
+        return None
+    return price if 1.0 < price <= 1000.0 else None
+
+
+def _betting_odds_value(node: Any) -> Optional[float]:
+    """Decimal price from a Bet 365 price object (``odds`` row or ``teamOdds`` row).
+
+    LIVE_VERIFIED 2026-12-19 (eng.1 401878739): Bet 365 keys every price
+    ``value`` — ``homeTeamOdds.odds.value`` 1.3, ``drawOdds.value`` 5.75,
+    ``bettingOdds.teamOdds.preMatchGoalLineOver.value`` ``"7/8"`` — and none is
+    an American number, so this reads the decimal the book actually published.
+    """
+    if not isinstance(node, dict):
+        return _fraction_decimal(node)
+    return _fraction_decimal(node.get("value"))
+
+
 def _moneyline_prices(
     offer: Dict[str, Any],
 ) -> Tuple[Optional[float], Optional[float], Optional[float]]:
@@ -1361,6 +1404,14 @@ def _moneyline_prices(
         home = decimal_price(nested(offer, "homeTeamOdds", "moneyLine"))
         away = decimal_price(nested(offer, "awayTeamOdds", "moneyLine"))
         phase = None
+    if home is None or away is None:
+        # Bet 365 variant: decimal prices under ``odds.value`` per side. Taken
+        # only when the American flat variant found nothing, so a book that
+        # publishes both shapes keeps its American path.
+        home_b365 = _betting_odds_value(nested(offer, "homeTeamOdds", "odds"))
+        away_b365 = _betting_odds_value(nested(offer, "awayTeamOdds", "odds"))
+        if home_b365 is not None and away_b365 is not None:
+            home, away, phase = home_b365, away_b365, None
     draw = None
     if phase is not None:
         draw = decimal_price(nested(offer, "moneyline", "draw", phase, "odds"))
@@ -1369,6 +1420,10 @@ def _moneyline_prices(
     # single values, so they cannot mix a line phase either.
     if draw is None:
         draw = decimal_price(nested(offer, "drawOdds", "moneyLine"))
+    if draw is None:
+        # Bet 365 drawOdds is a price object (``{"summary": "19/4", "value": 5.75}``),
+        # not an American scalar.
+        draw = _betting_odds_value(offer.get("drawOdds"))
     if draw is None:
         draw = decimal_price(offer.get("drawOdds"))
     if draw is None:
@@ -1534,7 +1589,12 @@ KNOWN_MARKET_KEYS = frozenset(
 #: Goalscorer). Neither is a market the three-market parser can price, and
 #: neither name looks like a price field, so silence about them was an artefact
 #: of the instrument rather than a fact about the feed.
-MARKET_REF_KEYS = frozenset({"propBets", "bettingOdds", "propBetsRef"})
+#: ``bettingOdds`` deliberately absent: since the Bet 365 block is priced for 1X2
+#: and the goal line, the blanket "referenced but not read" gap would now be
+#: false. The sub-markets that remain unread are named individually where they
+#: are parsed, and any ``preMatch*`` key this file does not recognise is reported
+#: as one bounded gap rather than per key.
+MARKET_REF_KEYS = frozenset({"propBets", "propBetsRef"})
 #: Keys under ``pickcenter``/``odds`` that are not markets.
 NON_MARKET_KEYS = frozenset(
     {
@@ -1707,6 +1767,87 @@ def _book_market_quotes(
                 BookQuote(**common, market="total", line=total_line, side_prices=total_prices)
             )
             declared.append(_declared_main(entry, "total", ("over", "under")))
+
+    # Bet 365's block. LIVE_VERIFIED 2026-12-19: ``bettingOdds.teamOdds`` keys are
+    # prefixed ``preMatch``/``live``; only ``preMatch`` is priced — an in-play
+    # price stamped pre-match would be a quote the book never offered. The goal
+    # line is the book's own total (line under ``preMatchOverUnderHandicap``,
+    # sides under ``preMatchGoalLineOver/Under``), so it is quoted as a ``total``:
+    # the grader already settles a whole-number line push and ``_is_split_line``
+    # keeps quarter lines out, exactly as for every other book.
+    betting_odds = entry.get("bettingOdds")
+    if isinstance(betting_odds, dict):
+        team_odds = betting_odds.get("teamOdds")
+        if isinstance(team_odds, dict):
+            goal_line = line_number(nested(team_odds, "preMatchOverUnderHandicap", "value"))
+            goal_over = _fraction_decimal(nested(team_odds, "preMatchGoalLineOver", "value"))
+            goal_under = _fraction_decimal(nested(team_odds, "preMatchGoalLineUnder", "value"))
+            if goal_line is not None and goal_over is not None and goal_under is not None:
+                if _is_split_line(goal_line):
+                    gaps.append(
+                        CoverageGap(
+                            league_key,
+                            "pickcenter.line.split",
+                            f"{common.get('book')}: quarter goal line {goal_line} is a split stake",
+                            game_id,
+                        )
+                    )
+                else:
+                    quotes.append(
+                        BookQuote(
+                            **common,
+                            market="total",
+                            line=goal_line,
+                            side_prices={"over": goal_over, "under": goal_under},
+                        )
+                    )
+                    declared.append(_declared_main(entry, "total", ("over", "under")))
+            double_chance_sides = sorted(
+                key for key in team_odds if "doublechance" in str(key).lower()
+            )
+            if double_chance_sides:
+                gaps.append(
+                    CoverageGap(
+                        league_key,
+                        "pickcenter.market.doubleChance",
+                        f"{common.get('book')}: double chance quoted "
+                        f"({len(double_chance_sides)} sides) but no pool path -- named, not priced",
+                        game_id,
+                    )
+                )
+        if isinstance(team_odds, dict):
+            known = (
+                "preMatchFullTimeResult",
+                "preMatchOverUnderHandicap",
+                "preMatchGoalLine",
+                "preMatchDoubleChance",
+                "preMatchHandicap",
+            )
+            unknown = sorted(
+                str(key)
+                for key in team_odds
+                if str(key).lower().startswith("prematch")
+                and not any(str(key).lower().startswith(prefix.lower()) for prefix in known)
+            )
+            if unknown:
+                gaps.append(
+                    CoverageGap(
+                        league_key,
+                        "pickcenter.market.bettingOdds.unclassified",
+                        f"{common.get('book')}: preMatch markets this file cannot name: "
+                        + ", ".join(unknown[:8]),
+                        game_id,
+                    )
+                )
+        if betting_odds.get("playerOdds"):
+            gaps.append(
+                CoverageGap(
+                    league_key,
+                    "pickcenter.market.playerOdds",
+                    f"{common.get('book')}: scorer props quoted but no user of them -- named, not priced",
+                    game_id,
+                )
+            )
     return quotes, gaps, declared
 
 
