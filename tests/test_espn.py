@@ -1062,3 +1062,119 @@ def test_the_census_never_claims_a_family_it_cannot_name():
     assert row["family"] == "unclassified"
     assert row["ready"] is False
     assert "no gate rule" in row["gate"]["needs"]
+
+# --- the observed inventory, as a test corpus ------------------------------
+# 2026-12-20 live census: 101 distinct types across 4 fixtures (eng.1 881 rows /
+# 36 pages / 60 types, eng.1 837/34/60, esp.1 189/8/38, nba 1,000/51/44+). The
+# classifier is measured against what the board actually publishes, not against
+# the families we happened to think of.
+OBSERVED_PROP_TYPES = [
+    ("1", "Total Points"), ("2", "Total Assists"), ("3", "Total Rebounds"),
+    ("4", "Total 3-Point Field Goals"), ("6", "Total Blocks"),
+    ("37", "First Goalscorer"), ("38", "Last Goalscorer"), ("39", "To Score 2+ Goals"),
+    ("40", "To Score 3+ Goals"), ("72", "1st Half Total"), ("73", "1st Half Moneyline"),
+    ("74", "1st Half Spread"), ("75", "1st Quarter Total"), ("76", "1st Quarter Moneyline"),
+    ("77", "1st Quarter Spread"), ("78", "2nd Quarter Total"), ("79", "2nd Quarter Moneyline"),
+    ("80", "2nd Quarter Spread"), ("81", "3rd Quarter Total"), ("82", "3rd Quarter Moneyline"),
+    ("83", "3rd Quarter Spread"), ("84", "4th Quarter Total"), ("85", "4th Quarter Moneyline"),
+    ("86", "4th Quarter Spread"), ("87", "Total Points and Assists"),
+    ("88", "Total Points and Rebounds"), ("89", "Total Assists and Rebounds"),
+    ("90", "Total Points, Rebounds, and Assists"), ("92", "To Record a Double Double"),
+    ("93", "To Record a Triple Double"), ("94", "First Basket"),
+    ("96", "1st Team FG Scorer"), ("97", "1st Team FG Scorer Exact"),
+    ("98", "Team Total Points"), ("99", "Team 1st Half Total Points"),
+    ("101", "Team Total 3-Pointers Made"), ("150", "First Team to Score"),
+    ("152", "Both Teams To Score"), ("153", "Will There Be Overtime?"),
+    ("154", "Total Goals - Odd/Even"), ("208", "Tackles Milestones"),
+    ("218", "Points Milestones"), ("219", "Assists Milestones"), ("220", "Rebounds Milestones"),
+    ("221", "3-Point Field Goals Milestones"), ("222", "Steals Milestones"),
+    ("223", "Blocks Milestones"), ("224", "Assists Milestones - 1st Quarter"),
+    ("225", "Points + Assists + Rebounds Milestones"), ("226", "Points + Assists Milestones"),
+    ("227", "Points + Rebounds Milestones"), ("230", "Anytime Goalscorer"),
+    ("253", "Team Total Goals"), ("254", "First Corner"), ("255", "1st Half Team Total Goals"),
+    ("256", "Team Clean Sheet"), ("257", "Total Corners"), ("258", "Corners - Handicap"),
+    ("259", "Last Corner"), ("260", "Team Total Corners"),
+    ("261", "Both Teams to Score - 1st Half"), ("262", "Both Teams to Score - 2nd Half"),
+    ("264", "To Receive a Card"), ("265", "To Receive a Red Card"),
+    ("266", "Shots Milestones"), ("267", "Shots on Target Milestones"),
+    ("268", "Offsides Milestones"), ("269", "Fouls Committed Milestones"),
+    ("270", "Fouls Milestones"), ("271", "Goalkeeper Saves Milestones"),
+    ("272", "To Score in Both Halves"), ("273", "To Outscore the Opposition"),
+    ("275", "Shots on Target - Left Foot"), ("276", "Shots on Target - Right Foot"),
+    ("277", "Shots on Target - Header"), ("278", "Shots on Target - Outside Box"),
+    ("279", "First Team Goalscorer"), ("281", "First To Receive a Card"),
+    ("282", "Double Chance"), ("283", "Half Time or Full Time"), ("284", "Correct Score"),
+    ("285", "First Goal Method of Scoring"), ("286", "2nd Half Moneyline"),
+    ("287", "To Score 1st Half"), ("288", "To Score 2nd Half"),
+    ("289", "To Win Both Halves"), ("290", "To Win by 2 Goals or More"),
+    ("293", "Race to 3 Corners"), ("294", "Race to 5 Corners"), ("295", "Race to 7 Corners"),
+    ("296", "Race to 9 Corners"), ("297", "Exact Goals Scored"), ("298", "Total Goals (Bands)"),
+    ("300", "Exact Team Total Goals"), ("301", "To Win From Behind"),
+    ("302", "1st Half Total Corners"), ("303", "2nd Half Total Corners"),
+    ("304", "Team Total Corners - 1st Half"), ("305", "Team Total Corners - 2nd Half"),
+    ("308", "First Goal (Team)"), ("311", "Team Total Goals - Odd/Even"),
+]
+
+
+def test_every_observed_prop_type_classifies_and_has_a_gate():
+    """101 live types, none silently dropped."""
+    from bullion.espn import MARKET_GATES, classify_market_family
+
+    assert len(OBSERVED_PROP_TYPES) == 101
+    unclassified = [
+        (type_id, name)
+        for type_id, name in OBSERVED_PROP_TYPES
+        if classify_market_family(name, type_id) == "unclassified"
+    ]
+    assert unclassified == []
+    gated = [
+        (type_id, name)
+        for type_id, name in OBSERVED_PROP_TYPES
+        if classify_market_family(name, type_id) not in MARKET_GATES
+    ]
+    assert gated == []
+    families = {classify_market_family(name, type_id) for type_id, name in OBSERVED_PROP_TYPES}
+    assert len(families) >= 30, "the inventory spans many families, not a handful"
+
+
+def test_the_gates_are_honest_about_what_each_family_needs():
+    from bullion.espn import MARKET_GATES
+
+    # score-only markets: grader and model exist, the parser does not
+    for family in ("btts", "double_chance", "correct_score", "team_total", "odd_even",
+                   "total_goals_bands", "exact_goals", "win_by_two", "clean_sheet"):
+        gate = MARKET_GATES[family]
+        assert gate["graded"] and gate["priced"] and not gate["parsed"], family
+    # half markets share one missing field
+    for family in ("btts_1h", "btts_2h", "ht_ft", "first_half_total", "to_win_both_halves"):
+        assert "half-time" in MARKET_GATES[family]["needs"], family
+    # corners share one
+    for family in ("corners_total", "team_corners", "first_corner", "corner_race"):
+        assert "box score" in MARKET_GATES[family]["needs"], family
+    # player markets share one
+    for family in ("goalscorer", "player_shots", "gk_saves", "player_milestone"):
+        assert "player" in MARKET_GATES[family]["needs"], family
+
+
+def test_the_btts_side_is_refused_rather_than_assumed():
+    """`shorter decimal = yes` inverts whenever No is favoured. So: no guess."""
+    from bullion.espn import btts_side_labels
+
+    rows = [
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over",
+         "current": {"value": 1.52, "displayValue": "13/25"}},
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over",
+         "current": {"value": 2.60, "displayValue": "8/5"}},
+    ]
+    answer = btts_side_labels(rows)
+    assert answer["labelled"] is False
+    assert "assumption" in answer["reason"]
+    assert answer["sides"] == []
+
+    labelled = [
+        {"side": "yes", "current": {"value": 1.52}},
+        {"side": "no", "current": {"value": 2.60}},
+    ]
+    answer = btts_side_labels(labelled)
+    assert answer["labelled"] is True
+    assert [side["label"] for side in answer["sides"]] == ["yes", "no"]
