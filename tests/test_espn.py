@@ -973,3 +973,92 @@ def test_the_census_sees_btts_when_the_payload_names_it(prop_type):
     ]
     census = odds_item_census(items)
     assert census["btts_quoted"] is True
+
+
+# --- the full menu, and what blocks each item on it ------------------------
+# The provider quotes far more than three markets: 24 prop types on one EPL
+# fixture plus a second book's own block. "Not restricted" means enumerating
+# them and naming the gate, not adding markets one at a time as they come up.
+
+
+@pytest.mark.parametrize(
+    "market, selection, line, home, away, expected",
+    [
+        ("btts", "yes", None, 1, 0, "loss"),
+        ("btts", "no", None, 1, 0, "win"),
+        ("btts", "yes", None, 2, 3, "win"),
+        ("btts", "under", None, 0, 0, "win"),
+        ("double_chance", "home_draw", None, 1, 1, "win"),
+        ("double_chance", "home_away", None, 1, 1, "loss"),
+        ("draw_no_bet", "home", None, 2, 2, "push"),
+        ("draw_no_bet", "away", None, 1, 2, "win"),
+        ("odd_even", "odd", None, 1, 2, "win"),
+        ("odd_even", "even", None, 1, 2, "loss"),
+        ("correct_score", "2-3", None, 2, 3, "win"),
+        ("correct_score", "2-2", None, 2, 3, "loss"),
+        ("team_total", "home_over", 1.5, 2, 0, "win"),
+        ("team_total", "home_under", 1.5, 2, 0, "loss"),
+        ("team_total", "away_over", 0.5, 2, 0, "loss"),
+        ("asian_handicap", "home", -0.5, 2, 1, "win"),
+        ("asian_handicap", "home", -0.25, 2, 1, None),
+        ("mystery_market", "home", None, 1, 1, None),
+    ],
+)
+def test_every_score_only_market_settles_from_the_final_score(
+    market, selection, line, home, away, expected
+):
+    from bullion.tickets import resolve_outcome
+
+    assert resolve_outcome(market, selection, line, home, away) == expected
+
+
+def test_the_surface_census_names_the_gate_for_each_family():
+    from bullion.espn import market_surface_census
+
+    items = [
+        {
+            "provider": {"name": "DraftKings"},
+            "moneyline": {"home": {"close": {"odds": "-140"}}},
+            "total": {"over": {"close": {"odds": "-110"}}},
+            "propBets": {"$ref": "http://x/propBets"},
+        },
+        {
+            "provider": {"name": "Bet 365"},
+            "bettingOdds": {
+                "doubleChance": {"homeAway": {"value": 1.25, "summary": "1/4"}},
+                "goalLine": {"over": {"value": 1.9, "summary": "9/10"}},
+                "firstGoalscorer": {"$ref": "http://x/fgs"},
+            },
+        },
+    ]
+    census = market_surface_census(
+        items,
+        prop_types={"Both Teams To Score": 6, "Correct Score": 8, "Total Corners": 2},
+    )
+    rows = {row["family"]: row for row in census["families"]}
+    # parsed + graded + priced = ready
+    assert rows["moneyline"]["ready"] and rows["total"]["ready"]
+    # quoted, gradeable, priceable — the parser is the only thing missing
+    assert rows["btts"]["blockers"] == ["parser"]
+    assert rows["correct_score"]["blockers"] == ["parser"]
+    assert rows["double_chance"]["blockers"] == ["parser"]
+    # quoted but ungradeable: a corner count is not in the stored box score
+    assert rows["corners"]["blockers"] == ["parser", "grader", "model"]
+    assert "corner counts" in rows["corners"]["gate"]["needs"]
+    assert census["totals"]["prop_board_refs"] == 1
+    assert census["totals"]["ready"] == 2
+
+
+def test_the_census_never_claims_a_family_it_cannot_name():
+    from bullion.espn import classify_market_family, market_surface_census
+
+    assert classify_market_family("Both Teams To Score") == "btts"
+    assert classify_market_family("Both Teams to Score - 2nd Half") == "btts_2h"
+    assert classify_market_family("", "284") == "correct_score"
+    assert classify_market_family("Total Corners") == "corners"
+    assert classify_market_family("something the book invented") == "unclassified"
+    census = market_surface_census([], prop_types={"something the book invented": 3})
+    row = census["families"][0]
+    assert row["family"] == "unclassified"
+    assert row["ready"] is False
+    assert "no gate rule" in row["gate"]["needs"]

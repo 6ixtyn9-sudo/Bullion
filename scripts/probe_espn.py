@@ -47,6 +47,7 @@ from bullion.espn import (  # noqa: E402
     line_number,
     nested,
     odds_item_census,
+    market_surface_census,
     prop_board_sweep,
     parse_pickcenter,
     canonical_book,
@@ -376,6 +377,20 @@ def _probe_core_odds(
                 }
             )
         record["prop_board"] = boards
+    # Every family on offer, and which gate blocks it. Counted from what the feed
+    # publishes, so a three-market system cannot keep reporting three markets.
+    prop_types: Dict[str, int] = {}
+    betting_odds: Dict[str, Any] = {}
+    for item in items:
+        block = item.get("bettingOdds")
+        if isinstance(block, dict):
+            betting_odds.update(block)
+    for board in record.get("prop_board") or []:
+        for name, count in (board.get("types") or {}).items():
+            prop_types[name] = prop_types.get(name, 0) + int(count)
+    record["surface"] = market_surface_census(
+        items, prop_types=prop_types, betting_odds=betting_odds
+    )
     return record
 
 

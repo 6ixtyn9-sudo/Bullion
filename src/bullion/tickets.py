@@ -2623,6 +2623,17 @@ def freeze_receipt(
 # ---------------------------------------------------------------------------
 
 
+#: Which 1X2 outcomes each double-chance side covers.
+DOUBLE_CHANCE_SIDES = {
+    "home_draw": frozenset({"home", "draw"}),
+    "home_or_draw": frozenset({"home", "draw"}),
+    "draw_away": frozenset({"draw", "away"}),
+    "draw_or_away": frozenset({"draw", "away"}),
+    "home_away": frozenset({"home", "away"}),
+    "home_or_away": frozenset({"home", "away"}),
+}
+
+
 def resolve_outcome(
     market: str,
     selection: str,
@@ -2645,6 +2656,41 @@ def resolve_outcome(
             return "push"
         result = "home" if home > away else "away" if away > home else "draw"
         return "win" if selection == result else "loss"
+    # --- markets that settle on the scoreline alone -----------------------
+    # The provider quotes far more than three markets (a single EPL fixture
+    # carries 24 prop types and a second book's own block). Settling these costs
+    # no extra data, so the grader names them instead of returning None: a market
+    # we cannot grade is a market we could never have measured, even if the price
+    # were sitting in the payload.
+    if market == "btts":
+        both = home > 0 and away > 0
+        if selection in ("yes", "over"):
+            return "win" if both else "loss"
+        if selection in ("no", "under"):
+            return "loss" if both else "win"
+        return None
+    if market == "double_chance":
+        result = "home" if home > away else "away" if away > home else "draw"
+        covered = DOUBLE_CHANCE_SIDES.get(selection)
+        if covered is None:
+            return None
+        return "win" if result in covered else "loss"
+    if market == "draw_no_bet":
+        if home == away:
+            return "push"
+        result = "home" if home > away else "away"
+        return "win" if selection == result else "loss"
+    if market == "odd_even":
+        if home != int(home) or away != int(away):
+            return None
+        parity = "odd" if int(home + away) % 2 else "even"
+        if selection not in ("odd", "even"):
+            return None
+        return "win" if selection == parity else "loss"
+    if market == "correct_score":
+        if home != int(home) or away != int(away):
+            return None
+        return "win" if str(selection).strip() == f"{int(home)}-{int(away)}" else "loss"
     if not isinstance(line, (int, float)) or isinstance(line, bool):
         return None
     if market == "total":
@@ -2652,6 +2698,26 @@ def resolve_outcome(
         decisive = "over" if difference > 0 else "under" if difference < 0 else "push"
         return "push" if decisive == "push" else ("win" if selection == decisive else "loss")
     if market == "spread":
+        cover = home + float(line) - away
+        decisive = "home" if cover > 0 else "away" if cover < 0 else "push"
+        return "push" if decisive == "push" else ("win" if selection == decisive else "loss")
+    if market == "team_total":
+        # ``home_over`` / ``away_over`` / ``home_under`` / ``away_under``
+        side, _, direction = str(selection).partition("_")
+        if side not in ("home", "away") or direction not in ("over", "under"):
+            return None
+        scored = home if side == "home" else away
+        difference = scored - float(line)
+        if difference == 0:
+            return "push"
+        decisive = "over" if difference > 0 else "under"
+        return "win" if direction == decisive else "loss"
+    if market == "asian_handicap":
+        # A quarter line (x.25 / x.75) splits the stake across two lines, which a
+        # binary grade would settle as a single win or loss. Only whole and half
+        # lines are settled; a quarter line returns None and stays pending.
+        if int(round(float(line) * 4)) % 2 != 0:
+            return None
         cover = home + float(line) - away
         decisive = "home" if cover > 0 else "away" if cover < 0 else "push"
         return "push" if decisive == "push" else ("win" if selection == decisive else "loss")

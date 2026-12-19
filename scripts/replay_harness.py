@@ -266,6 +266,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--surface", action="store_true", help="every market family the provider is known to quote, with the gate blocking it (static contract, no network)")
     parser.add_argument("--scores", action="store_true", help="final scores and both-teams-to-score rates per soccer lane, read from the graded cards")
     parser.add_argument("--freezes", metavar="H,H", help="measure an optional extra freeze slot (hours UTC, e.g. 16.5,17) against the six-freeze day")
     parser.add_argument("--permutations", type=int, metavar="N", help="every ordering, on every pool the card could be given (including the refused legs), with N seeded permutations per pool")
@@ -660,6 +661,31 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
+        return 0
+
+    if args.surface and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+        or args.permutations is not None or args.freezes or args.scores
+    ):
+        from bullion.espn import MARKET_GATES
+
+        print("\n[SURFACE] the market menu, with the gate that blocks each family")
+        print(f"  {'family':<20}{'parsed':>8}{'graded':>8}{'priced':>8}  needs")
+        ready = 0
+        for family, gate in sorted(MARKET_GATES.items()):
+            is_ready = all(gate.get(key) for key in ("parsed", "graded", "priced"))
+            ready += int(is_ready)
+            flags = [
+                "yes" if gate.get(key) else "no" for key in ("parsed", "graded", "priced")
+            ]
+            print(
+                f"  {family:<20}{flags[0]:>8}{flags[1]:>8}{flags[2]:>8}"
+                f"  {gate.get('needs') or '-'}"
+            )
+        print(
+            f"  {ready} of {len(MARKET_GATES)} families can be traded today; the rest name what"
+            " is missing (a parser, a grader over data we keep, or a model)"
+        )
         return 0
 
     if args.scores and not (
