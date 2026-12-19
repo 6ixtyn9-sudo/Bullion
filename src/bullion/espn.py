@@ -956,16 +956,20 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
     "spread": {"parsed": True, "graded": True, "priced": True, "needs": ""},
     "total": {"parsed": True, "graded": True, "priced": True, "needs": ""},
     "btts": {
-        "parsed": False,
+        # Bet 365 keys its own sides (``preMatchBothTeamsToScoreYes/No``), so a
+        # keyed block is priced. The DraftKings prop board ships two rows with no
+        # side label and that shape still refuses: "the shorter decimal is Yes"
+        # inverts whenever No is the favourite.
+        "parsed": True,
         "graded": True,
         "priced": True,
-        "needs": "a parser for prop type 152 (two entries, Yes/No positional), and a 4th market in ticket_markets",
+        "needs": "a side label on the prop board, or a keyed block; type 152's two anonymous rows still refuse",
     },
     "btts_2h": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "double_chance": {
         "parsed": False,
@@ -991,43 +995,43 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
         "parsed": False,
         "graded": True,
         "priced": True,
-        "needs": "parser for Bet 365's goal line; quarter lines stay pending by rule",
+        "needs": "the goal line is captured but booked as a total; the asian_handicap label is unused and quarter lines stay pending by rule",
     },
     "first_half_total": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "first_half_moneyline": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "corners": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "corner counts in the stored box score (the feed has them, we keep none)",
+        "needs": "corner counts are captured in game_details now; no parser, grader or model reads them",
     },
     "cards": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "card counts in the stored box score",
+        "needs": "card counts are captured in game_details now; no parser, grader or model reads them",
     },
     "goalscorer": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "player-level soccer box score and a player model",
+        "needs": "player-level box score is captured in game_details now; no parser or per-player model exists",
     },
     "player_prop": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "a per-player model; the basketball box score exists, the model does not",
+        "needs": "a per-player model; the basketball box score is stored, the model does not exist",
     },
     "clean_sheet": {
         "parsed": False,
@@ -1039,7 +1043,7 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
 }
 
@@ -1225,8 +1229,8 @@ PROP_TYPE_FAMILIES: Dict[str, str] = {
     "308": "first_goal_team",
 }
 
-_HALF_NEED = "half-time scorelines persisted per fixture"
-_BOX_NEED = "corner/card counts in the stored box score"
+_HALF_NEED = "half-time scorelines are captured in game_details now; no parser or grader reads them"
+_BOX_NEED = "corner and card counts are captured in game_details now; no parser, grader or model reads them"
 _PLAYER_NEED = "player-level box score and a per-player model"
 
 MARKET_GATES.update(
@@ -1243,11 +1247,11 @@ MARKET_GATES.update(
         "exact_goals": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
         "total_goals_bands": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
         "win_by_two": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
-        "win_from_behind": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline (when each goal was scored)"},
+        "win_from_behind": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline is captured in game_details now; no parser reads it"},
         "outscore_opposition": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement definition — 'outscore' is not one margin"},
         "team_odd_even": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
-        "first_goal_team": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline"},
-        "first_goal_method": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline and how each goal was scored"},
+        "first_goal_team": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline is captured in game_details now; no parser reads it"},
+        "first_goal_method": {"parsed": False, "graded": False, "priced": False, "needs": "the timeline is captured in game_details now; how each goal was scored is not"},
         "first_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
         "last_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
         "corners_total": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
@@ -1262,9 +1266,9 @@ MARKET_GATES.update(
         "gk_saves": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
         "quarter_market": {"parsed": False, "graded": False, "priced": False, "needs": "a period-level settlement rule and a quarter model (period scores are stored)"},
         "team_total_points": {"parsed": False, "graded": False, "priced": False, "needs": "a parser and a market entry; team scores are stored"},
-        "team_threes": {"parsed": False, "graded": False, "priced": False, "needs": "3-point makes in the stored box score, plus a model"},
-        "first_basket": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
-        "first_fg_scorer": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
+        "team_threes": {"parsed": False, "graded": False, "priced": False, "needs": "3-point makes are in game_details now; no parser and no model"},
+        "first_basket": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline is captured in game_details now; no parser reads it"},
+        "first_fg_scorer": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline is captured in game_details now; no parser reads it"},
         "overtime": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement rule over overtime_periods, which is stored"},
         "player_milestone": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
         "player_combo": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
