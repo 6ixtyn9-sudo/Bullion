@@ -377,6 +377,9 @@ def _probe_core_odds(
                         # back, so a successful sweep reported zero families.
                         "types",
                         "type_ids",
+                        # Two priced rows per type: the pair structure a Yes/No
+                        # market needs, kept while the response is still here.
+                        "type_samples",
                         "btts_present",
                         "btts_count",
                         "btts_sides",

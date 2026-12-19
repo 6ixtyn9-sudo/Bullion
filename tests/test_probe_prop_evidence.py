@@ -100,6 +100,19 @@ def test_the_type_inventory_reaches_the_surface_census(probe):
     assert "prop_board" in families["btts"]["sources"]
 
 
+def test_the_sweep_keeps_the_prices_not_only_the_counts(probe):
+    # Counts alone cannot answer "what did the board quote" once the response is
+    # gone. Two rows per type is the shape of a Yes/No pair.
+    record = probe._probe_core_odds(_Client(), _league(), _Game(), "2026-12-19T22:00:00Z", prop_pages=3)
+    samples = record["prop_board"][0]["type_samples"]
+    btts = samples["Both Teams To Score"]
+    assert [row["prices"][0]["decimal"] for row in btts] == [1.52, 2.60]
+    assert all(row["side"] == "over" for row in btts)  # still unlabelled
+    corners = samples["Total Corners"]
+    assert corners[0]["target"] == 9.5
+    assert corners[0]["prices"][0]["decimal"] == 1.71
+
+
 def test_an_id_only_board_still_classifies(probe):
     # The live page sometimes names the type and sometimes only stamps its id.
     from bullion.espn import market_surface_census

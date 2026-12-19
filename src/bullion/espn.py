@@ -789,6 +789,12 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
     types: Dict[str, int] = {}
     type_ids: Dict[str, str] = {}
     btts_entries: List[Dict[str, Any]] = []
+    # At most two priced rows per type, which is exactly the shape of a Yes/No or
+    # Over/Under pair. A census that keeps only counts cannot answer "what did the
+    # board quote" once the response is gone, and the board is the only place
+    # some markets are ever quoted. Bounded by type count, so a 36-page board
+    # costs kilobytes rather than megabytes.
+    type_samples: Dict[str, List[Dict[str, Any]]] = {}
     sides_seen: set = set()
     btts_sides: List[str] = []
     priced = 0
@@ -821,6 +827,16 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         if prices:
             priced += 1
         side = entry.get("side")
+        samples = type_samples.setdefault(name, [])
+        if prices and len(samples) < 2:
+            target = entry.get("target")
+            samples.append(
+                {
+                    "side": side if isinstance(side, str) else None,
+                    "target": target if isinstance(target, (int, float)) else None,
+                    "prices": prices,
+                }
+            )
         if isinstance(side, str) and side.strip():
             sides_seen.add(side.strip())
         haystack = f"{type_name} {type_id}".lower()
@@ -851,6 +867,7 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         "priced_entries": priced,
         "types": dict(sorted(types.items())),
         "type_ids": type_ids,
+        "type_samples": {key: rows for key, rows in sorted(type_samples.items()) if rows},
         "btts_present": bool(btts_entries),
         "btts_entries": btts_entries[:4],
         "btts_count": len(btts_entries),
@@ -885,6 +902,7 @@ def prop_board_sweep(
         "entries": 0,
         "types": {},
         "type_ids": {},
+        "type_samples": {},
         "btts_present": False,
         "btts_count": 0,
         "btts_entries": [],
@@ -896,6 +914,7 @@ def prop_board_sweep(
         return census
     seen_types: Dict[str, int] = {}
     seen_ids: Dict[str, str] = {}
+    merged_samples: Dict[str, List[Dict[str, Any]]] = {}
     btts: List[Dict[str, Any]] = []
     # The board's own paging key, read from the ref rather than assumed: the live
     # feed answers ``page=N`` and ignores ``pageSize``/``limit`` (25 per page,
@@ -923,6 +942,13 @@ def prop_board_sweep(
         for name, count in page_census["types"].items():
             seen_types[name] = seen_types.get(name, 0) + count
         seen_ids.update(page_census["type_ids"])
+        # Keep the prices, not only the counts: two rows per type is the shape of
+        # a Yes/No pair, and the response is gone the moment this returns.
+        for name, rows in (page_census.get("type_samples") or {}).items():
+            kept = merged_samples.setdefault(name, [])
+            for row in rows:
+                if len(kept) < 2 and row not in kept:
+                    kept.append(row)
         if page_census["btts_count"]:
             census["btts_present"] = True
             census["btts_count"] += page_census["btts_count"]
@@ -934,6 +960,7 @@ def prop_board_sweep(
             break
     census["types"] = dict(sorted(seen_types.items()))
     census["type_ids"] = seen_ids
+    census["type_samples"] = {k: v for k, v in sorted(merged_samples.items()) if v}
     census["btts_entries"] = btts[:4]
     census["btts_sides"] = sorted({side for entry in btts for side in [entry.get("side")] if isinstance(side, str)})
     if census["pages_total"]:
