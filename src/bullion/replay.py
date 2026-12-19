@@ -2357,6 +2357,110 @@ def card_ranking_sweep(
     }
 
 
+def lane_barbell_report(
+    days: Sequence[DayEvidence],
+    *,
+    stake_mode: str = "daily_pct",
+    stake_frac: float = 0.25,
+    metric: str = "price_barbell",
+) -> Dict[str, Any]:
+    """Every lane under its own ranking and under a barbell, same days, same staking.
+
+    The card's barbell orders legs by distance from a central price, so its
+    tickets are built from both ends of the board. A lane builds tickets with
+    ``build_accas``, which ranks whole combinations, so the barbell there is a
+    within-ticket rule: prefer the widest admissible price span, with the lane's
+    own production score as tie-break. Neither definition is "the" barbell —
+    they are the same idea at two levels — so this reports the bank each lane
+    would hold, and lets the delta speak.
+
+    Lanes are independent paper banks, so their banks are not comparable to one
+    another by size alone: a lane that bet 9 tickets in 4 days has a bank that
+    says nothing about a lane that bet 41. The column that is comparable is the
+    difference within a lane, which is why the report is paired by lane.
+    """
+    lanes = sorted({day.lane for day in days})
+    rows: List[Dict[str, Any]] = []
+    base_profit: List[float] = []
+    base_staked: List[float] = []
+    alt_profit: List[float] = []
+    alt_staked: List[float] = []
+    base_growth: List[float] = []
+    alt_growth: List[float] = []
+    for lane in lanes:
+        base_spec = ReplaySpec(leagues=(lane,), stake_mode=stake_mode, stake_frac=stake_frac)
+        alt_spec = replace(base_spec, ranking_metric=metric)
+        base = replay(days, base_spec)
+        alt = replay(days, alt_spec)
+        base_profit.append(float(base["flat_profit"]))
+        base_staked.append(float(base["flat_staked"]))
+        alt_profit.append(float(alt["flat_profit"]))
+        alt_staked.append(float(alt["flat_staked"]))
+        base_growth.append(base["mean_log_growth_per_day"])
+        alt_growth.append(alt["mean_log_growth_per_day"])
+        rows.append(
+            {
+                "lane": lane,
+                "settled_days": base["settled_days"],
+                "base_bank": round(float(base["final_bank"]), 3),
+                "barbell_bank": round(float(alt["final_bank"]), 3),
+                "delta_bank": round(float(alt["final_bank"]) - float(base["final_bank"]), 3),
+                "base_flat_roi": base["flat_roi"],
+                "barbell_flat_roi": alt["flat_roi"],
+                "base_tickets": base["tickets_settled"],
+                "barbell_tickets": alt["tickets_settled"],
+                "base_log_growth": base["mean_log_growth_per_day"],
+                "barbell_log_growth": alt["mean_log_growth_per_day"],
+                "base_max_dd": base["max_drawdown"],
+                "barbell_max_dd": alt["max_drawdown"],
+                "identical": (
+                    base["tickets_settled"] == alt["tickets_settled"]
+                    and base["flat_profit"] == alt["flat_profit"]
+                    and base["final_bank"] == alt["final_bank"]
+                ),
+            }
+        )
+    base_total = sum(row["base_bank"] for row in rows if row["settled_days"])
+    barbell_total = sum(row["barbell_bank"] for row in rows if row["settled_days"])
+    pooled = {
+        # A bank at 25% daily compounding is a path, not a rate: two arms that
+        # stake the same legs in a different order hold different banks. Pooling
+        # one unit per settled ticket is the stake-independent comparison.
+        "base_flat_roi": round(sum(base_profit) / sum(base_staked), 6) if sum(base_staked) else None,
+        "barbell_flat_roi": round(sum(alt_profit) / sum(alt_staked), 6) if sum(alt_staked) else None,
+        "base_flat_staked": round(sum(base_staked), 3),
+        "barbell_flat_staked": round(sum(alt_staked), 3),
+        "base_mean_log_growth": round(
+            sum(value for value in base_growth if value is not None) / max(len([v for v in base_growth if v is not None]), 1), 6
+        ),
+        "barbell_mean_log_growth": round(
+            sum(value for value in alt_growth if value is not None) / max(len([v for v in alt_growth if v is not None]), 1), 6
+        ),
+    }
+    return {
+        "mode": "lane_barbell",
+        "metric": metric,
+        "stake_mode": stake_mode,
+        "stake_frac": stake_frac,
+        "lanes": rows,
+        "totals": {
+            "lanes": len(rows),
+            "lanes_betting": sum(1 for row in rows if row["settled_days"]),
+            "base_bank_total": round(base_total, 3),
+            "barbell_bank_total": round(barbell_total, 3),
+            "delta_bank_total": round(barbell_total - base_total, 3),
+            "lanes_helped": sum(1 for row in rows if row["delta_bank"] > 0.01),
+            "lanes_hurt": sum(1 for row in rows if row["delta_bank"] < -0.01),
+            "lanes_identical": sum(1 for row in rows if row["identical"]),
+            "pooled": pooled,
+        },
+        "note": (
+            "each lane is its own 100u paper bank, so banks are not comparable across lanes; "
+            "the paired delta within a lane is the measurement"
+        ),
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,

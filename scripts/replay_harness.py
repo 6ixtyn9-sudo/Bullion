@@ -45,6 +45,7 @@ from bullion.replay import (  # noqa: E402
     dial_census,
     compare_variants,
     kelly_sweep,
+    lane_barbell_report,
     load_evidence,
     merge_days,
     replay,
@@ -262,6 +263,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
     parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
     parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
     parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
@@ -630,6 +632,43 @@ def main(argv: Optional[List[str]] = None) -> int:
                     " unremarkable — and a best-of-N that dies on drop-one-day found the day, not the edge."
                 )
                 print(f"[SWEEP] {sweep.get('low_sample_flag')}")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
+    if args.barbell and not (args.card or args.oppcost or args.split or args.rejects or args.sweep):
+        report["barbell"] = lane_barbell_report(days)
+        if not args.json:
+            rows = report["barbell"]["lanes"]
+            print("\n[BARBELL] every lane under its own ranking and under a barbell — same days, same staking")
+            print(f"  {'lane':<16}{'days':>5}{'bank':>10}{'barbell':>10}{'delta':>10}{'tickets':>10}  flat ROI -> barbell")
+            for row in rows:
+                base_roi = f"{row['base_flat_roi']:+.1%}" if row["base_flat_roi"] is not None else "-"
+                alt_roi = f"{row['barbell_flat_roi']:+.1%}" if row["barbell_flat_roi"] is not None else "-"
+                print(
+                    f"  {row['lane']:<16}{row['settled_days']:>5}{row['base_bank']:>10.2f}"
+                    f"{row['barbell_bank']:>10.2f}{row['delta_bank']:>+10.2f}"
+                    f"{str(row['base_tickets']) + '->' + str(row['barbell_tickets']):>10}  {base_roi} -> {alt_roi}"
+                )
+            totals = report["barbell"]["totals"]
+            pooled = totals["pooled"]
+            print(
+                f"\n[BARBELL] banks {totals['base_bank_total']:.2f} -> {totals['barbell_bank_total']:.2f}"
+                f" ({totals['delta_bank_total']:+.2f}); {totals['lanes_hurt']} lanes hurt,"
+                f" {totals['lanes_helped']} helped, {totals['lanes_identical']} unchanged"
+            )
+            print(
+                f"[BARBELL] pooled flat ROI {pooled['base_flat_roi']:+.1%} -> {pooled['barbell_flat_roi']:+.1%}"
+                f" on {pooled['base_flat_staked']:.0f}u -> {pooled['barbell_flat_staked']:.0f}u;"
+                f" mean lane log g {pooled['base_mean_log_growth']:+.5f} -> {pooled['barbell_mean_log_growth']:+.5f}"
+            )
+            print(
+                "  reading: a bank at 25% daily is a path, not a rate, so the pooled flat ROI is the"
+                " comparison. At the card level the barbell looked best and died on drop-one-day; here it"
+                " replaces the quality score with a price shape, and the pool's long prices are the ones"
+                " that lose."
+            )
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0

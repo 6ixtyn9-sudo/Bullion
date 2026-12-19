@@ -123,7 +123,22 @@ SHADOW_WINDOW_DAYS = 14
 #: the whole ticket and is the live objective.
 RANKING_METRIC_BLEND = "probability_price_blend"
 RANKING_METRIC_KELLY = "kelly_log_growth"
-VALID_RANKING_METRICS = (RANKING_METRIC_BLEND, RANKING_METRIC_KELLY)
+#: Barbell: build the ticket from both ends of the admissible price band — one
+#: short-priced leg and one long-priced leg — instead of from whichever pair
+#: scores best. The production score is kept as the tie-break, never as the
+#: objective, so the difference against the blend is the shape and not the
+#: quality bar. It exists to be measured, not because a wide price span is
+#: believed to be worth more than an edge.
+RANKING_METRIC_BARBELL = "price_barbell"
+VALID_RANKING_METRICS = (RANKING_METRIC_BLEND, RANKING_METRIC_KELLY, RANKING_METRIC_BARBELL)
+
+
+def _price_dispersion(prices: Sequence[float]) -> float:
+    """Log spread of a ticket's legs: zero for one leg, wide for a barbell."""
+    usable = [price for price in prices if price and price > 0.0]
+    if len(usable) < 2:
+        return 0.0
+    return math.log(max(usable)) - math.log(min(usable))
 
 DEFAULT_MIN_LEGS = 2
 
@@ -1956,14 +1971,30 @@ def build_accas(
                     if not _usable([first_row, second_row], price):
                         continue
                     ranked.append((costs[first] + costs[second], first, second, price))
-            ranked.sort(
-                key=lambda item: (
-                    item[0],
-                    str(candidates[item[1]].get("game_id")),
-                    str(candidates[item[1]].get("forecast_id")),
-                    str(candidates[item[2]].get("forecast_id")),
+            if metric == RANKING_METRIC_BARBELL:
+                # widest span first; the blend cost breaks ties, it does not lead
+                ranked.sort(
+                    key=lambda item: (
+                        -_price_dispersion(
+                            [
+                                float(row_price(candidates[item[1]]) or 1.0),
+                                float(row_price(candidates[item[2]]) or 1.0),
+                            ]
+                        ),
+                        item[0],
+                        str(candidates[item[1]].get("forecast_id")),
+                        str(candidates[item[2]].get("forecast_id")),
+                    )
                 )
-            )
+            else:
+                ranked.sort(
+                    key=lambda item: (
+                        item[0],
+                        str(candidates[item[1]].get("game_id")),
+                        str(candidates[item[1]].get("forecast_id")),
+                        str(candidates[item[2]].get("forecast_id")),
+                    )
+                )
             return [
                 _ticket(
                     [candidates[first], candidates[second]], -cost, price, rank, metric
@@ -2001,6 +2032,14 @@ def build_accas(
                     continue
                 visited.add(neighbor)
                 heapq.heappush(heap, (sum(costs[i] for i in neighbor), neighbor))
+        if metric == RANKING_METRIC_BARBELL:
+            output.sort(
+                key=lambda ticket: -_price_dispersion(
+                    [float(row_price(row) or 1.0) for row in ticket.get("legs") or []]
+                )
+            )
+            for position, ticket in enumerate(output, start=1):
+                ticket["rank"] = position
         return output
 
     def _kelly(rows_in: Sequence[Dict[str, Any]], metric: str) -> List[Dict[str, Any]]:
@@ -2182,14 +2221,25 @@ def build_accas(
                 if growth == float("-inf"):
                     continue
                 scored.append((growth, probability, price, chosen))
-        scored.sort(
-            key=lambda item: (
-                -item[0],
-                -item[1],
-                item[2],
-                tuple(forecast_ids[index] for index in item[3]),
+        if ranking_metric == RANKING_METRIC_BARBELL:
+            scored.sort(
+                key=lambda item: (
+                    -_price_dispersion([prices[index] for index in item[3]]),
+                    -item[0],
+                    -item[1],
+                    item[2],
+                    tuple(forecast_ids[index] for index in item[3]),
+                )
             )
-        )
+        else:
+            scored.sort(
+                key=lambda item: (
+                    -item[0],
+                    -item[1],
+                    item[2],
+                    tuple(forecast_ids[index] for index in item[3]),
+                )
+            )
         output: List[Dict[str, Any]] = []
         used_wagers: set[Tuple[Any, ...]] = set()
         used_sides: set[Tuple[Any, ...]] = set()
