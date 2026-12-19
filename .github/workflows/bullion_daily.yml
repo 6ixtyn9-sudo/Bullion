@@ -147,9 +147,9 @@ jobs:
           set -u
           if [ "${FORCE:-}" = "true" ]; then
             echo "[probe] forced capture via workflow input"
-            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}"
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 3
           else
-            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --refresh-if-stale 30
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 3 --refresh-if-stale 30
           fi
 
       - name: Probe evidence status
