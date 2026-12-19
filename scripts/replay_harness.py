@@ -26,6 +26,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -35,6 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
+    card_report,
     check_parity,
     dial_census,
     compare_variants,
@@ -252,6 +254,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--leagues", default=None, help="comma or pipe separated leagues filter")
     parser.add_argument("--autobet", action="store_true", help="replay Bullion Autobet (cross-league 4-freeze 25%% daily_pct) instead of per-lane")
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
+    parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     args = parser.parse_args(argv)
 
     localdata = Path(args.localdata)
@@ -341,6 +344,60 @@ def main(argv: Optional[List[str]] = None) -> int:
             1 for day in days if day.receipt.get("schema_version") == "magolide.no_bet_decision"
         ),
     }
+    if args.card:
+        # The card was the one betting surface with no harness: --parity and
+        # --dial replay lane receipts, so the composed card could be quoted but
+        # never checked. Measure it on the lane metric (mean log growth per
+        # bet-day) and rank it, because "the card is our best lane" is a claim
+        # with an n, not a slogan.
+        card = card_report(localdata)
+        report["card"] = card
+        if not args.json:
+            print("\n[CARD] Bullion autobet, replayed from the frozen pools it was composed from")
+            print(f"  {'card':<8}{'bet-days':>9}{'tickets':>8}{'open':>5}{'W-L':>9}{'flat':>10}{'ROI':>9}{'log g/day':>12}{'maxDD':>8}{'bank':>9}")
+            for key in ("model", "banker", "all"):
+                cell = (card.get("cards") or {}).get(key)
+                if not cell or not cell.get("bet_days"):
+                    continue
+                print(
+                    f"  {key.upper():<8}{cell['bet_days']:>9}{cell['tickets']:>8}{cell['pending']:>5}"
+                    f"{str(cell['wins']) + '-' + str(cell['losses']):>9}"
+                    f"{cell['flat_profit']:>+10.3f}{cell['flat_roi']:>+9.1%}"
+                    f"{cell['mean_log_growth_per_day']:>+12.5f}{cell['max_drawdown']:>+8.1%}"
+                    f"{cell['final_bank']:>9.3f}"
+                )
+            worst = ((card.get("cards") or {}).get("all") or {}).get("worst_drop")
+            if worst:
+                print(
+                    f"\n[CARD] leave-one-day-out: worst drop {worst['date']} -> "
+                    f"flat ROI {worst['flat_roi']:+.1%}, log g {worst['mean_log_growth_per_day']:+.5f}"
+                    " (a single day that flips the sign or halves the effect is the effect"
+                    " living in one day)"
+                )
+            print(f"[CARD] {card.get('low_sample_flag')}")
+            # scoreboard: the card against every lane, same staking, same metric
+            rows = []
+            all_cell = (card.get("cards") or {}).get("all") or {}
+            if all_cell.get("mean_log_growth_per_day") is not None:
+                rows.append(("bullion-card", all_cell["bet_days"], all_cell["flat_roi"], all_cell["mean_log_growth_per_day"]))
+            lane_names = sorted({day.lane for day in days})
+            lane_spec = ReplaySpec(stake_mode="daily_pct", stake_frac=0.25)
+            for lane in lane_names:
+                res = replay(days, replace(lane_spec, leagues=(lane,)))
+                if res.get("mean_log_growth_per_day") is None:
+                    continue
+                rows.append((lane, res["settled_days"], res["flat_roi"], res["mean_log_growth_per_day"]))
+            rows.sort(key=lambda row: -(row[3] or 0.0))
+            print("\n[SCOREBOARD] mean log growth per bet-day, daily_pct 25%, n = settled bet-days")
+            print(f"  {'surface':<14}{'n':>4}{'flat ROI':>11}{'log g/day':>12}")
+            for name, n, roi, growth in rows:
+                roi_txt = f"{roi:+.1%}" if roi is not None else "-"
+                print(f"  {name:<14}{n:>4}{roi_txt:>11}{growth:>+12.5f}")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
     if args.dial:
         census = dial_census(days)
         report["dial"] = census
