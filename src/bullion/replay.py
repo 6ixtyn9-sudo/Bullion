@@ -2035,6 +2035,328 @@ def card_rejection_ledger(
     }
 
 
+#: Floors and ceilings the card actually reads, swept one knob at a time. The
+#: production value is included in every ladder, so each row can be read as
+#: "what would this knob have done differently", never as a recommendation.
+FLOOR_CEILING_GRID: Tuple[Tuple[str, Tuple[Any, ...]], ...] = (
+    ("min_leg_odds", (1.00, 1.20, 1.30, 1.50, 1.70)),
+    ("max_combined", (2.50, 3.50, 5.00, 8.00, 12.00)),
+    ("max_legs", (2, 3, 4, 5)),
+    ("min_ev", (0.00, 0.02, 0.05)),
+    ("max_claimed_ev", (0.05, 0.10, 0.15, 0.25)),
+    ("tickets_per_freeze", (1, 2, 3, 6)),
+    ("max_per_league", (1, 2, 3)),
+)
+
+
+def _ticket_signature(record: Sequence[Dict[str, Any]]) -> Tuple[Tuple[str, str, Tuple[str, ...]], ...]:
+    """What was actually built, so a variant that builds the same book can say so."""
+    out = []
+    for row in record:
+        for key, card in sorted((row.get("cards") or {}).items()):
+            for ticket in card.get("tickets") or []:
+                out.append(
+                    (
+                        str(row.get("date")),
+                        key,
+                        tuple(sorted(str(leg.get("forecast_id") or "") for leg in ticket.get("legs") or [])),
+                    )
+                )
+    return tuple(sorted(out))
+
+
+def _spread(values: Sequence[float]) -> Dict[str, Any]:
+    ordered = sorted(value for value in values if value is not None)
+    if not ordered:
+        return {"n": 0, "min": None, "median": None, "max": None, "positive": 0}
+    mid = ordered[len(ordered) // 2] if len(ordered) % 2 else (
+        ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]
+    ) / 2.0
+    return {
+        "n": len(ordered),
+        "min": round(ordered[0], 6),
+        "median": round(mid, 6),
+        "max": round(ordered[-1], 6),
+        "positive": sum(1 for value in ordered if value > 0.0),
+    }
+
+
+def card_ranking_sweep(
+    localdata: Path,
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+    permutations: int = 40,
+    grid: Sequence[Tuple[str, Sequence[Any]]] = FLOOR_CEILING_GRID,
+) -> Dict[str, Any]:
+    """Is the card's book a result, or an artefact of the order it was built in?
+
+    Every permutation of a real pool is not enumerable — a day can put hundreds
+    of legs in front of the builder, so the space is not a list you can walk.
+    What is enumerable is a *distribution*: the named orderings, a ladder of
+    floors and ceilings, and N seeded permutations of the whole leg list. That
+    is what this measures, and it answers the question that matters — whether
+    the sign and size of the result survives being built differently.
+
+    Each candidate runs through the card's own ``walk_forward`` on a deep copy of
+    the pool, so a run cannot contaminate the next. A candidate that builds the
+    identical book is reported as ``identical_to_baseline`` rather than as a
+    result: two orderings that agree are one piece of evidence, not two.
+    """
+    import copy
+
+    mod = _autobet_module()
+    base_rule = rule or mod.Rule()
+
+    # Two knobs are read while the pool is built, not while tickets are composed:
+    # a candidate that changes one of them has to be given a pool built with it,
+    # or the sweep would report "not binding" for a rule that was never applied.
+    # Cached per (min_leg_odds, max_claimed_ev) so the common case still loads once.
+    pool_cache: Dict[Tuple[float, float], Dict[str, List[Dict[str, Any]]]] = {}
+
+    def _pool_for(candidate: Any) -> Dict[str, List[Dict[str, Any]]]:
+        key = (float(candidate.min_leg_odds), float(candidate.max_claimed_ev))
+        if key not in pool_cache:
+            pool_cache[key], _ = mod.load_pool(Path(localdata), candidate)
+        return pool_cache[key]
+
+    series_by_label: Dict[str, List[Tuple[str, float, float, int, int, int, int]]] = {}
+
+    def _run(candidate: Any, label: str = "") -> Tuple[Dict[str, Any], Tuple]:
+        record = mod.walk_forward(
+            copy.deepcopy(_pool_for(candidate)),
+            candidate,
+            starting_bank=starting_bank,
+            stake_frac=stake_frac,
+        )
+        series = _card_day_series(record, "all")
+        series_by_label[label] = series
+        summary = _card_summary(series, starting_bank=starting_bank)
+        return summary, _ticket_signature(record)
+
+    base_summary, base_signature = _run(base_rule, "card (production)")
+
+    def _row(label: str, summary: Dict[str, Any], signature: Tuple, kind: str, knob: str, setting: Any) -> Dict[str, Any]:
+        return {
+            "kind": kind,
+            "label": label,
+            "knob": knob,
+            "setting": setting,
+            "tickets": summary["tickets"],
+            "settled": summary["settled"],
+            "wins": summary["wins"],
+            "losses": summary["losses"],
+            "flat_roi": summary["flat_roi"],
+            "mean_log_growth_per_day": summary["mean_log_growth_per_day"],
+            "max_drawdown": summary["max_drawdown"],
+            "final_bank": summary["final_bank"],
+            "delta_flat_roi": (
+                None
+                if summary["flat_roi"] is None or base_summary["flat_roi"] is None
+                else round(summary["flat_roi"] - base_summary["flat_roi"], 6)
+            ),
+            "delta_log_growth": (
+                None
+                if summary["mean_log_growth_per_day"] is None
+                or base_summary["mean_log_growth_per_day"] is None
+                else round(
+                    summary["mean_log_growth_per_day"] - base_summary["mean_log_growth_per_day"], 8
+                )
+            ),
+            "identical_to_baseline": signature == base_signature,
+            "signature": str(mod._stable_hash(repr(signature))),
+        }
+
+    rankings: List[Dict[str, Any]] = []
+    for name in getattr(mod, "RANKING_NAMES", ()):
+        if name == "random":
+            continue
+        candidate = type(base_rule)(**{**vars(base_rule), "ranking": name})
+        summary, signature = _run(candidate, name)
+        rankings.append(_row(name, summary, signature, "ranking", "ranking", name))
+
+    random_rows: List[Dict[str, Any]] = []
+    for seed in range(1, max(int(permutations), 0) + 1):
+        candidate = type(base_rule)(
+            **{**vars(base_rule), "ranking": "random", "ranking_seed": seed}
+        )
+        summary, signature = _run(candidate, f"random:{seed}")
+        random_rows.append(
+            _row(f"random:{seed}", summary, signature, "permutation", "ranking", seed)
+        )
+
+    grid_rows: List[Dict[str, Any]] = []
+    knobs: List[Dict[str, Any]] = []
+    for knob, settings in grid:
+        cells: List[Dict[str, Any]] = []
+        for setting in settings:
+            candidate = type(base_rule)(**{**vars(base_rule), knob: setting})
+            summary, signature = _run(candidate, f"{knob}={setting}")
+            cell = _row(f"{knob}={setting}", summary, signature, "knob", knob, setting)
+            cells.append(cell)
+            grid_rows.append(cell)
+        # Rank the production setting against the DISTINCT books this knob can
+        # build. Settings that reproduce the baseline are the baseline, so they
+        # are one competitor, not several, and a tie is not a rank.
+        prod_growth = base_summary["mean_log_growth_per_day"]
+        others = [cell for cell in cells if not cell["identical_to_baseline"]]
+        better = sum(
+            1
+            for cell in others
+            if (cell["mean_log_growth_per_day"] if cell["mean_log_growth_per_day"] is not None else -1e9)
+            > (prod_growth if prod_growth is not None else -1e9)
+        )
+        scored = sorted(
+            others,
+            key=lambda cell: -(
+                cell["mean_log_growth_per_day"]
+                if cell["mean_log_growth_per_day"] is not None
+                else -1e9
+            ),
+        )
+        production = getattr(base_rule, knob, None)
+        knobs.append(
+            {
+                "knob": knob,
+                "production": production,
+                "settings": [cell["setting"] for cell in cells],
+                "cells": cells,
+                "best_setting": scored[0]["setting"] if scored else production,
+                "best_log_growth": scored[0]["mean_log_growth_per_day"] if scored else None,
+                "production_rank": better + 1,
+                "n_distinct_books": 1 + len({cell["signature"] for cell in others}),
+                "n_settings": len(cells),
+                "sign_positive": sum(1 for cell in cells if (cell["flat_roi"] or 0.0) > 0.0),
+                # a knob every setting of which builds the same book is not a
+                # knob on this pool, and its rank is a tie, not a finding
+                "binding": bool(others),
+                "identical_settings": [
+                    cell["setting"] for cell in cells if cell["identical_to_baseline"]
+                ],
+            }
+        )
+
+    def _collect(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+        distinct = [row for row in rows if not row["identical_to_baseline"]]
+        growths = [row["mean_log_growth_per_day"] for row in distinct]
+        rois = [row["flat_roi"] for row in distinct]
+        return {
+            "variants": len(rows),
+            "distinct_books": len(distinct),
+            "identical_to_baseline": len(rows) - len(distinct),
+            "flat_roi": _spread(rois),
+            "log_growth": _spread(growths),
+            "best": max(
+                distinct,
+                key=lambda row: row["mean_log_growth_per_day"]
+                if row["mean_log_growth_per_day"] is not None
+                else -1e9,
+            )["label"] if distinct else None,
+            "worst": min(
+                distinct,
+                key=lambda row: row["mean_log_growth_per_day"]
+                if row["mean_log_growth_per_day"] is not None
+                else 1e9,
+            )["label"] if distinct else None,
+        }
+
+    every = rankings + random_rows + grid_rows
+    distinct = [row for row in every if not row["identical_to_baseline"]]
+
+    # The best variant of 58 is what noise looks like at n=10, so the leaders are
+    # put through the same drop-one-day test the card is: a variant that only
+    # wins because of one day has not beaten the card, it has found the day.
+    leaders: List[Dict[str, Any]] = []
+    for row in sorted(
+        distinct,
+        key=lambda cell: -(
+            cell["mean_log_growth_per_day"]
+            if cell["mean_log_growth_per_day"] is not None
+            else -1e9
+        ),
+    )[:3]:
+        series = series_by_label.get(row["label"]) or []
+        drops = []
+        for date, _profit, _stake, n, _pending, _won, _lost in series:
+            if not n:
+                continue
+            reduced = _card_summary(
+                [entry for entry in series if entry[0] != date], starting_bank=starting_bank
+            )
+            drops.append(
+                {
+                    "date": date,
+                    "flat_roi": reduced["flat_roi"],
+                    "mean_log_growth_per_day": reduced["mean_log_growth_per_day"],
+                }
+            )
+        worst = min(
+            drops,
+            key=lambda cell: cell["mean_log_growth_per_day"]
+            if cell["mean_log_growth_per_day"] is not None
+            else 0.0,
+        ) if drops else None
+        leaders.append(
+            {
+                "label": row["label"],
+                "flat_roi": row["flat_roi"],
+                "mean_log_growth_per_day": row["mean_log_growth_per_day"],
+                "worst_drop": worst,
+                "survives_loo": bool(
+                    worst
+                    and worst["flat_roi"] is not None
+                    and worst["flat_roi"] > 0.0
+                    and (worst["mean_log_growth_per_day"] or 0.0) > 0.0
+                ),
+            }
+        )
+    base_growth = base_summary["mean_log_growth_per_day"]
+    better = sum(
+        1
+        for row in distinct
+        if row["mean_log_growth_per_day"] is not None
+        and base_growth is not None
+        and row["mean_log_growth_per_day"] > base_growth
+    )
+    return {
+        "mode": "card_sweep",
+        "baseline": {
+            "tickets": base_summary["tickets"],
+            "flat_roi": base_summary["flat_roi"],
+            "mean_log_growth_per_day": base_growth,
+            "final_bank": base_summary["final_bank"],
+        },
+        "rankings": rankings,
+        "permutations": {
+            "requested": int(permutations),
+            "rows": random_rows,
+            **_collect(random_rows),
+        },
+        "grid": {"rows": grid_rows, "knobs": knobs},
+        "totals": {
+            "variants_run": len(every),
+            "distinct_books": len(distinct),
+            "identical_to_baseline": len(every) - len(distinct),
+            "baseline_beaten_by": better,
+            "baseline_rank": better + 1,
+            "sign_positive": sum(1 for row in distinct if (row["flat_roi"] or 0.0) > 0.0),
+        },
+        "robustness": _collect(rankings),
+        "leaders": leaders,
+        "low_sample": base_summary["bet_days"] < LOW_SAMPLE_DAYS,
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]"
+            if base_summary["bet_days"] < LOW_SAMPLE_DAYS
+            else "sample >= 30 settled bet-days"
+        ),
+        "note": (
+            "every permutation of a real pool is not enumerable; this is the named orderings, a "
+            "floor/ceiling ladder and N seeded permutations, so it is a distribution and not a proof"
+        ),
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,
