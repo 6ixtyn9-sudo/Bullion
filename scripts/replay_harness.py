@@ -37,6 +37,7 @@ from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
     card_freeze_sweep,
+    lane_score_census,
     card_league_split,
     card_opportunity_cost,
     card_permutation_report,
@@ -265,6 +266,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--scores", action="store_true", help="final scores and both-teams-to-score rates per soccer lane, read from the graded cards")
     parser.add_argument("--freezes", metavar="H,H", help="measure an optional extra freeze slot (hours UTC, e.g. 16.5,17) against the six-freeze day")
     parser.add_argument("--permutations", type=int, metavar="N", help="every ordering, on every pool the card could be given (including the refused legs), with N seeded permutations per pool")
     parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
@@ -655,6 +657,33 @@ def main(argv: Optional[List[str]] = None) -> int:
                     " unremarkable — and a best-of-N that dies on drop-one-day found the day, not the edge."
                 )
                 print(f"[SWEEP] {sweep.get('low_sample_flag')}")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
+    if args.scores and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+        or args.permutations is not None or args.freezes
+    ):
+        census = lane_score_census(localdata)
+        report["scores"] = census
+        if not args.json:
+            print("\n[SCORES] final scores read off the graded cards (the receipts carry win/loss only)")
+            print(f"  {'lane':<16}{'matches':>9}{'BTTS':>7}{'rate':>8}{'goals/g':>9}")
+            for row in census["rows"]:
+                rate = "-" if row["btts_rate"] is None else f"{row['btts_rate']:.0%}"
+                goals = "-" if row["mean_goals"] is None else f"{row['mean_goals']:.2f}"
+                print(
+                    f"  {row['lane']:<16}{row['matches']:>9}{row['btts']:>7}{rate:>8}{goals:>9}"
+                )
+            totals = census["totals"]
+            rate = "-" if totals["btts_rate"] is None else f"{totals['btts_rate']:.0%}"
+            print(f"  {'ALL':<16}{totals['matches']:>9}{totals['btts']:>7}{rate:>8}")
+            print(
+                "  a lane's rate covers only the matches it ticketed, so it is a sample of that"
+                " lane's fixtures, not a league rate; n sits in the matches column"
+            )
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
