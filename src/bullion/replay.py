@@ -1143,6 +1143,169 @@ def replay_autobet(
     }
 
 
+def _card_day_series(
+    record: Sequence[Dict[str, Any]], key: str
+) -> List[Tuple[str, float, float, int, int]]:
+    """(date, settled profit, settled stake, settled n, pending n) for one card.
+
+    ``profit`` is returned in the card's own staked units, which is what the
+    published bank is denominated in; a flat unit-per-ticket reading divides it
+    by ``stake`` at the summary, never here.
+    """
+    out: List[Tuple[str, float, float, int, int, int, int]] = []
+    for row in record:
+        tickets: List[Dict[str, Any]] = []
+        if key == "all":
+            for card in (row.get("cards") or {}).values():
+                tickets.extend(card.get("tickets") or [])
+        else:
+            tickets = list((row.get("cards") or {}).get(key, {}).get("tickets") or [])
+        settled = [t for t in tickets if t.get("profit") is not None]
+        stake = sum(float(t.get("stake") or 0.0) for t in settled)
+        profit = sum(float(t.get("profit") or 0.0) for t in settled)
+        won = sum(1 for t in settled if float(t.get("profit") or 0.0) > 0.0)
+        out.append(
+            (
+                str(row.get("date")),
+                profit,
+                stake,
+                len(settled),
+                len(tickets) - len(settled),
+                won,
+                len(settled) - won,
+            )
+        )
+    return out
+
+
+def _card_summary(
+    series: Sequence[Tuple[str, float, float, int, int, int, int]],
+    *,
+    starting_bank: float,
+) -> Dict[str, Any]:
+    """The same shape the lane replay reports, so the card can sit beside lanes."""
+    bets = [row for row in series if row[3]]
+    if not bets:
+        return {
+            "bet_days": 0,
+            "tickets": sum(row[4] for row in series),
+            "settled": 0,
+            "wins": 0,
+            "losses": 0,
+            "pending": sum(row[4] for row in series),
+            "flat_staked": 0.0,
+            "flat_profit": 0.0,
+            "flat_roi": None,
+            "mean_log_growth_per_day": None,
+            "max_drawdown": None,
+            "low_sample": True,
+            "low_sample_flag": "[LOW SAMPLE: n < 30]",
+        }
+    bank = float(starting_bank)
+    peak = bank
+    max_dd = 0.0
+    growths: List[float] = []
+    flat_profit = 0.0
+    flat_staked = 0.0
+    for _date, profit, stake, n, _pending, _won, _lost in bets:
+        growths.append(math.log(max((bank + profit) / bank, 1e-9)))
+        bank += profit
+        peak = max(peak, bank)
+        if peak > 0:
+            max_dd = min(max_dd, bank / peak - 1.0)
+        flat_staked += float(n)
+        flat_profit += (profit / stake) if stake else 0.0
+    mean_growth = sum(growths) / len(growths)
+    return {
+        "bet_days": len(bets),
+        # tickets counts every ticket the card issued, open ones included, so it
+        # can be checked against the card print (62 = 56 settled + 6 open).
+        "tickets": sum(row[3] for row in series) + sum(row[4] for row in series),
+        "settled": sum(row[3] for row in series),
+        "wins": sum(row[5] for row in bets),
+        "losses": sum(row[6] for row in bets),
+        "pending": sum(row[4] for row in series),
+        "flat_staked": round(flat_staked, 6),
+        "flat_profit": round(flat_profit, 6),
+        "flat_roi": round(flat_profit / flat_staked, 6) if flat_staked else None,
+        "mean_log_growth_per_day": round(mean_growth, 8),
+        "max_drawdown": round(max_dd, 6),
+        "final_bank": round(bank, 6),
+        "low_sample": len(bets) < LOW_SAMPLE_DAYS,
+        "low_sample_flag": (
+            "[LOW SAMPLE: n < 30]" if len(bets) < LOW_SAMPLE_DAYS else "sample >= 30 settled bet-days"
+        ),
+    }
+
+
+def card_report(
+    localdata: Path,
+    rule: Any = None,
+    *,
+    starting_bank: float = 100.0,
+    stake_frac: float = 0.25,
+) -> Dict[str, Any]:
+    """Measure the Bullion card with the instrument the lanes are measured by.
+
+    The card was the one betting surface outside the harness: ``--parity`` and
+    ``--dial`` replay lane receipts, and nothing read the composed card, so its
+    record could only be quoted, never checked. This composes it with the
+    autobet's OWN code path (``load_pool`` + ``walk_forward``) — a second
+    implementation of the card here would mean the harness grading a copy of
+    the recipe rather than the recipe — and then applies the lane metrics:
+    bet-days, flat ROI at one unit per ticket, mean log growth per bet-day on
+    the card's own staking, drawdown, and drop-one-day concentration.
+
+    Reproduces the published card exactly as of 2026-12-19: MODEL 62 tickets,
+    17W-39L, 6 pending, bank 104.652; BANKER 10 tickets, 5W-5L, bank 104.010.
+    """
+    base = replay_autobet(
+        Path(localdata), rule, starting_bank=starting_bank, stake_frac=stake_frac
+    )
+    record = base.get("record") or []
+    cards: Dict[str, Any] = {}
+    for key in ("edge", "model", "banker", "all"):
+        if key != "all" and key not in (base.get("cards") or {}):
+            continue
+        series = _card_day_series(record, key)
+        summary = _card_summary(series, starting_bank=starting_bank)
+        if record:
+            loo = []
+            for date, _p, _s, n, _pending, _won, _lost in series:
+                if not n:
+                    continue
+                without = [row for row in series if row[0] != date]
+                reduced = _card_summary(without, starting_bank=starting_bank)
+                loo.append(
+                    {
+                        "date": date,
+                        "flat_roi": reduced["flat_roi"],
+                        "mean_log_growth_per_day": reduced["mean_log_growth_per_day"],
+                    }
+                )
+            summary["leave_one_day_out"] = loo
+            summary["worst_drop"] = min(
+                loo,
+                key=lambda row: (
+                    row["mean_log_growth_per_day"]
+                    if row["mean_log_growth_per_day"] is not None
+                    else 0.0
+                ),
+            ) if loo else None
+        cards[key] = summary
+    return {
+        "mode": "card",
+        "stake_mode": "daily_pct",
+        "stake_frac": stake_frac,
+        "starting_bank": starting_bank,
+        "days_considered": base.get("days_considered"),
+        "cards": cards,
+        "note": "paper replay only; not a forecast of future returns",
+        "low_sample": bool((cards.get("all") or {}).get("low_sample", True)),
+        "low_sample_flag": (cards.get("all") or {}).get("low_sample_flag"),
+    }
+
+
 def kelly_sweep(
     days: Sequence[DayEvidence],
     base_spec: ReplaySpec,
