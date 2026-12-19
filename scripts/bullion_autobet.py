@@ -611,7 +611,21 @@ def _grade_badge(leg: dict) -> str:
 def _leg_line(leg: dict, width: int) -> str:
     line = _pick_line(leg["line"], leg["market"], leg["selection"])
     pick = leg["market"].upper() + (f" {line:+g}" if line is not None else "") + f" {leg['selection'].upper()}"
-    return f"  {leg['league']:<8}{leg['home'] + ' vs ' + leg['away']:<{width}}  {pick:<20}@{leg['price']:.3f}  {leg['book']}  · {_grade_badge(leg)}"
+    # What the model believes vs what the book is charging (devigged), side by side:
+    # without both, a reader cannot see why a leg was ranked where it was.
+    p, mkt = leg.get("p"), leg.get("p_market")
+    priced = "" if p is None or mkt is None else f"  p={p:.1%} mkt={mkt:.1%}"
+    return f"  {leg['league']:<8}{leg['home'] + ' vs ' + leg['away']:<{width}}  {pick:<20}@{leg['price']:.3f}{priced}  {leg['book']}  · {_grade_badge(leg)}"
+
+
+def _joint_p(legs: List[dict], combined: float) -> Optional[Tuple[float, float]]:
+    """Model probability of the whole ticket and its claimed value against the offered price."""
+    if not legs or any(leg.get("p") is None for leg in legs):
+        return None
+    joint = 1.0
+    for leg in legs:
+        joint *= leg["p"]
+    return joint, joint * combined - 1.0
 
 
 _RESULT_MARKS = {"WON": "✅", "LOST": "❌", "pending": "⏳"}
@@ -666,7 +680,9 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
             mark = "⏳" if profit is None else ("✅" if profit > 0 else "❌")
             count = f"{len(legs)} leg{'s' if len(legs) > 1 else ''}"
             prefix = f"  {freeze} #{idx}" if len(batch) > 1 else f"  {freeze}"
-            out.append(f"{prefix} · {count} @ {ticket['combined']:.3f} · {stake_str} · RESULT {mark} {result}")
+            joint = _joint_p(legs, ticket["combined"])
+            odds_str = f"@ {ticket['combined']:.3f}" + ("" if joint is None else f" · p={joint[0]:.1%} · cv {joint[1]:+.2f}")
+            out.append(f"{prefix} · {count} {odds_str} · {stake_str} · RESULT {mark} {result}")
             out.extend(_leg_line(leg, width) for leg in legs)
     days = f"{len(record)} day{'s' if len(record) != 1 else ''}"
     if every:

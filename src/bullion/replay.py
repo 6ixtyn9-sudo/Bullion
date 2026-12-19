@@ -71,6 +71,7 @@ class ReplaySpec:
     max_combined_odds: Optional[float] = None
     ranking_metric: Optional[str] = None
     max_claimed_edge: Optional[float] = None
+    min_claimed_edge: Optional[float] = None
     edge_flag_threshold: Optional[float] = None
     forbid_alt_line_reuse: Optional[bool] = None
     forbid_opposing: Optional[bool] = None  # alias for forbid_conflicting_game_sides
@@ -295,6 +296,9 @@ def policy_limits(day: DayEvidence, spec: ReplaySpec) -> Dict[str, Any]:
         "max_claimed_edge": spec.max_claimed_edge
         if spec.max_claimed_edge is not None
         else policy.get("max_claimed_edge"),
+        "min_claimed_edge": spec.min_claimed_edge
+        if spec.min_claimed_edge is not None
+        else policy.get("min_claimed_edge"),
         "edge_flag_threshold": spec.edge_flag_threshold
         if spec.edge_flag_threshold is not None
         else policy.get("edge_flag_threshold"),
@@ -403,6 +407,7 @@ def select_tickets(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Di
             max_leg_odds=limits["max_leg_odds"],
             brier_cap_2way=DEFAULT_BRIER_CAP_2WAY,
             max_claimed_edge=limits["max_claimed_edge"],
+            min_claimed_edge=limits["min_claimed_edge"],
             edge_flag_threshold=limits["edge_flag_threshold"],
         ),
     )
@@ -893,6 +898,16 @@ def compare_variants(
             identical += 1
         result_a = _day_growth(tickets_a, day, spec_a)
         result_b = _day_growth(tickets_b, day, spec_b)
+        # A day one arm declines to bet is a FLAT day for that arm (log growth
+        # 0.0), not a day that drops out of the comparison. Skipping it excludes
+        # exactly the days a filter earns its keep by sitting out — the floor's
+        # single best day was one of them (cfb 2026-12-12, where only the
+        # unfiltered arm bet, and lost). A day that selected tickets but has not
+        # settled stays unpaired: `None` there means unknown, not flat.
+        if result_a is None and not tickets_a:
+            result_a = 0.0
+        if result_b is None and not tickets_b:
+            result_b = 0.0
         if result_a is None or result_b is None:
             continue
         diffs.append(result_a - result_b)

@@ -770,6 +770,12 @@ class GatePolicy:
     #: replay passes when rebuilding a receipt frozen before the cap existed —
     #: a legacy pool must not be retroactively re-filtered by a new constant.
     max_claimed_edge: Optional[float] = MAX_CLAIMED_EDGE
+    #: Floor on ``p*O - 1``: refuse a leg the model itself prices below the
+    #: offered price. The cap above says "+15% is a broken input"; this says
+    #: "a negative claim is not a bet", and the two are the same coherence
+    #: requirement from opposite ends. ``None`` disables it, which is what
+    #: replay passes when rebuilding a receipt frozen before the floor existed.
+    min_claimed_edge: Optional[float] = None
     #: Non-blocking audit threshold for ``p*O - 1``. ``None`` disables tagging.
     edge_flag_threshold: Optional[float] = EDGE_FLAG_THRESHOLD
     #: A model that cannot beat the devigged book price on the same fixtures is
@@ -1078,6 +1084,15 @@ def gate_forecast(
             and edge > policy.max_claimed_edge
         ):
             hard_reasons.append("edge_above_sanity_cap")
+        # The mirror of the cap: a leg the model prices below the price it is
+        # being offered is not a bet, it is a coherence failure. Only enforced
+        # when a floor is set, so frozen receipts replay unchanged.
+        if (
+            policy.min_claimed_edge is not None
+            and edge is not None
+            and edge < policy.min_claimed_edge
+        ):
+            hard_reasons.append("claimed_edge_below_floor")
     # Sample-size gates that may be bypassed when the lane is cold. The model
     # has no settled evidence to measure yet, so refusing forever is the same as
     # refusing to learn. When ``allow_provisional`` is on these move to a
@@ -1700,6 +1715,13 @@ def eligible_rows(
             continue
         if not 0.0 < probability <= 1.0:
             continue
+        # Enforced here as well as at admission, because a frozen pool carries
+        # the eligibility it was stamped with: a floor added later would never
+        # reach a row already marked ``acca_eligible``.
+        if policy.min_claimed_edge is not None:
+            row_edge = claimed_edge(probability, price)
+            if row_edge is not None and row_edge < policy.min_claimed_edge:
+                continue
         key = _wager_key(row)
         current = by_wager.get(key)
         # A duplicate wager (same fixture/market/selection/line) can only come

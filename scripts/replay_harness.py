@@ -57,6 +57,7 @@ VALID_KEYS = {
     "max_odds",
     "ranking_metric",
     "max_claimed_edge",
+    "min_claimed_edge",
     "edge_flag_threshold",
     "forbid_alt_line_reuse",
     "forbid_opposing",
@@ -369,7 +370,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 flag = " [LOW SAMPLE]" if ab.get("low_sample") else ""
                 ci = ab.get("ci95") or [0,0]
                 print(f"\n[A/B] status={status} days={ab.get('comparable_days')} settled={ab.get('settled_days')}{flag}")
-                print(f"  Δ mean log growth (B-A): {ab.get('mean_daily_log_growth_diff',0):+.4f}/day 95% CI [{ci[0]:+.4f}, {ci[1]:+.4f}] p(B>A)={ab.get('p_a_better',0):.2%}")
+                # The dict stores mean(A - B) and P(A > B); print those, not their
+                # mirror images. Both labels were flipped here, which read as
+                # "B is worse" whenever B was better.
+                print(f"  Δ mean log growth (A-B): {ab.get('mean_daily_log_growth_diff',0):+.4f}/day 95% CI [{ci[0]:+.4f}, {ci[1]:+.4f}] p(A>B)={ab.get('p_a_better',0):.2%}")
     else:
         spec = parse_variant(args.variant, base)
         res = replay(days, spec)
