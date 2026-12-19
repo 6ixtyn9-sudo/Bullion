@@ -1473,7 +1473,14 @@
       "status": "frozen"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "416c390364fd69beb548": "loss",
+        "5bd7179c4450a0b6df49": "win",
+        "7b4c96b3fb1eeda3782e": "win",
+        "7eea977457b32d91462d": "win",
+        "a8958aafe75da2d81d12": "loss",
+        "f72f7cb5316c311e7562": "loss"
+      },
       "date": "2026-12-19",
       "decision_id": "cfe3a08dcf3b36ba6256",
       "frozen_at": "2026-12-19T15:17:30Z",
@@ -1486,11 +1493,11 @@
           "combined_decimal_odds": 2.0883,
           "effective_decimal_odds": 2.0883,
           "estimated_joint_win_probability": 0.60193921,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
             null,
-            null
+            "loss"
           ],
           "legs": [
             {
@@ -1812,7 +1819,7 @@
               "forecast_id": "a8958aafe75da2d81d12",
               "freeze_age_hours": 1.71,
               "game_id": "401874296",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Tennessee Volunteers",
               "league": "cfb",
               "line": null,
@@ -1835,7 +1842,7 @@
                 "sigma_total": 10.4521,
                 "surface": "empirical_score"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "a8958aafe75da2d81d12",
@@ -1861,7 +1868,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -6.14286,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -1870,30 +1877,30 @@
           "stake_units": 6.14286,
           "ticket_id": "5ed2714841b7de852b44",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.2,
+  "hit_rate": 0.16666666666666666,
   "league": "CFB",
-  "losses": 4,
+  "losses": 5,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 1,
-  "profit_units": -26.285818,
+  "pending_positions": 0,
+  "profit_units": -32.428678,
   "published_positions": 0,
   "pushes": 0,
-  "roi": -0.6926196812067127,
+  "roi": -0.7354415474647539,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.220516,
+  "selected_leg_book_brier": 0.240451,
   "selected_leg_brier_by_market": {
     "moneyline": {
-      "book_brier": 0.195655,
-      "delta": -0.054664,
-      "model_brier": 0.140991,
-      "n": 4
+      "book_brier": 0.232523,
+      "delta": -0.019522,
+      "model_brier": 0.213001,
+      "n": 5
     },
     "spread": {
       "book_brier": 0.250019,
@@ -1908,12 +1915,12 @@
       "n": 1
     }
   },
-  "selected_leg_brier_delta": -0.10023,
-  "selected_leg_games": 5,
-  "selected_leg_model_brier": 0.120285,
-  "selected_leg_n": 7,
-  "settled_positions": 5,
-  "settled_stake_units": 37.951301,
+  "selected_leg_brier_delta": -0.072571,
+  "selected_leg_games": 6,
+  "selected_leg_model_brier": 0.16788,
+  "selected_leg_n": 8,
+  "settled_positions": 6,
+  "settled_stake_units": 44.094161,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 1
 }
