@@ -407,3 +407,31 @@ def test_capability_reports_a_lane_with_no_probe_entry_as_unadmitted(tmp_path):
     assert audit["totals"]["lane_admits"] == []
     assert all(row["can_bet"] == [] for row in audit["rows"])
     assert {row["permission"] for row in audit["rows"]} == {"no_probe_entry"}
+
+
+def test_capability_separates_no_board_from_not_swept():
+    """A lane with no board gains nothing from parser work — a different fact."""
+    from bullion.replay import market_capability_audit
+
+    audit = market_capability_audit(ROOT / "localdata")
+    states = {row["lane"]: row["prop_board"] for row in audit["rows"]}
+    # college lanes advertise no board at all (0 refs across every core-odds record)
+    for lane in ("cfb", "ncaa_m", "ncaa_w"):
+        assert states[lane] == "no_ref_observed", lane
+        row = next(item for item in audit["rows"] if item["lane"] == lane)
+        assert row["prop_board_refs"] == 0 and row["core_odds_records"] > 0
+    # the lanes that do advertise one are recorded as observed-but-unswept, because
+    # the scheduled probe never passes --prop-pages
+    assert states["eng.1"] == "ref_observed_not_swept"
+    assert audit["totals"]["board_records_captured"] == 0
+    assert audit["totals"]["lanes_with_board_ref"] >= 5
+
+
+def test_capability_sees_bet365_quoting_without_the_parser_pricing_it():
+    """The block is in the payload; the parser prices none of it."""
+    from bullion.replay import market_capability_audit
+
+    audit = market_capability_audit(ROOT / "localdata")
+    assert audit["totals"]["lanes_with_betting_odds"] >= 1
+    # ...and no lane's pool contains anything from it
+    assert set(audit["totals"]["prices_in_pool"]) <= {"moneyline", "spread", "total"}

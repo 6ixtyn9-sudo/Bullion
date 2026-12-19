@@ -2516,16 +2516,29 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
     report: Dict[str, Any] = {}
     captured = ""
     boards = 0
+    per_lane_probe: Dict[str, Dict[str, int]] = {}
     if probe_file.exists():
         try:
             report = json.loads(probe_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             report = {}
         captured = str(report.get("captured_utc") or "")
-        for entry in (report.get("leagues") or {}).values():
+        for lane_key, entry in (report.get("leagues") or {}).items():
+            counts = per_lane_probe.setdefault(
+                str(lane_key), {"records": 0, "with_ref": 0, "swept": 0, "betting_odds": 0}
+            )
             for record in ((entry.get("summary") or {}).get("field_presence") or []):
                 core = record.get("core_odds") or {}
+                if not core:
+                    continue
+                counts["records"] += 1
+                if core.get("market_refs"):
+                    counts["with_ref"] += 1
+                if core.get("betting_odds_keys"):
+                    counts["betting_odds"] += 1
                 boards += len(core.get("prop_board") or [])
+                if core.get("prop_board"):
+                    counts["swept"] += 1
 
     rows: List[Dict[str, Any]] = []
     for lane, counts in sorted(legs.items()):
@@ -2536,6 +2549,15 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
             permission = lane_permission(report, league)
             admits = sorted(permission.ticket_markets)
             reason = "research_only: " + permission.reason if permission.research_only else "ok"
+        probe_counts = per_lane_probe.get(lane) or {}
+        if probe_counts.get("swept"):
+            board_state = "swept"
+        elif probe_counts.get("with_ref"):
+            board_state = "ref_observed_not_swept"
+        elif probe_counts.get("records"):
+            board_state = "no_ref_observed"
+        else:
+            board_state = "no_probe_records"
         rows.append(
             {
                 "lane": lane,
@@ -2544,6 +2566,13 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
                 "lane_admits": admits,
                 "can_bet": sorted(set(counts) & set(admits)),
                 "permission": reason,
+                # Is there even a board to parse on this lane? A lane with no ref
+                # gains nothing from parser work, which is a different fact from
+                # "we have not swept it yet".
+                "prop_board": board_state,
+                "prop_board_refs": int(probe_counts.get("with_ref") or 0),
+                "core_odds_records": int(probe_counts.get("records") or 0),
+                "betting_odds_records": int(probe_counts.get("betting_odds") or 0),
             }
         )
     pooled = sorted({market for row in rows for market in row["prices_in_pool"]})
@@ -2558,6 +2587,8 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
             "lane_admits": admittable,
             "board_records_captured": boards,
             "probe_captured_utc": captured,
+            "lanes_with_board_ref": sum(1 for row in rows if row["prop_board_refs"]),
+            "lanes_with_betting_odds": sum(1 for row in rows if row["betting_odds_records"]),
         },
         "answers": {
             "getting_all_prices": False,

@@ -674,16 +674,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.json:
             totals = audit["totals"]
             print("\n[CAPABILITY] three questions that are not the same question")
-            print(f"  {'lane':<16}{'legs':>6}  prices in pool → admitted → bettable")
+            print(f"  {'lane':<16}{'legs':>6}  prices in pool → admitted → bettable   [board]")
             for row in audit["rows"]:
                 prices = ",".join(row["prices_in_pool"]) or "-"
                 admits = ",".join(row["lane_admits"]) or "-"
                 bet = ",".join(row["can_bet"]) or "-"
-                print(f"  {row['lane']:<16}{row['legs']:>6}  {prices}  →  {admits}  →  {bet}")
+                board = f"{row['prop_board']} {row['prop_board_refs']}/{row['core_odds_records']}"
+                print(f"  {row['lane']:<16}{row['legs']:>6}  {prices}  →  {admits}  →  {bet}   [{board}]")
             print(
                 f"  pooled prices: {', '.join(totals['prices_in_pool'])}"
                 f" · admitted: {', '.join(totals['lane_admits']) or '-'}"
                 f" · prop boards captured: {totals['board_records_captured']}"
+                f" · lanes advertising a board: {totals['lanes_with_board_ref']}"
+                f" · lanes quoting Bet 365's block: {totals['lanes_with_betting_odds']}"
                 f" (probe {totals['probe_captured_utc'] or 'none'})"
             )
             print(
