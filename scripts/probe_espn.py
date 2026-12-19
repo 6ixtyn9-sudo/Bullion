@@ -46,6 +46,7 @@ from bullion.espn import (  # noqa: E402
     event_id_from_ref,
     line_number,
     nested,
+    odds_item_census,
     parse_pickcenter,
     canonical_book,
     parse_predictor,
@@ -335,6 +336,16 @@ def _probe_core_odds(
         record["has_open"] = record["has_open"] or "open" in item
         record["has_close"] = record["has_close"] or "close" in item
         record["has_current"] = record["has_current"] or "current" in item
+    # What the feed actually offers, not what the parser already looks for.
+    # Without this the probe can only confirm its own assumptions: a market
+    # family it has never priced (propBets, bettingOdds) leaves "offers" and
+    # "providers" looking exactly the same as a feed that carries nothing.
+    census = odds_item_census(items)
+    record["item_keys"] = census["item_keys"]
+    record["betting_odds_keys"] = census["betting_odds_keys"]
+    record["market_refs"] = census["market_refs"]
+    record["btts_quoted"] = census["btts_quoted"]
+    record["btts_tokens"] = census["btts_tokens"]
     return record
 
 
