@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from bullion.replay import (  # noqa: E402
     ReplaySpec,
     VALID_RANKING_METRICS,
+    card_freeze_sweep,
     card_league_split,
     card_opportunity_cost,
     card_permutation_report,
@@ -264,6 +265,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--autobet-card", choices=["edge", "model", "banker", "all"], default="all", help="autobet card to report")
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
+    parser.add_argument("--freezes", metavar="H,H", help="measure an optional extra freeze slot (hours UTC, e.g. 16.5,17) against the six-freeze day")
     parser.add_argument("--permutations", type=int, metavar="N", help="every ordering, on every pool the card could be given (including the refused legs), with N seeded permutations per pool")
     parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
     parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
@@ -534,6 +536,25 @@ def main(argv: Optional[List[str]] = None) -> int:
                     f"  balance: {cover.get('unique_legs')} legs seen, {cover.get('accounted')} accounted"
                     f" — {'balanced' if cover.get('balanced') else 'NOT balanced'}"
                 )
+                # Two different refusals get called "refused" in this repo. Name the
+                # layers so the admission number and the sizing number cannot be
+                # quoted as if they were the same population.
+                admitted_gates = {"ticketed", "admitted_open_passed", "admitted_never_open"}
+                census_cells = rejects.get("census") or []
+                refused_at_admission = sum(
+                    cell["legs"] for cell in census_cells if cell["gate"] not in admitted_gates
+                )
+                admitted_any = sum(
+                    cell["legs"] for cell in census_cells if cell["gate"] in admitted_gates
+                )
+                dial = dial_census(days)
+                print(
+                    f"  layers: {cover.get('unique_legs')} legs = {refused_at_admission} refused at"
+                    f" admission + {admitted_any} admitted; of the admitted, the sizing dial stamped"
+                    f" {dial.get('staked', {}).get('n')} and refused"
+                    f" {dial.get('refused', {}).get('n')} (graded legs only, so the two do not sum to"
+                    f" the row above)"
+                )
                 print("  could tune:")
                 for cell in rejects.get("census") or []:
                     if cell["legs"]:
@@ -634,6 +655,40 @@ def main(argv: Optional[List[str]] = None) -> int:
                     " unremarkable — and a best-of-N that dies on drop-one-day found the day, not the edge."
                 )
                 print(f"[SWEEP] {sweep.get('low_sample_flag')}")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        return 0
+
+    if args.freezes and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+        or args.permutations is not None
+    ):
+        hours = [float(part) for part in args.freezes.split(",") if part.strip()]
+        sweep = card_freeze_sweep(localdata, hours=hours)
+        report["freezes"] = sweep
+        if not args.json:
+            print("\n[FREEZES] an extra slot between the afternoon and prime freeze, measured as a whole schedule")
+            print(f"  {'slot':<8}{'freezes':>8}{'budget/freeze':>14}{'tickets':>8}{'flat ROI':>10}{'log g/day':>12}{'bank':>9}{'d log g':>10}")
+            for row in sweep["rows"]:
+                slot = "none" if row["pre_evening_hour"] is None else f"{row['pre_evening_hour']:g}"
+                delta = row.get("delta_log_growth")
+                print(
+                    f"  {slot:<8}{row['freezes']:>8}{row['budget_per_freeze']:>13.2%}"
+                    f"{row['tickets']:>8}{row['flat_roi']:>+10.1%}"
+                    f"{row['mean_log_growth_per_day']:>+12.5f}{row['final_bank']:>9.2f}"
+                    f"{('' if delta is None else f'{delta:+.5f}'):>10}"
+                )
+                if row["tickets_at_new_slot"]:
+                    print(
+                        f"           {row['tickets_at_new_slot']} of its tickets sit at the new slot"
+                        f" ({', '.join(row['leagues_at_new_slot'])})"
+                    )
+            print(
+                "  reading: a seventh slot shrinks every stake (25%/6 -> 25%/7), so this is a schedule"
+                " comparison, not a local change. If two plausible slots disagree in sign, the"
+                " measurement cannot pick a slot and n is the reason."
+            )
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0

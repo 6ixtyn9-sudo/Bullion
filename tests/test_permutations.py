@@ -106,3 +106,46 @@ def test_lane_report_can_price_the_admitted_pool_too() -> None:
     assert admitted is not None
     assert admitted["flat_roi"] is not None and admitted["barbell_flat_roi"] is not None
     assert admitted["barbell_flat_roi"] < admitted["flat_roi"]
+
+
+# --- the schedule gap ------------------------------------------------------
+# On 2026-12-19 a Serie A total was observed at 15:55 for a 17:00 kickoff:
+# after the 15:00 freeze, gone by the 18:00 one. A seventh slot makes it
+# reachable; whether that pays is a schedule question, measured not assumed.
+
+from bullion.replay import card_freeze_sweep  # noqa: E402
+
+
+def test_freezes_are_six_by_default_and_seven_when_the_slot_is_opened() -> None:
+    from bullion.replay import _autobet_module
+
+    mod = _autobet_module()
+    assert [name for name, _ in mod.freezes_for(mod.Rule())] == [
+        "midday", "afternoon", "prime", "evening", "night", "late",
+    ]
+    seven = mod.freezes_for(mod.Rule(pre_evening_freeze_hour=16.5))
+    assert seven[2][0] == "pre_evening"
+    assert len(seven) == 7
+    assert mod.Rule(pre_evening_freeze_hour=16.5).freeze_at("pre_evening", "2026-12-19").hour == 16
+
+
+def test_default_schedule_is_untouched() -> None:
+    """The six-freeze day is the production day, byte for byte."""
+    sweep = card_freeze_sweep(ROOT / "localdata", hours=(16.5,))
+    baseline = sweep["rows"][0]
+    assert baseline["pre_evening_hour"] is None
+    assert (baseline["tickets"], baseline["final_bank"]) == pytest.approx(
+        (72, 108.662273), abs=1e-3
+    )
+
+
+def test_extra_slot_is_measured_as_a_whole_schedule() -> None:
+    sweep = card_freeze_sweep(ROOT / "localdata", hours=(16.5,))
+    extra = sweep["rows"][1]
+    assert extra["freezes"] == 7
+    # a seventh slot divides the same daily budget, so every stake shrinks
+    assert extra["budget_per_freeze"] == pytest.approx(0.25 / 7, abs=1e-6)
+    assert extra["budget_per_freeze"] < sweep["rows"][0]["budget_per_freeze"]
+    assert extra["tickets_at_new_slot"] > 0
+    assert "ita.1" in extra["leagues_at_new_slot"]
+    assert extra["delta_bank"] == pytest.approx(extra["final_bank"] - sweep["rows"][0]["final_bank"], abs=0.01)
