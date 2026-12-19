@@ -213,3 +213,76 @@ def test_opportunity_cost_baseline_matches_card_report() -> None:
     card = card_report(ROOT / "localdata")["cards"]["all"]
     assert report["baseline"]["tickets"] == card["tickets"]
     assert report["baseline"]["final_bank"] == pytest.approx(card["final_bank"], abs=1e-6)
+
+
+# --- league split ----------------------------------------------------------
+# The desk claim "days with soccer on the card performed better" is checkable,
+# and the instrument separates the two ways it can be true: the day buckets
+# (an observation) and the counterfactual (the marginal value).
+
+from bullion.replay import card_league_split  # noqa: E402
+from bullion.models import SOCCER_LEAGUES  # noqa: E402
+
+
+def _ticket(legs: list, profit: float, stake: float = 10.0) -> dict:
+    return {"legs": legs, "profit": profit, "stake": stake, "combined": 2.0, "freeze": "10"}
+
+
+def _leg(league: str, price: float, grade: float) -> dict:
+    return {"league": league, "price": price, "grade": grade, "forecast_id": f"{league}-{price}-{grade}"}
+
+
+def test_split_without_a_group_says_so_instead_of_reporting_zero() -> None:
+    out = card_league_split(ROOT / "localdata", [])
+    assert out["verdict"] == "no league group named; nothing to split"
+
+
+def test_split_buckets_days_by_whether_a_ticket_carried_the_group() -> None:
+    soccer_ticket = _ticket([_leg("esp.1", 2.0, 1.0)], 10.0)
+    other_ticket = _ticket([_leg("nba", 1.9, 0.0)], -10.0)
+    record = [
+        {"date": "d1", "cards": {"model": {"tickets": [soccer_ticket, other_ticket]}}, "banks": {}},
+        {"date": "d2", "cards": {"model": {"tickets": [other_ticket]}}, "banks": {}},
+        {"date": "d3", "cards": {"model": {"tickets": [_ticket([_leg("nba", 2.1, 1.0)], 5.0)]}}, "banks": {}},
+    ]
+    with_group, without_group = __import__("bullion.replay", fromlist=["_day_bucket"])._day_bucket(
+        record, frozenset({"esp.1"})
+    )
+    assert [day["date"] for day in with_group] == ["d1"]
+    assert [day["date"] for day in without_group] == ["d2", "d3"]
+    assert with_group[0]["tickets_carrying"] == 1
+    assert with_group[0]["carrying_profit"] == 10.0
+    # a day with no settled ticket is neither arm — unknown is not evidence
+    assert with_group[0]["tickets"] == 2
+
+
+def test_soccer_split_reports_both_arms_and_a_paired_counterfactual() -> None:
+    out = card_league_split(ROOT / "localdata", SOCCER_LEAGUES)
+    assert out["mode"] == "card_split"
+    assert out["summary"]["with_group"]["days"] > 0
+    assert out["summary"]["without_group"]["days"] > 0
+    assert out["verdict"].startswith("observed on")
+    within = out["within_day"]
+    assert within["carrying"]["tickets"] + within["same_day_other"]["tickets"] == out["summary"]["with_group"]["tickets"]
+    cf = out["counterfactual"]
+    assert cf["settled_days"] == len(cf["per_day"])
+    # each figure is rounded to 4dp before it is reported, so the identity holds to that
+    assert cf["delta_profit"] == pytest.approx(cf["with_group_profit"] - cf["without_group_profit"], abs=1e-3)
+    for key, bank in cf["banks"].items():
+        assert bank["without_group"] != bank["with_group"] or key == "edge"
+    legs = out["legs"]
+    assert legs["in_group"]["legs"] > 0 and legs["other"]["legs"] > 0
+    for bucket in (legs["in_group"], legs["other"]):
+        assert bucket["flat_roi"] == pytest.approx(bucket["flat_profit"] / bucket["legs"], abs=1e-5)
+
+
+def test_soccer_split_counterfactual_matches_the_published_banks() -> None:
+    """The 'with group' arm is the card itself, so it has to agree with --card."""
+    out = card_league_split(ROOT / "localdata", SOCCER_LEAGUES)
+    card = card_report(ROOT / "localdata")["cards"]
+    assert out["counterfactual"]["banks"]["model"]["with_group"] == pytest.approx(
+        card["model"]["final_bank"], abs=1e-3
+    )
+    assert out["counterfactual"]["banks"]["banker"]["with_group"] == pytest.approx(
+        card["banker"]["final_bank"], abs=1e-3
+    )
