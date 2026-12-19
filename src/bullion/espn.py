@@ -626,6 +626,72 @@ def _quotes_from_event(
     return quotes, gaps
 
 
+#: Tokens that name both-teams-to-score in any of the provider's spellings.
+BTTS_TOKENS = ("both teams to score", "bothteamstoscore", "both_teams", "btts")
+
+
+def odds_item_census(items: Any) -> Dict[str, Any]:
+    """Every key the core ``/odds`` feed puts on an item, and what that implies.
+
+    The probe used to record only ``offers``/``providers``/``has_open`` and so
+    could not show a market family it was not already looking for — which is how
+    "ESPN does not quote both-teams-to-score" survived as a belief while
+    ``propBets`` sat in the payload. This enumerates instead of assuming: full
+    key set, the sub-keys of any price-surface reference, and any string that
+    names both-teams-to-score in the payload as fetched.
+
+    Prop *type* names live behind a second URL, so they are reported as refs for
+    a later fetch rather than resolved here.
+    """
+    families: set = set()
+    betting_odds_keys: set = set()
+    refs: List[str] = []
+    tokens: set = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        families.update(str(key) for key in item)
+        betting = item.get("bettingOdds")
+        if isinstance(betting, dict):
+            betting_odds_keys.update(str(key) for key in betting)
+        for key in MARKET_REF_KEYS:
+            value = item.get(key)
+            if isinstance(value, dict):
+                ref = value.get("$ref") or value.get("ref") or value.get("href")
+                if isinstance(ref, str):
+                    refs.append(ref)
+            elif isinstance(value, str):
+                refs.append(value)
+        for name, value in _string_leaves(item):
+            haystack = f"{name} {value}".lower()
+            if any(token in haystack for token in BTTS_TOKENS):
+                tokens.add(name)
+    return {
+        "item_keys": sorted(families),
+        "betting_odds_keys": sorted(betting_odds_keys),
+        "market_refs": sorted(set(refs))[:8],
+        "btts_tokens": sorted(tokens),
+        "btts_quoted": bool(tokens),
+    }
+
+
+def _string_leaves(node: Any, depth: int = 4, name: str = "") -> List[Tuple[str, str]]:
+    """``(key, string)`` pairs at or below ``node``, bounded by ``depth``."""
+    if depth <= 0:
+        return []
+    found: List[Tuple[str, str]] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(value, str):
+                found.append((str(key), value))
+            else:
+                found.extend(_string_leaves(value, depth - 1, str(key)))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_string_leaves(value, depth - 1, name))
+    return found
+
+
 def _is_soccer(league_key: str) -> bool:
     return league_key in LEAGUES and LEAGUES[league_key].sport is Sport.SOCCER
 
@@ -861,6 +927,14 @@ def _payload_sha256(entry: Dict[str, Any]) -> str:
 KNOWN_MARKET_KEYS = frozenset(
     {"moneyline", "pointSpread", "total", "overUnder", "drawOdds"}
 )
+#: Keys whose value is a *reference* to a price surface this parser never reads.
+#: The core ``/odds`` feed hangs both of these off an event: ``propBets`` points
+#: at DraftKings' prop board (1,006 entries on one EPL fixture) and ``bettingOdds``
+#: is the Bet 365 item's own market block (Double Chance, Goal Line O/U, First
+#: Goalscorer). Neither is a market the three-market parser can price, and
+#: neither name looks like a price field, so silence about them was an artefact
+#: of the instrument rather than a fact about the feed.
+MARKET_REF_KEYS = frozenset({"propBets", "bettingOdds", "propBetsRef"})
 #: Keys under ``pickcenter``/``odds`` that are not markets.
 NON_MARKET_KEYS = frozenset(
     {
@@ -899,8 +973,17 @@ def _unparsed_market_gaps(
     markets, so ``details``/``link``/``provider`` stay quiet.
     """
     def _priced(node: Any, depth: int = 4) -> bool:
-        """True when a price field sits at or below ``node`` within ``depth``."""
-        if depth <= 0 or not isinstance(node, dict):
+        """True when a price field sits at or below ``node`` within ``depth``.
+
+        Bet 365 prices arrive as ``{"summary": "19/4", "value": 5.75}`` — no
+        ``odds`` key anywhere — so a ``summary``/``value`` pair counts as a price
+        too. ``value`` on its own does not: plenty of non-price dicts carry one.
+        """
+        if not isinstance(node, dict):
+            return False
+        if "value" in node and "summary" in node:
+            return True
+        if depth <= 0:
             return False
         for name, child in node.items():
             if name in ("odds", "moneyLine", "moneyline", "line") and not isinstance(child, dict):
@@ -911,6 +994,16 @@ def _unparsed_market_gaps(
 
     gaps: List["CoverageGap"] = []
     for key, value in entry.items():
+        if key in MARKET_REF_KEYS:
+            gaps.append(
+                CoverageGap(
+                    league_key,
+                    f"pickcenter.market.{key}",
+                    f"price surface referenced but not read ({key})",
+                    game_id,
+                )
+            )
+            continue
         if not isinstance(value, dict) or key in NON_MARKET_KEYS:
             continue
         if key in KNOWN_MARKET_KEYS:

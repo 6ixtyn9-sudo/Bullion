@@ -896,3 +896,80 @@ def test_the_gap_does_not_turn_a_missing_market_into_a_quoted_one():
     assert {quote.market for quote in parsed.quotes} == {"moneyline", "total"}
     assert any(gap.field == "pickcenter.market.bothTeamsToScore" for gap in parsed.gaps)
     assert not any(gap.field.endswith("shape_unrecognised") for gap in parsed.gaps)
+
+
+# --- the surface the probe was blind to ------------------------------------
+# A second look at ESPN's core /odds feed found price surfaces this parser has
+# never read: DraftKings' propBets board (both-teams-to-score lives there) and
+# the Bet 365 item's bettingOdds block (Double Chance, Goal Line O/U, First
+# Goalscorer). The earlier claim that "the feed does not quote BTTS" was an
+# absence in a 12-offer, one-surface artefact — the probe recorded offers and
+# providers but never the item's keys, so it could not show a market family it
+# was not already looking for.
+
+
+def test_a_price_surface_reference_is_named_not_ignored():
+    from bullion.espn import _unparsed_market_gaps
+
+    entry = {
+        "provider": {"name": "DraftKings"},
+        "moneyline": {"home": {"close": {"odds": "-110"}}},
+        "propBets": {"$ref": "https://sports.core.api.espn.com/v2/.../propBets?limit=25"},
+    }
+    gaps = _unparsed_market_gaps(entry, "esp.1", "1")
+    assert [gap.field for gap in gaps] == ["pickcenter.market.propBets"]
+    assert "not read" in gaps[0].reason
+
+
+def test_bet365_value_shaped_prices_are_recognised_as_a_market():
+    from bullion.espn import _unparsed_market_gaps
+
+    entry = {
+        "provider": {"name": "Bet 365"},
+        "moneyline": {"home": {"close": {"odds": "-110"}}},
+        "bettingOdds": {
+            "doubleChance": {"homeAway": {"value": 1.25, "summary": "1/4"}},
+            "goalLine": {"over": {"value": 1.9, "summary": "9/10"}},
+        },
+    }
+    assert [gap.field for gap in _unparsed_market_gaps(entry, "ger.1", "2")] == [
+        "pickcenter.market.bettingOdds"
+    ]
+
+
+def test_the_core_odds_census_names_what_the_parser_cannot_price():
+    from bullion.espn import odds_item_census
+
+    items = [
+        {
+            "provider": {"name": "DraftKings"},
+            "moneyline": {"home": {"close": {"odds": "-110"}}},
+            "propBets": {"$ref": "https://sports.core.api.espn.com/v2/propBets?page=1"},
+        },
+        {
+            "provider": {"name": "Bet 365"},
+            "bettingOdds": {"doubleChance": {"homeAway": {"value": 1.25, "summary": "1/4"}}},
+        },
+    ]
+    census = odds_item_census(items)
+    assert "propBets" in census["item_keys"]
+    assert census["betting_odds_keys"] == ["doubleChance"]
+    assert census["market_refs"] == ["https://sports.core.api.espn.com/v2/propBets?page=1"]
+    # the type names live behind the ref, so absence here is not absence at the book
+    assert census["btts_quoted"] is False
+
+
+@pytest.mark.parametrize(
+    "prop_type", ["Both Teams To Score", "BTTS", "Both Teams to Score - Yes"]
+)
+def test_the_census_sees_btts_when_the_payload_names_it(prop_type):
+    from bullion.espn import odds_item_census
+
+    items = [
+        {
+            "provider": {"name": "DraftKings"},
+            "propBets": {"items": [{"name": prop_type, "odds": {"value": 1.54, "summary": "27/50"}}]},
+        }
+    ]
+    census = odds_item_census(items)
+    assert census["btts_quoted"] is True
