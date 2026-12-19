@@ -57,6 +57,7 @@ VALID_KEYS = {
     "max_odds",
     "ranking_metric",
     "max_claimed_edge",
+    "min_claimed_edge",
     "edge_flag_threshold",
     "forbid_alt_line_reuse",
     "forbid_opposing",
