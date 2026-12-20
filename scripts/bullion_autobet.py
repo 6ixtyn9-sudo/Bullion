@@ -105,6 +105,13 @@ AUTOBET_STARTING_BANK = PAPER_BANK_UNITS
 class Rule:
     # class-level defaults so argparse can read Rule.min_ev etc without an instance
     min_ev: float = 0.02
+    #: MODEL's own EV floor. 0.0 means "no floor": MODEL only orders legs, so a
+    #: late freeze with nothing but negative-EV games still produces a ticket.
+    #: On 2026-12-19 the night card took a cfb spread the model rated -28%, the
+    #: last of twelve games, because ``max_per_league`` left it the only other one.
+    #: Off by default so the ledger stays comparable across the freeze; ``--facets``
+    #: reports what turning it on would have done to every card.
+    model_min_ev: float = 0.0
     edge_prior_sd: float = 4.0
     gain: float = 2.0
     a_min: float = 0.75
@@ -135,8 +142,9 @@ class Rule:
     night_freeze_hour: float = 23.5
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, ranking: Optional[str] = None, ranking_seed: int = 0, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24, pre_evening_freeze_hour: Optional[float] = None, max_legs_per_lane_per_day: Optional[int] = None):
+    def __init__(self, min_ev: float = 0.02, model_min_ev: float = 0.0, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, ranking: Optional[str] = None, ranking_seed: int = 0, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24, pre_evening_freeze_hour: Optional[float] = None, max_legs_per_lane_per_day: Optional[int] = None):
         self.min_ev = min_ev
+        self.model_min_ev = model_min_ev
         self.edge_prior_sd = edge_prior_sd
         self.gain = gain
         self.a_min = a_min
@@ -516,10 +524,37 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
     for leg in legs:
         leg["p_adj"], leg["ev"] = adjusted_value(leg, stats.get((leg["league"], leg["market"])))
     ranking = getattr(rule, "ranking", None)
+    def _vig_metric(leg: dict) -> float:
+        return float(leg["ev"])
+
+    def _model_metric(leg: dict) -> float:
+        if "model_ev" in leg:
+            return float(leg["model_ev"])
+        return float(leg.get("edge") or 0.0) / 100.0
+
+    metric = _vig_metric
     if spec.key == "edge":
         threshold, keep = a * rule.min_ev, (lambda leg: True)
     elif spec.key == "model":
-        threshold, keep = None, (lambda leg: True)
+        # MODEL used to have no floor at all: it ordered legs and never refused
+        # one, so a thin late board was staked regardless of what the model
+        # thought. ``model_min_ev`` at 0 keeps that (the default, and what every
+        # receipt in the vault was built with); above 0 the card refuses a leg
+        # whose model EV is negative, and a freeze with no qualifying leg is a
+        # no bet instead of a ticket.
+        floor = float(getattr(rule, "model_min_ev", 0.0) or 0.0)
+        threshold = a * floor if floor else None
+
+        def keep(leg: dict) -> bool:  # noqa: ARG001  (MODEL refuses nothing here)
+            return True
+
+        # The floor is on the number MODEL ranks on, not on ``ev``: ``ev`` is the
+        # vig-adjusted market value every leg is slightly negative on, so flooring
+        # on it refused the entire card (measured: 63 -> 0 tickets). Before
+        # MODEL_FADE_FROM the ranking is the raw claimed edge in percentage
+        # points, so the floor follows the ranking into that scale rather than
+        # silently meaning "no card" for the first five days.
+        metric = _model_metric
     else:
         threshold, keep = None, (lambda leg: leg["p_market"] >= BANKER_MIN_P)
     if ranking:
@@ -540,12 +575,13 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
         # H-03: single-sided fallback legs have vig and must not drive EDGE/MODEL
         if leg.get("is_fallback") and spec.key in ("edge", "model"):
             continue
-        if not keep(leg) or (threshold is not None and leg["ev"] < threshold):
+        if not keep(leg) or (threshold is not None and metric(leg) < threshold):
             continue
         cur = best_per_game.get(leg["game"])
         if cur is None or rank(leg) < rank(cur):
             best_per_game[leg["game"]] = leg
     ranked = sorted(best_per_game.values(), key=rank)
+    position = {id(leg): i for i, leg in enumerate(ranked)}
     chosen: List[dict] = []
     combined = 1.0
     for leg in ranked:
@@ -580,6 +616,8 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
                 continue
         except Exception:
             pass
+        leg["field_games"] = len(ranked)
+        leg["field_rank"] = position.get(id(leg))
         chosen.append(leg)
         combined *= leg["price"]
     return chosen, combined, [leg for leg in legs if leg.get("ev", -1) > 0]
@@ -667,7 +705,11 @@ def walk_forward(
             lane_cap = getattr(rule, "max_legs_per_lane_per_day", None)
             if lane_cap is not None and lane_cap > 0:
                 open_at = [leg for leg in open_at if lane_used.get(leg["league"], 0) < lane_cap]
-            freezes[freeze] = {"utc": _freeze_label(getattr(rule, _field)), "legs": len(open_at)}
+            freezes[freeze] = {
+                "utc": _freeze_label(getattr(rule, _field)),
+                "legs": len(open_at),
+                "games": len({leg["game"] for leg in open_at}),
+            }
             for spec in CARDS:
                 # generate up to tickets_per_freeze tickets per spec per freeze (bullion diversified)
                 remaining = list(open_at)
@@ -760,6 +802,120 @@ def walk_forward(
         record.append({"date": date, "a": a, "cards": cards, "freezes": freezes, "positive": positive, "pool": len(pool[date]), "stats": stats, "threshold": a * rule.min_ev, "banks": banks_snapshot, "bank_before": dict(banks_snapshot)})
         prior.extend(leg for leg in pool[date] if leg["grade"] is not None)
     return record
+
+
+#: The floor a reader most likely means when asking what MODEL would do with one:
+#: ``min_ev``, the number EDGE already applies to every leg it considers.
+MODEL_FLOOR_CANDIDATE = 0.02
+
+
+def _card_facets(record: List[dict], key: str) -> dict:
+    """Everything the record knows about one card, counted rather than described."""
+    tickets = [t for r in record for t in r["cards"][key]["tickets"]]
+    settled = [t for t in tickets if t["profit"] is not None]
+    legs = [leg for t in settled for leg in t["legs"]]
+    won = sum(1 for leg in legs if leg["grade"] == 1.0)
+    lost = sum(1 for leg in legs if leg["grade"] == 0.0)
+    negative_legs = [leg for leg in legs if (leg.get("model_ev") or 0.0) < 0.0]
+    all_negative = [
+        t
+        for t in settled
+        if t["legs"] and all((leg.get("model_ev") or 0.0) < 0.0 for leg in t["legs"])
+    ]
+    unit_total = sum(t["profit"] for t in settled)
+    narrow = [leg for leg in legs if (leg.get("field_games") or 0) <= 3]
+    fields = sorted(leg["field_games"] for leg in legs if leg.get("field_games"))
+    return {
+        "days": len({r["date"] for r in record if r["cards"][key]["tickets"]}),
+        "tickets": len(tickets),
+        "settled": len(settled),
+        "won_tickets": sum(1 for t in settled if t["profit"] > 0),
+        "units": unit_total,
+        "legs": len(legs),
+        "leg_won": won,
+        "leg_lost": lost,
+        "leg_roi": (
+            sum((leg["price"] - 1.0 if leg["grade"] == 1.0 else -1.0) for leg in legs) / len(legs)
+            if legs
+            else None
+        ),
+        "negative_legs": len(negative_legs),
+        "negative_won": sum(1 for leg in negative_legs if leg["grade"] == 1.0),
+        "negative_lost": sum(1 for leg in negative_legs if leg["grade"] == 0.0),
+        "all_negative_tickets": len(all_negative),
+        "all_negative_units": sum(t["profit"] for t in all_negative),
+        "narrow_legs": len(narrow),
+        "field_median": fields[len(fields) // 2] if fields else None,
+    }
+
+
+def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor: Optional[float] = None) -> str:
+    """Per-card census plus what an EV floor on MODEL would have changed.
+
+    Every number here is recomputable from the same record the card is built
+    from: a leg the model rates negative, a ticket made only of those, a leg
+    chosen when three games were all that was left. The shadow run repeats the
+    walk-forward with the floor on, so "what would it have done" is a
+    measurement rather than an opinion.
+    """
+    floor = MODEL_FLOOR_CANDIDATE if floor is None else float(floor)
+    out: List[str] = []
+    current = float(getattr(rule, "model_min_ev", 0.0) or 0.0)
+    out.append(f"FACETS · MODEL floor in force {current:+.3f} (0 = none)")
+    out.append("")
+    for spec in CARDS:
+        f = _card_facets(record, spec.key)
+        roi = "n/a" if f["leg_roi"] is None else f"{f['leg_roi'] * 100:+.1f}%"
+        out.append(
+            f"{spec.key:<7} {f['days']} days · {f['tickets']} tickets ({f['settled']} settled, "
+            f"{f['won_tickets']} won) · {f['units']:+.3f}u flat"
+        )
+        out.append(
+            f"        {f['legs']} legs · {f['leg_won']}W-{f['leg_lost']}L · leg ROI {roi}"
+        )
+        if f["legs"]:
+            share = f["negative_legs"] / f["legs"]
+            out.append(
+                f"        chosen with model EV < 0: {f['negative_legs']} ({share:.0%}) · "
+                f"{f['negative_won']}W-{f['negative_lost']}L"
+            )
+            out.append(
+                f"        tickets built only from those: {f['all_negative_tickets']} · "
+                f"{f['all_negative_units']:+.3f}u of {f['units']:+.3f}u"
+            )
+            out.append(
+                f"        chosen from a field of <=3 games: {f['narrow_legs']} · "
+                f"median field {f['field_median']} games"
+            )
+    shadow_rule = Rule(**{**{k: getattr(rule, k) for k in _rule_fields()}, "model_min_ev": floor})
+    shadow = walk_forward(pool, shadow_rule)
+    out.append("")
+    out.append(f"WITH MODEL floor {floor:+.3f} (a x {shadow_rule.model_min_ev:.3f})")
+    for spec in CARDS:
+        before = _card_facets(record, spec.key)
+        after = _card_facets(shadow, spec.key)
+        if spec.key != "model" and after["units"] == before["units"] and after["legs"] == before["legs"]:
+            out.append(f"{spec.key:<7} unchanged · {after['tickets']} tickets · {after['units']:+.3f}u")
+            continue
+        out.append(
+            f"{spec.key:<7} {before['tickets']} -> {after['tickets']} tickets · "
+            f"{before['units']:+.3f}u -> {after['units']:+.3f}u "
+            f"({after['units'] - before['units']:+.3f}) · "
+            f"legs {before['legs']} -> {after['legs']} · "
+            f"negative-EV legs {before['negative_legs']} -> {after['negative_legs']}"
+        )
+    return "\n".join(out)
+
+
+def _rule_fields() -> List[str]:
+    """The constructor's keyword names, so a rule can be copied without guessing."""
+    import inspect
+
+    return [
+        name
+        for name in inspect.signature(Rule.__init__).parameters
+        if name != "self"
+    ]
 
 
 PENDING_BADGE = "⏳ PENDING"
@@ -925,9 +1081,24 @@ def main(argv=None) -> None:
     parser.add_argument("--night-freeze-hour", type=float, default=Rule.night_freeze_hour)
     parser.add_argument("--late-freeze-hour", type=int, default=Rule.late_freeze_hour)
     parser.add_argument("--backfill", action="store_true", help="print walk-forward record for every date")
+    parser.add_argument(
+        "--model-min-ev",
+        type=float,
+        default=Rule.model_min_ev,
+        help="MODEL's own EV floor; 0 (default) keeps MODEL ordering-only",
+    )
+    parser.add_argument(
+        "--facets",
+        nargs="?",
+        type=float,
+        const=MODEL_FLOOR_CANDIDATE,
+        default=None,
+        metavar="FLOOR",
+        help="per-card census and a shadow run with MODEL's floor on (default 0.02)",
+    )
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
-    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, proven_lane_legs=args.proven_lane_legs, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour, max_legs_per_lane_per_day=args.lane_cap)
+    rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, proven_lane_legs=args.proven_lane_legs, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour, max_legs_per_lane_per_day=args.lane_cap, model_min_ev=args.model_min_ev)
     localdata = Path(args.localdata)
     pool, _ = load_pool(localdata, rule)
     if not pool:
@@ -955,6 +1126,9 @@ def main(argv=None) -> None:
                 summary += f" · {len(legs)} legs · leg hit {hit*100:.1f}% · leg ROI {roi*100:+.1f}%"
             summary += f" · bank {100+sum(t['profit'] for t in settled):.3f}u"
             print(summary)
+        print()
+    if args.facets is not None:
+        print(facets(record, pool, rule, floor=args.facets))
         print()
     if args.date is not None:
         record = [r for r in record if r["date"] <= args.date]
