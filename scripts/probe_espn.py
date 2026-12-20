@@ -457,6 +457,10 @@ def _probe_core_odds(
                         # The labelled rows, paired into two-sided quotes. This is
                         # what a market looks like; counts only say one exists.
                         "labelled_quotes",
+                        # Where the price sits inside a row: path names, not
+                        # values. A row that carries no price is the difference
+                        # between "not offered" and "offered somewhere else".
+                        "entry_shapes",
                         "btts_present",
                         "btts_count",
                         "btts_sides",
