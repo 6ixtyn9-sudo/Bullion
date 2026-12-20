@@ -44,6 +44,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -893,7 +894,10 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
                 f"median field {f['field_median']} games"
             )
     shadow_rule = Rule(**{**{k: getattr(rule, k) for k in _rule_fields()}, "model_min_ev": floor})
-    shadow = walk_forward(pool, shadow_rule)
+    # The shadow run writes ``model_ev``/``field_games``/``field_rank`` on the legs
+    # it composes, so it must not share them with the card: a census that mutates
+    # the record it describes also makes itself unreadable run to run.
+    shadow = walk_forward(copy.deepcopy(pool), shadow_rule)
     out.append("")
     out.append(f"WITH MODEL floor {floor:+.3f} (a x {shadow_rule.model_min_ev:.3f})")
     for spec in CARDS:
@@ -912,28 +916,18 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
     return "\n".join(out)
 
 
-def write_artifacts(
-    localdata: Path, record: List[dict], pool: Dict[str, List[dict]], rule: Rule, card: str
-) -> List[Path]:
-    """Write the card and, beside it, the facet census for the same record.
+def write_card(localdata: Path, record: List[dict], card: str) -> Path:
+    """Write the card, and only the card.
 
-    The census rides with the card because the daily tick rewrites both: every
-    tick leaves a facet record behind instead of a report somebody has to
-    remember to run. It is named ``facets_<date>.txt`` rather than
-    ``auto_ticket_*`` on purpose — that pattern is a receipt, and a diagnostic
-    is not one.
+    A census file lived here for one afternoon and was removed: rewritten on every
+    tick it was bloat in the commit stream, and the numbers it carried are one
+    command away in ``--facets``. Nothing needs them at 13 dispatches a day.
     """
     directory = localdata / TICKET_DIR
     directory.mkdir(parents=True, exist_ok=True)
-    day = record[-1]["date"]
-    written = []
-    card_path = directory / f"auto_ticket_{day}.txt"
-    card_path.write_text(card, encoding="utf-8")
-    written.append(card_path)
-    census_path = directory / f"facets_{day}.txt"
-    census_path.write_text(facets(record, pool, rule) + "\n", encoding="utf-8")
-    written.append(census_path)
-    return written
+    path = directory / f"auto_ticket_{record[-1]['date']}.txt"
+    path.write_text(card, encoding="utf-8")
+    return path
 
 
 def _rule_fields() -> List[str]:
@@ -1158,6 +1152,8 @@ def main(argv=None) -> None:
         print()
     if args.facets is not None:
         print(facets(record, pool, rule, floor=args.facets))
+        if not args.write:
+            return
         print()
     if args.date is not None:
         record = [r for r in record if r["date"] <= args.date]
@@ -1169,8 +1165,7 @@ def main(argv=None) -> None:
     if args.write:
         if os.environ.get("ALLOW_BULLION_WRITES") != "true" and os.environ.get("ALLOW_MAGOLIDE_WRITES") != "true":
             sys.exit("refusing to write: set ALLOW_BULLION_WRITES=true (or ALLOW_MAGOLIDE_WRITES=true)")
-        for path in write_artifacts(localdata, record, pool, rule, card):
-            print(f"wrote {path}")
+        print(f"wrote {write_card(localdata, record, card)}")
 
 
 if __name__ == "__main__":
