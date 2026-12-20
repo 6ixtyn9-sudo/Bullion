@@ -15,7 +15,8 @@ pre-kickoff named-book coverage.
 from __future__ import annotations
 
 import math
-from typing import List, Sequence, Tuple
+import re
+from typing import List, Optional, Sequence, Tuple
 
 from ..models import BookQuote, Forecast, Game
 from . import (
@@ -29,6 +30,7 @@ from . import (
     model_fit_params,
     poisson_pmf,
     quoted_lines,
+    quoted_selections,
     rates_for,
 )
 
@@ -156,6 +158,158 @@ def _handicap_probs(matrix: List[List[float]], line: float) -> Tuple[float, floa
     return home, away, push
 
 
+def _scoreline(text: str) -> Optional[Tuple[int, int]]:
+    """``"2-1"`` -> ``(2, 1)``; anything else -> ``None``. Never guesses."""
+    match = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(text or ""))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def _team_total_probs(
+    matrix: List[List[float]], side: str, line: float
+) -> Tuple[float, float, float]:
+    """``(over, push, under)`` for one team's goals against a line."""
+    goals = range(len(matrix))
+    scored = (lambda h, a: h) if side == "home" else (lambda h, a: a)
+    over = sum(matrix[h][a] for h in goals for a in goals if scored(h, a) > line)
+    level = (
+        sum(matrix[h][a] for h in goals for a in goals if scored(h, a) == line)
+        if float(line).is_integer()
+        else 0.0
+    )
+    under = sum(matrix[h][a] for h in goals for a in goals if scored(h, a) < line)
+    return over, level, under
+
+
+def derived_markets(
+    game: Game,
+    matrix: List[List[float]],
+    quotes: Sequence[BookQuote],
+    expected_total: float,
+) -> List[Forecast]:
+    """Every market the score matrix already determines, priced from it.
+
+    Ten markets settle on the scoreline, and ``matrix`` is the entire joint
+    distribution of it: btts, double chance, draw-no-bet, odd/even, correct score,
+    team totals and asian handicaps cost no new data and no new model — only
+    arithmetic nobody had written. Three markets were priced and the book quotes
+    sixty, which is the gap this closes.
+
+    Selections match ``tickets.resolve_outcome`` exactly, so a price that could
+    never settle is never minted: quarter-line handicaps are skipped because the
+    grader returns ``None`` for them, and correct score is priced only where a
+    scoreline was actually quoted.
+
+    ``home``/``draw``/``away`` are re-derived here rather than passed, so a
+    double-chance price can never disagree with the 1X2 it is built from.
+    """
+    forecasts: List[Forecast] = []
+    goals = range(len(matrix))
+    home, draw, away = _one_x_two(matrix)
+    common = dict(
+        game_id=game.game_id,
+        league=game.league,
+        scheduled_utc=game.scheduled_utc,
+        home_name=game.home_name,
+        away_name=game.away_name,
+        source=SOURCE,
+    )
+
+    home_zero = sum(matrix[0][a] for a in goals)
+    away_zero = sum(matrix[h][0] for h in goals)
+    btts = {
+        "yes": min(max(1.0 - home_zero - away_zero + matrix[0][0], 0.0), 1.0),
+    }
+    btts["no"] = 1.0 - btts["yes"]
+    forecasts.extend(
+        Forecast(**common, market="btts", selection=selection, raw_probability=probability,
+                 alternative_probabilities=btts, expected_total=round(expected_total, 4))
+        for selection, probability in btts.items()
+    )
+
+    double_chance = {
+        "home_draw": home + draw,
+        "draw_away": draw + away,
+        "home_away": home + away,
+    }
+    forecasts.extend(
+        Forecast(**common, market="double_chance", selection=selection,
+                 raw_probability=probability, alternative_probabilities=double_chance)
+        for selection, probability in double_chance.items()
+    )
+
+    # Draw-no-bet returns the stake on a level game, so its probability is
+    # conditional on a winner and the push is the draw itself.
+    decisive = home + away
+    if decisive > 0:
+        dnb = {"home": home / decisive, "away": away / decisive}
+        forecasts.extend(
+            Forecast(**common, market="draw_no_bet", selection=selection,
+                     raw_probability=probability, push_probability=draw,
+                     alternative_probabilities=dnb)
+            for selection, probability in dnb.items()
+        )
+
+    odd = sum(matrix[h][a] for h in goals for a in goals if (h + a) % 2)
+    odd_even = {"odd": odd, "even": max(1.0 - odd, 0.0)}
+    forecasts.extend(
+        Forecast(**common, market="odd_even", selection=selection,
+                 raw_probability=probability, alternative_probabilities=odd_even)
+        for selection, probability in odd_even.items()
+    )
+
+    for selection in quoted_selections(quotes, "correct_score"):
+        pair = _scoreline(selection)
+        if pair is None:
+            continue
+        h, a = pair
+        if h >= len(matrix) or a >= len(matrix):
+            continue
+        forecasts.append(
+            Forecast(**common, market="correct_score", selection=selection,
+                     raw_probability=matrix[h][a], expected_total=round(expected_total, 4))
+        )
+
+    for line in quoted_lines(quotes, "team_total"):
+        # Only the sides the book actually offered are priced: a team total the
+        # feed never quoted is not a market we know the shape of.
+        for selection in quoted_selections(quotes, "team_total", line):
+            side, _, direction = selection.partition("_")
+            if side not in ("home", "away") or direction not in ("over", "under"):
+                continue
+            over, level, under = _team_total_probs(matrix, side, line)
+            probability = conditional_win(
+                over if direction == "over" else under, level
+            )
+            forecasts.append(
+                Forecast(**common, market="team_total", selection=selection, line=line,
+                         raw_probability=probability, push_probability=level,
+                         alternative_probabilities={selection: probability})
+            )
+
+    for line in quoted_lines(quotes, "asian_handicap"):
+        # A quarter line splits the stake across two lines; the grader returns
+        # None for it, so pricing one would mint a leg that can never settle.
+        if int(round(float(line) * 4)) % 2 != 0:
+            continue
+        home_cover, away_cover, push = _handicap_probs(matrix, line)
+        pair = {
+            "home": conditional_win(home_cover, push),
+            "away": conditional_win(away_cover, push),
+        }
+        for selection in quoted_selections(quotes, "asian_handicap", line):
+            if selection not in pair:
+                continue
+            forecasts.append(
+                Forecast(**common, market="asian_handicap", selection=selection, line=line,
+                         raw_probability=pair[selection], push_probability=push,
+                         alternative_probabilities=pair)
+            )
+
+    return forecasts
+
+
 def forecast(
     game: Game,
     quotes: Sequence[BookQuote],
@@ -259,5 +413,6 @@ def forecast(
                     expected_margin=round(expected_margin, 4),
                 )
             )
+    forecasts.extend(derived_markets(game, matrix, quotes, expected_total))
     attach_fit_params(forecasts, fit_params)
     return forecasts

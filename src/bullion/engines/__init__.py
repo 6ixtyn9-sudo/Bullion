@@ -66,6 +66,29 @@ def quoted_lines(quotes: Sequence, market: str) -> List[float]:
     )
 
 
+def quoted_selections(quotes: Sequence, market: str, line: float = None) -> List[str]:
+    """Distinct pre-match selections quoted for a line-less market.
+
+    Correct score forces this: the selection *is* the scoreline and there is no
+    line to key off, so the quoted selections are the only statement of which
+    scorelines the book is offering.
+    """
+    seen = set()
+    for quote in quotes:
+        if getattr(quote, "market", None) != market or not getattr(quote, "pre_match", False):
+            continue
+        if line is not None and (
+            getattr(quote, "line", None) is None
+            or abs(float(getattr(quote, "line")) - float(line)) > 1e-9
+        ):
+            continue
+        # A quote carries its selections as priced sides, not as one selection.
+        for selection in (getattr(quote, "side_prices", None) or {}):
+            if isinstance(selection, str) and selection.strip():
+                seen.add(selection.strip())
+    return sorted(seen)
+
+
 def poisson_pmf(lam: float, k: int) -> float:
     if lam <= 0:
         return 1.0 if k == 0 else 0.0
