@@ -92,7 +92,7 @@ concurrency:
 jobs:
   daily:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -138,7 +138,7 @@ jobs:
         # prints the verdict per lane either way, and the timeout stops a hung
         # capture from eating the job budget.
         id: probe
-        timeout-minutes: 6
+        timeout-minutes: 25
         continue-on-error: true
         env:
           FORCE: ${{ github.event.client_payload.force_probe || inputs.force_probe }}
@@ -147,9 +147,9 @@ jobs:
           set -u
           if [ "${FORCE:-}" = "true" ]; then
             echo "[probe] forced capture via workflow input"
-            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 3
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 200
           else
-            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 3 --refresh-if-stale 30
+            python3 scripts/probe_espn.py --days-ahead "${DAYS_AHEAD:-5}" --prop-pages 200 --refresh-if-stale 30
           fi
 
       - name: Probe evidence status
