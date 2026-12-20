@@ -320,3 +320,62 @@ def test_the_shapes_survive_into_the_artefact(probe):
     assert shapes
     assert any("current.value:float" in shape["paths"] for shape in shapes)
     assert any(shape["type_id"] == "" or shape["type"] for shape in shapes)
+
+
+# --- a sweep merges across pages, not just the last one --------------------
+
+def _sweep_page(page_count, items):
+    """A page payload for the multi-page tests below.
+
+    Named apart from the module's own ``_board_page()`` on purpose: shadowing it
+    silently broke five unrelated tests by handing them the wrong signature.
+    """
+    return {"pageCount": page_count, "items": items}
+
+
+def test_a_shape_on_page_one_survives_a_two_hundred_page_sweep():
+    """esp.1 surfaces BTTS inside page 3 of 8-10; the last page is not where it lives.
+
+    A per-page variable carried out of the fetch loop describes only the final
+    page read, so a 200-page sweep would have recorded the shape of whatever the
+    board's tail happens to sell — the one place BTTS is never found.
+    """
+    from bullion.espn import prop_board_sweep
+
+    pages = {
+        "board?page=0": _sweep_page(3, [
+            {"type": {"id": "152", "name": "Both Teams To Score"}, "side": None, "prices": []},
+        ]),
+        "board?page=1": _sweep_page(3, [
+            {"type": {"id": "171", "name": "Total Corners"}, "current": {"value": 1.71}},
+        ]),
+        "board?page=2": _sweep_page(3, [
+            {"type": {"id": "184", "name": "Team Total Goals"}, "current": {"odds": "1.80"}},
+        ]),
+    }
+    census = prop_board_sweep(lambda url: pages[url], "board", max_pages=200)
+    assert census["pages_fetched"] == 3
+    names = [shape["type"] for shape in census["entry_shapes"]]
+    assert names[0] == "Both Teams To Score", names
+    assert "Team Total Goals" in names
+
+
+def test_labelled_quotes_from_an_early_page_are_not_dropped():
+    from bullion.espn import prop_board_sweep
+
+    pages = {
+        "board?page=0": _sweep_page(2, [
+            {"type": {"id": "171", "name": "Total Corners"}, "side": "over", "target": 9.5,
+             "current": {"value": 1.71}},
+            {"type": {"id": "171", "name": "Total Corners"}, "side": "under", "target": 9.5,
+             "current": {"value": 2.10}},
+        ]),
+        "board?page=1": _sweep_page(2, [
+            {"type": {"id": "184", "name": "Team Total Goals"}, "side": "over", "target": 2.5,
+             "current": {"value": 2.40}},
+        ]),
+    }
+    census = prop_board_sweep(lambda url: pages[url], "board", max_pages=2)
+    families = {row["family"] for row in census["labelled_quotes"]}
+    assert "corners" in families, families
+    assert len(census["labelled_quotes"]) >= 1

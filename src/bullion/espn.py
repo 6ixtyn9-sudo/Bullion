@@ -1067,6 +1067,13 @@ def prop_board_sweep(
     seen_ids: Dict[str, str] = {}
     merged_samples: Dict[str, List[Dict[str, Any]]] = {}
     seen_quotes: set = set()
+    # Shapes and quotes merge ACROSS pages, not per page: with 200 pages the
+    # last page read is not the page a market lives on, and a per-page variable
+    # carried out of the loop describes only the final page. Measured on the
+    # 2026-12-20 capture: esp.1 surfaces BTTS inside page 3 of 8-10, so a sweep
+    # that kept the last page's rows would have reported another market's shape.
+    shapes: List[Dict[str, Any]] = []
+    quotes: List[Dict[str, Any]] = []
     btts: List[Dict[str, Any]] = []
     # The board's own paging key, read from the ref rather than assumed: the live
     # feed answers ``page=N`` and ignores ``pageSize``/``limit`` (25 per page,
@@ -1096,8 +1103,8 @@ def prop_board_sweep(
         seen_ids.update(page_census["type_ids"])
         # Keep the prices, not only the counts: two rows per type is the shape of
         # a Yes/No pair, and the response is gone the moment this returns.
-        page_shapes = page_census.get("entry_shapes") or []
-        page_quotes = page_census.get("labelled_quotes") or []
+        shapes.extend(page_census.get("entry_shapes") or [])
+        quotes.extend(page_census.get("labelled_quotes") or [])
         for name, rows in (page_census.get("type_samples") or {}).items():
             kept = merged_samples.setdefault(name, [])
             for row in rows:
@@ -1115,14 +1122,14 @@ def prop_board_sweep(
     census["types"] = dict(sorted(seen_types.items()))
     census["type_ids"] = seen_ids
     census["type_samples"] = {k: v for k, v in sorted(merged_samples.items()) if v}
-    for shape in page_shapes:
+    for shape in shapes:
         if len(census["entry_shapes"]) >= 6:
             break
         if shape not in census["entry_shapes"]:
             census["entry_shapes"].append(shape)
     # Quotes merged across pages, keyed by (family, type, line, side-set) so a
     # page that repeats a row does not inflate the count.
-    for quote in page_quotes:
+    for quote in quotes:
         key = (quote["family"], quote["type_id"], quote["line"], tuple(sorted(quote["sides"])))
         if key not in seen_quotes and len(census["labelled_quotes"]) < 60:
             seen_quotes.add(key)
