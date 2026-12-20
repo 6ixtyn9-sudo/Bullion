@@ -3340,11 +3340,36 @@ def _grade_count_summary(counts: Dict[str, int], suffixes: Dict[str, str]) -> st
     return " / ".join(parts)
 
 
+def pick_line(line: Any, market: str, selection: str) -> Optional[float]:
+    """The handicap as the picked side actually carries it.
+
+    A stored spread line is home-oriented: :func:`resolve_outcome` grades
+    ``home + line - away``, and :func:`bullion.espn._spread_line` builds it that
+    way (home's number, or the away number negated). So ``-7.5`` on a game with a
+    home favourite is the *home* handicap, and the away side of it is ``+7.5``.
+
+    Printing the stored line beside the away side reads as the opposite bet. On
+    2026-12-19 the card showed ``SPREAD -7.5 AWAY`` for Miami vs Texas Tech, a
+    pick that needed Texas Tech to lose by seven or fewer; anyone checking the
+    score read it as a loss, because as printed it says the away team must win by
+    eight. The grade was right; only the number beside the pick was wrong.
+    """
+    if line is None or isinstance(line, bool) or not isinstance(line, (int, float)):
+        return None
+    if market in {"spread", "asian_handicap"} and str(selection) == "away":
+        # ``-0.0`` prints as "-0": a pick'em line is level for both sides.
+        return 0.0 if float(line) == 0.0 else -float(line)
+    if market in {"spread", "asian_handicap", "total"}:
+        return float(line)
+    return None
+
+
 def _selection_label(row: Dict[str, Any]) -> str:
     market = str(row.get("market") or "?").replace("_", " ").upper()
-    selection = str(row.get("selection") or "?").upper()
-    line = row.get("line")
-    line_text = "" if not isinstance(line, (int, float)) or isinstance(line, bool) else f" {float(line):g}"
+    raw_selection = str(row.get("selection") or "")
+    selection = (raw_selection or "?").upper()
+    line = pick_line(row.get("line"), str(row.get("market") or ""), raw_selection)
+    line_text = "" if line is None else f" {line:+g}"
     return f"{market}{line_text} -> {selection}"
 
 

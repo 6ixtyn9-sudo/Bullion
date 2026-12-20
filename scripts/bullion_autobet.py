@@ -58,7 +58,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from bullion.calibration import devig_probability  # noqa: E402
 from bullion.replay import load_evidence  # noqa: E402
-from bullion.tickets import PAPER_BANK_UNITS  # noqa: E402  (existing machinery, no new module)
+from bullion.tickets import PAPER_BANK_UNITS, pick_line  # noqa: E402  (existing machinery, no new module)
 
 TICKET_DIR = "bullion"
 _VERDICT_Z = 3.0
@@ -242,14 +242,13 @@ def model_value(leg: dict, stat: Optional[CellStat]) -> float:
 
 
 def _pick_line(line: Any, market: str, selection: str) -> Optional[float]:
-    if market not in {"spread", "total"}:
-        return None
-    if line is None:
-        return None
-    try:
-        return float(line)
-    except (TypeError, ValueError):
-        return None
+    """The handicap the picked side carries, from the one place that knows.
+
+    The stored line is home-oriented, so an away spread pick prints its mirror
+    (``+7.5``, not ``-7.5``). Delegating keeps the card and the rendered ticket
+    from disagreeing about the same convention again.
+    """
+    return pick_line(line, market, selection)
 
 
 #: Every reason a leg can fail to reach the card, named at the layer that
