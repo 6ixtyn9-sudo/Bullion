@@ -1069,6 +1069,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         report["parity"] = parity
         if not args.json:
             print(f"\n[PARITY] checked={parity['checked']} matched={parity['matched']} mismatched={parity['mismatched']} vacuous={parity['vacuous']}")
+            if parity.get("reordered"):
+                print(
+                    f"  {parity['reordered']} receipt(s) matched only once position order was "
+                    "ignored: the writer publishes money-first, the rebuild ranks by edge. "
+                    "Same positions, same prices — a presentation difference, not a price one."
+                )
             for d in parity.get("declined", []):
                 print(f"  DECLINED {d['date']} {d['lane']}: {d['reason']}"
                       f" (a rebuild would have made {d['rebuild_would_have']} position(s);"
