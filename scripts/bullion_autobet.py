@@ -67,6 +67,11 @@ from bullion.replay import load_evidence  # noqa: E402
 from bullion.tickets import PAPER_BANK_UNITS, pick_line  # noqa: E402  (existing machinery, no new module)
 
 TICKET_DIR = "bullion"
+
+#: The European boards. Everything else in the vault is North American, so the
+#: split is worth counting: a soccer-heavy card means a soccer-heavy slate, and a
+#: reader deserves to see which of the two they are looking at.
+SOCCER_LEAGUES = frozenset({"eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "uefa.champions", "uefa.europa"})
 _VERDICT_Z = 3.0
 _OUTCOME_SD_PP = 50.0
 _MIN_CELL_LEGS = 10
@@ -831,7 +836,14 @@ def _card_facets(record: List[dict], key: str) -> dict:
     unit_total = sum(t["profit"] for t in settled)
     narrow = [leg for leg in legs if (leg.get("field_games") or 0) <= 3]
     fields = sorted(leg["field_games"] for leg in legs if leg.get("field_games"))
+    by_league = defaultdict(int)
+    for leg in legs:
+        by_league[leg["league"]] += 1
+    soccer = sum(n for lg, n in by_league.items() if lg in SOCCER_LEAGUES)
     return {
+        "leagues": dict(sorted(by_league.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "soccer_legs": soccer,
+        "soccer_share": (soccer / len(legs)) if legs else None,
         "days": len({r["date"] for r in record if r["cards"][key]["tickets"]}),
         "tickets": len(tickets),
         "settled": len(settled),
@@ -873,6 +885,14 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
         f"FACETS · {span} · MODEL floor in force {current:+.3f} (0 = none) · "
         f"composed {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
     )
+    offered = [leg for d in dates for leg in pool.get(d, [])]
+    offered_soccer = sum(1 for leg in offered if leg["league"] in SOCCER_LEAGUES)
+    out.append(
+        f"SLATE   pool {len(offered)} legs over {len(dates)} dates · soccer {offered_soccer} "
+        f"({offered_soccer / len(offered) * 100 if offered else 0:.0f}%) · "
+        f"{sum(1 for d in dates if any(leg['league'] in SOCCER_LEAGUES for leg in pool.get(d, [])))} "
+        f"of {len(dates)} dates offered any"
+    )
     out.append("")
     for spec in CARDS:
         f = _card_facets(record, spec.key)
@@ -884,6 +904,12 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
         out.append(
             f"        {f['legs']} legs · {f['leg_won']}W-{f['leg_lost']}L · leg ROI {roi}"
         )
+        if f["legs"]:
+            mix = " ".join(f"{lg}:{n}" for lg, n in f["leagues"].items())
+            out.append(
+                f"        leagues {mix} · soccer {f['soccer_legs']} of {f['legs']} "
+                f"({f['soccer_share'] * 100:.0f}%)"
+            )
         if f["legs"]:
             share = f["negative_legs"] / f["legs"]
             out.append(
