@@ -147,3 +147,53 @@ def test_a_rule_can_be_copied_from_its_own_fields():
     assert "model_min_ev" in fields
     rule = m.Rule(**{name: getattr(m.Rule(), name) for name in fields})
     assert rule.model_min_ev == m.Rule.model_min_ev
+
+
+def test_every_tick_leaves_a_facet_census_beside_the_card(tmp_path):
+    """The census is written with the card, so no tick can skip it."""
+    m = _autobet()
+    rule = _rule(m, max_per_league=1, model_min_ev=0.0)
+    legs = [
+        _leg("2026-12-19", game="a", p=0.55, p_market=0.50),
+        _leg("2026-12-19", game="b", p=0.30, p_market=0.50, league="cfb"),
+    ]
+    chosen, combined, _ = m.compose(list(legs), {}, rule, m.CARDS[1])
+    for leg in chosen:
+        leg["grade"] = 1.0
+    record = [{
+        "date": "2026-12-19",
+        "pool": 2,
+        "cards": {
+            "edge": {"tickets": []},
+            "model": {"tickets": [{"freeze": "night", "legs": chosen, "combined": combined,
+                                   "profit": 0.5}]},
+            "banker": {"tickets": []},
+        },
+        "freezes": {},
+    }]
+    written = m.write_artifacts(tmp_path, record, {"2026-12-19": legs}, rule, "CARD\n")
+
+    names = sorted(path.name for path in written)
+    assert names == ["auto_ticket_2026-12-19.txt", "facets_2026-12-19.txt"]
+    census = (tmp_path / "bullion" / "facets_2026-12-19.txt").read_text()
+    assert "2026-12-09.." not in census  # one date here, not the vault's span
+    assert "1 dates" in census
+    assert "11 of" not in census
+
+
+def test_the_census_is_not_a_receipt(tmp_path):
+    """``auto_ticket_*`` is append-only and guarded; a diagnostic must not be."""
+    import re
+
+    m = _autobet()
+    rule = _rule(m)
+    written = m.write_artifacts(
+        tmp_path, [{"date": "2026-12-19", "pool": 0,
+                   "cards": {k: {"tickets": []} for k in ("edge", "model", "banker")},
+                   "freezes": {}}],
+        {}, rule, "CARD\n",
+    )
+    guarded = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.(json|txt)$")
+    for path in written:
+        rel = f"localdata/bullion/{path.name}"
+        assert bool(guarded.match(rel)) is path.name.startswith("auto_ticket_")

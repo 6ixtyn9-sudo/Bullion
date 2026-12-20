@@ -861,14 +861,19 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
     floor = MODEL_FLOOR_CANDIDATE if floor is None else float(floor)
     out: List[str] = []
     current = float(getattr(rule, "model_min_ev", 0.0) or 0.0)
-    out.append(f"FACETS · MODEL floor in force {current:+.3f} (0 = none)")
+    dates = [r["date"] for r in record]
+    span = f"{dates[0]}..{dates[-1]} ({len(dates)} dates)" if dates else "no dates"
+    out.append(
+        f"FACETS · {span} · MODEL floor in force {current:+.3f} (0 = none) · "
+        f"composed {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+    )
     out.append("")
     for spec in CARDS:
         f = _card_facets(record, spec.key)
         roi = "n/a" if f["leg_roi"] is None else f"{f['leg_roi'] * 100:+.1f}%"
         out.append(
-            f"{spec.key:<7} {f['days']} days · {f['tickets']} tickets ({f['settled']} settled, "
-            f"{f['won_tickets']} won) · {f['units']:+.3f}u flat"
+            f"{spec.key:<7} {f['days']} of {len(record)} dates staked · {f['tickets']} tickets "
+            f"({f['settled']} settled, {f['won_tickets']} won) · {f['units']:+.3f}u flat"
         )
         out.append(
             f"        {f['legs']} legs · {f['leg_won']}W-{f['leg_lost']}L · leg ROI {roi}"
@@ -905,6 +910,30 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
             f"negative-EV legs {before['negative_legs']} -> {after['negative_legs']}"
         )
     return "\n".join(out)
+
+
+def write_artifacts(
+    localdata: Path, record: List[dict], pool: Dict[str, List[dict]], rule: Rule, card: str
+) -> List[Path]:
+    """Write the card and, beside it, the facet census for the same record.
+
+    The census rides with the card because the daily tick rewrites both: every
+    tick leaves a facet record behind instead of a report somebody has to
+    remember to run. It is named ``facets_<date>.txt`` rather than
+    ``auto_ticket_*`` on purpose — that pattern is a receipt, and a diagnostic
+    is not one.
+    """
+    directory = localdata / TICKET_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    day = record[-1]["date"]
+    written = []
+    card_path = directory / f"auto_ticket_{day}.txt"
+    card_path.write_text(card, encoding="utf-8")
+    written.append(card_path)
+    census_path = directory / f"facets_{day}.txt"
+    census_path.write_text(facets(record, pool, rule) + "\n", encoding="utf-8")
+    written.append(census_path)
+    return written
 
 
 def _rule_fields() -> List[str]:
@@ -1140,10 +1169,8 @@ def main(argv=None) -> None:
     if args.write:
         if os.environ.get("ALLOW_BULLION_WRITES") != "true" and os.environ.get("ALLOW_MAGOLIDE_WRITES") != "true":
             sys.exit("refusing to write: set ALLOW_BULLION_WRITES=true (or ALLOW_MAGOLIDE_WRITES=true)")
-        target = localdata / TICKET_DIR / f"auto_ticket_{record[-1]['date']}.txt"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(card, encoding="utf-8")
-        print(f"wrote {target}")
+        for path in write_artifacts(localdata, record, pool, rule, card):
+            print(f"wrote {path}")
 
 
 if __name__ == "__main__":
