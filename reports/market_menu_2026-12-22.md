@@ -107,6 +107,12 @@ B costs a parser; C costs a model assumption; D costs a model.**
 
 ## Proposed sequencing
 
+- **20 Dec (done)** — parity comparator canonicalised. Every tick from 12:16Z had
+  been red on `MISMATCH 2026-12-20 nhl`, which was the same three positions at the
+  same prices in a different order: the writer publishes money-first, the rebuild
+  ranks by edge. Receipts are write-once, so the comparison moved, not the data.
+  The fix keeps the disagreement visible as a counted `reordered` rather than
+  passing it silently.
 - **Tonight (22:15Z)** — deep capture. Measurement only; it decides whether A is
   even worth spending on.
 - **21 Dec** — parser in **quarantine**: write parsed families into a receipt field

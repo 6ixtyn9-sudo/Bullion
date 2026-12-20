@@ -551,8 +551,26 @@ def _receipt_signature(receipt: Dict[str, Any]) -> List[Tuple[str, ...]]:
     return signatures
 
 
+def _order_free(signatures: Sequence[Tuple[str, ...]]) -> List[Tuple[str, ...]]:
+    """The same positions at the same prices, in whatever order they were presented.
+
+    Parity's claim is that a receipt can be rebuilt, not that it was written in
+    the order the rebuild happens to choose. Two conventions disagree about that
+    order by design: the writer publishes money positions first (the order a
+    reader sees stakes), while ``select_tickets`` re-ranks by calibrated edge.
+    Ties in edge let them coincide for months; the first three-position freeze
+    where they did not turned every tick red on a card that was correct
+    (2026-12-20 nhl, same three positions, same prices, different order).
+
+    A receipt is write-once and already frozen, so the comparison is what moves.
+    Content is still compared exactly: a changed price, a swapped leg or a
+    dropped position all survive sorting and still fail.
+    """
+    return sorted(signatures)
+
+
 def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
-    checked = matched = 0
+    checked = matched = reordered = 0
     declined: List[Dict[str, Any]] = []
     mismatches: List[Dict[str, Any]] = []
     for day in days:
@@ -589,6 +607,12 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
         ]
         if expected == actual:
             matched += 1
+        elif _order_free(expected) == _order_free(actual):
+            # Same card, different presentation order. Passing silently would hide
+            # that the two conventions disagree, which is worth knowing every time
+            # it happens; failing would call a correct card broken.
+            reordered += 1
+            matched += 1
         else:
             mismatches.append(
                 {"date": day.date, "lane": day.lane, "expected": expected, "rebuilt": actual}
@@ -596,6 +620,7 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
     return {
         "checked": checked,
         "matched": matched,
+        "reordered": reordered,
         "mismatched": len(mismatches),
         "parity": not mismatches,
         "vacuous": checked == 0,

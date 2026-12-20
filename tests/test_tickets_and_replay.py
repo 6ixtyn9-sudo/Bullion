@@ -4033,3 +4033,36 @@ def test_a_publication_cannot_speak_for_its_market(tmp_path):
 
     by_market = settled_ticket_profit_by_market(tmp_path, league.lane)
     assert "spread" not in by_market, "a zero-stake win must not credit a market"
+
+
+def test_parity_compares_positions_not_the_order_they_were_presented_in(tmp_path):
+    """2026-12-20 nhl: the same three positions at the same prices, listed money-first
+    by the writer and edge-first by the rebuild. A receipt is write-once, so the
+    comparison is what moved — but only the order moved, never the content."""
+    league, rows = _pool(tmp_path, n=6)
+    _freeze(tmp_path, rows, league=league, legs=2, limit=3)
+    receipt_path = next(tmp_path.glob("*/auto_tickets_*_decision.json"))
+    receipt = json.loads(receipt_path.read_text())
+    assert len(receipt["accas"]) >= 2, "the fixture must freeze more than one position"
+
+    receipt["accas"].reverse()
+    receipt_path.write_text(json.dumps(receipt))
+
+    parity = check_parity(load_evidence(tmp_path))
+    assert parity["mismatched"] == 0
+    assert parity["parity"] is True
+
+
+def test_a_reversed_receipt_with_a_tampered_price_still_fails(tmp_path):
+    """Sorting must not become a way to smuggle a changed price past parity."""
+    league, rows = _pool(tmp_path, n=6)
+    _freeze(tmp_path, rows, league=league, legs=2, limit=3)
+    receipt_path = next(tmp_path.glob("*/auto_tickets_*_decision.json"))
+    receipt = json.loads(receipt_path.read_text())
+    receipt["accas"].reverse()
+    receipt["accas"][0]["legs"][0]["price_evidence"]["selected_decimal_price"] = 2.50
+    receipt_path.write_text(json.dumps(receipt))
+
+    parity = check_parity(load_evidence(tmp_path))
+    assert parity["parity"] is False
+    assert parity["mismatched"] == 1
