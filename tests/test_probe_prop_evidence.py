@@ -128,3 +128,98 @@ def test_no_sweep_means_no_board_key_and_no_families_claimed(probe):
     assert "prop_board" not in record
     families = {row["family"]: row for row in record["surface"]["families"]}
     assert "btts" not in families
+
+
+# --- labelled rows become quotes; unlabelled rows do not -------------------
+
+def test_labelled_over_under_rows_become_one_two_sided_quote():
+    from bullion.espn import labelled_prop_quotes
+
+    quotes = labelled_prop_quotes([
+        {"type": {"id": "171", "name": "Total Corners"}, "side": "over",
+         "target": 9.5, "current": {"value": 1.71}},
+        {"type": {"id": "171", "name": "Total Corners"}, "side": "under",
+         "target": 9.5, "current": {"value": 2.10}},
+    ])
+    assert len(quotes) == 1
+    assert quotes[0]["family"] == "corners"
+    assert quotes[0]["line"] == 9.5
+    assert quotes[0]["sides"] == {"over": 1.71, "under": 2.10}
+    assert quotes[0]["two_sided"] is True
+
+
+def test_a_row_without_a_label_is_dropped_not_guessed():
+    from bullion.espn import labelled_prop_quotes
+
+    assert labelled_prop_quotes([
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "current": {"value": 1.52}},
+    ]) == []
+
+
+def test_btts_rows_labelled_over_are_dropped_rather_than_renamed():
+    # The board's two BTTS rows both say "over". Calling that a price would put
+    # a number in the book that is neither Yes nor No.
+    from bullion.espn import labelled_prop_quotes
+
+    quotes = labelled_prop_quotes([
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over", "current": {"value": 1.52}},
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "over", "current": {"value": 2.60}},
+    ])
+    assert quotes == []
+
+
+def test_btts_is_priced_when_the_rows_do_say_yes_and_no():
+    from bullion.espn import labelled_prop_quotes
+
+    quotes = labelled_prop_quotes([
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "yes", "current": {"value": 2.40}},
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": "no", "current": {"value": 1.60}},
+    ])
+    assert quotes[0]["sides"] == {"yes": 2.40, "no": 1.60}
+
+
+def test_a_fractional_display_is_converted_and_phases_are_not_averaged():
+    from bullion.espn import labelled_prop_quotes
+
+    quotes = labelled_prop_quotes([
+        {"type": {"id": "171", "name": "Total Corners"}, "side": "over", "target": 9.5,
+         "open": {"displayValue": "3/1"}, "current": {"displayValue": "4/5"}},
+    ])
+    assert quotes[0]["sides"]["over"] == pytest.approx(1.8)
+
+
+def test_the_lane_records_the_measured_count_and_says_it_admits_nothing(probe):
+    record = probe._probe_core_odds(_Client(), _league(), _Game(), "2026-12-19T22:00:00Z", prop_pages=3)
+    quotes = record["prop_board"][0]["labelled_quotes"]
+    families = {quote["family"] for quote in quotes}
+    # the fixture's rows: BTTS (unlabelled, dropped) and Total Corners (labelled)
+    assert "corners" in families
+    assert "btts" not in families
+
+
+def test_the_lane_tally_states_that_it_admits_nothing(probe):
+    field_presence = [
+        {"game_id": "401879203", "core_odds": {"prop_board": [
+            {"labelled_quotes": [
+                {"family": "corners", "type_id": "171", "line": 9.5,
+                 "sides": {"over": 1.71, "under": 2.10}, "two_sided": True},
+            ]},
+        ]}},
+        {"game_id": "401879202", "core_odds": {"prop_board": [
+            {"labelled_quotes": [
+                {"family": "corners", "type_id": "171", "line": 8.5,
+                 "sides": {"over": 1.9}, "two_sided": False},
+            ]},
+        ]}},
+    ]
+    tally = probe.summarise_prop_quotes(field_presence)
+    assert tally["boards_swept"] == 2
+    assert tally["quotes"] == 2
+    assert tally["two_sided"] == 1
+    assert tally["by_family"] == {"corners": 2}
+    assert tally["admitted"] is False
+    assert "not admitted" in tally["note"]
+
+
+def test_no_sweep_produces_no_tally(probe):
+    assert probe.summarise_prop_quotes([{"game_id": "1", "core_odds": {"offers": 0}}]) is None

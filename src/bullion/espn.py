@@ -759,6 +759,97 @@ def _prop_entry_type(entry: Dict[str, Any]) -> Tuple[str, str]:
     return "", str(entry.get("name") or "")
 
 
+#: Side labels a prop row may carry. Only these are read; anything else is "no
+#: label", never a guess. ``over``/``under`` name a two-sided line, ``yes``/``no``
+#: a proposition.
+PROP_SIDES = {"over": "over", "o": "over", "under": "under", "u": "under",
+              "yes": "yes", "y": "yes", "no": "no", "n": "no"}
+
+#: Which labels a family must use for its rows to mean anything. BTTS is quoted
+#: as yes/no; a row labelled ``over`` on a BTTS market is the anonymous prop-board
+#: shape, and recording it as "over" would put a price in the book that is not a
+#: bet anyone can place. Those rows are dropped, not renamed.
+FAMILY_SIDE_LABELS = {
+    "btts": {"yes", "no"},
+    "btts_1h": {"yes", "no"},
+    "btts_2h": {"yes", "no"},
+    "double_chance": {"home", "draw", "away", "1x", "x2", "12"},
+}
+LINE_SIDE_LABELS = {"over", "under"}
+
+
+def prop_row_side(entry: Dict[str, Any]) -> Optional[str]:
+    """The row's own side label, normalised, or ``None`` when it names none."""
+    side = entry.get("side")
+    if not isinstance(side, str):
+        return None
+    return PROP_SIDES.get(side.strip().lower())
+
+
+def labelled_prop_quotes(entries: Any, *, limit: int = 40) -> List[Dict[str, Any]]:
+    """Group prop rows into quotes using only the labels the page supplies.
+
+    A row is usable when it says which side it prices and how much it costs. Two
+    rows that name the same type and line from opposite sides become one
+    two-sided quote — which is what a market is, and what a price comparison
+    needs. A row with no side label is dropped: the board's BTTS rows all say
+    ``over``, so they can never pair up, and that is the honest outcome rather
+    than a coin flip about which one is Yes.
+
+    The price is taken from the phase the page publishes (``current`` preferred,
+    then ``close``, then ``open``), decimal if numeric, otherwise the fractional
+    display converted. Nothing is averaged across phases.
+    """
+    if not isinstance(entries, (list, tuple)):
+        return []
+    groups: Dict[tuple, Dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        side = prop_row_side(entry)
+        if side is None:
+            continue
+        type_id, type_name = _prop_entry_type(entry)
+        if not type_name and not type_id:
+            continue
+        price = None
+        for phase in ("current", "close", "open"):
+            block = entry.get(phase)
+            if not isinstance(block, dict):
+                continue
+            value = block.get("value")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if value > 1:
+                    price = float(value)
+                    break
+                continue
+            converted = fractional_price(block.get("displayValue") or block.get("summary"))
+            if converted is not None:
+                price = converted
+                break
+        if price is None:
+            continue
+        target = entry.get("target")
+        line = float(target) if isinstance(target, (int, float)) and not isinstance(target, bool) else None
+        family = classify_market_family(type_name, type_id)
+        allowed = FAMILY_SIDE_LABELS.get(family, LINE_SIDE_LABELS)
+        if side not in allowed:
+            continue
+        key = (family, type_id, line)
+        row = groups.setdefault(
+            key,
+            {"family": family, "type_id": type_id, "type_name": type_name, "line": line, "sides": {}},
+        )
+        # Opposite sides of the same line are the point; a repeat of the same side
+        # keeps the first price rather than silently overwriting it.
+        row["sides"].setdefault(side, price)
+    out = []
+    for row in groups.values():
+        out.append({**row, "two_sided": len(row["sides"]) >= 2})
+    out.sort(key=lambda row: (row["family"], row["type_id"], -1.0 if row["line"] is None else row["line"]))
+    return out[:limit]
+
+
 def prop_page_census(payload: Any) -> Dict[str, Any]:
     """What one prop-board page contains, counted rather than assumed.
 
@@ -868,6 +959,7 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         "types": dict(sorted(types.items())),
         "type_ids": type_ids,
         "type_samples": {key: rows for key, rows in sorted(type_samples.items()) if rows},
+        "labelled_quotes": labelled_prop_quotes(items),
         "btts_present": bool(btts_entries),
         "btts_entries": btts_entries[:4],
         "btts_count": len(btts_entries),
@@ -903,6 +995,7 @@ def prop_board_sweep(
         "types": {},
         "type_ids": {},
         "type_samples": {},
+        "labelled_quotes": [],
         "btts_present": False,
         "btts_count": 0,
         "btts_entries": [],
@@ -915,6 +1008,7 @@ def prop_board_sweep(
     seen_types: Dict[str, int] = {}
     seen_ids: Dict[str, str] = {}
     merged_samples: Dict[str, List[Dict[str, Any]]] = {}
+    seen_quotes: set = set()
     btts: List[Dict[str, Any]] = []
     # The board's own paging key, read from the ref rather than assumed: the live
     # feed answers ``page=N`` and ignores ``pageSize``/``limit`` (25 per page,
@@ -944,6 +1038,7 @@ def prop_board_sweep(
         seen_ids.update(page_census["type_ids"])
         # Keep the prices, not only the counts: two rows per type is the shape of
         # a Yes/No pair, and the response is gone the moment this returns.
+        page_quotes = page_census.get("labelled_quotes") or []
         for name, rows in (page_census.get("type_samples") or {}).items():
             kept = merged_samples.setdefault(name, [])
             for row in rows:
@@ -961,6 +1056,13 @@ def prop_board_sweep(
     census["types"] = dict(sorted(seen_types.items()))
     census["type_ids"] = seen_ids
     census["type_samples"] = {k: v for k, v in sorted(merged_samples.items()) if v}
+    # Quotes merged across pages, keyed by (family, type, line, side-set) so a
+    # page that repeats a row does not inflate the count.
+    for quote in page_quotes:
+        key = (quote["family"], quote["type_id"], quote["line"], tuple(sorted(quote["sides"])))
+        if key not in seen_quotes and len(census["labelled_quotes"]) < 60:
+            seen_quotes.add(key)
+            census["labelled_quotes"].append(quote)
     census["btts_entries"] = btts[:4]
     census["btts_sides"] = sorted({side for entry in btts for side in [entry.get("side")] if isinstance(side, str)})
     if census["pages_total"]:

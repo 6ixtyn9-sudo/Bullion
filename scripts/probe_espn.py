@@ -297,6 +297,44 @@ def _coverage_block(counts: Dict[str, int], sample: int, denominator: str) -> Di
     return block
 
 
+def summarise_prop_quotes(field_presence: Any) -> Optional[Dict[str, Any]]:
+    """Per-lane tally of labelled board quotes, measured and deliberately unused.
+
+    Admission is driven by ``named_book_pre_tip``, which counts parsed core and
+    summary quotes. Folding board quotes into it would widen what may be bet, and
+    nothing widens while the freeze stands. So the number is recorded where it can
+    be read and compared on the 22nd, and it changes no ticket today.
+    """
+    quotes: List[Dict[str, Any]] = []
+    boards = 0
+    for record in field_presence or []:
+        if not isinstance(record, dict):
+            continue
+        for board in (record.get("core_odds") or {}).get("prop_board") or []:
+            boards += 1
+            for quote in board.get("labelled_quotes") or []:
+                quotes.append({**quote, "game_id": record.get("game_id")})
+    if not boards:
+        return None
+    by_family: Dict[str, int] = {}
+    two_sided: Dict[str, int] = {}
+    for quote in quotes:
+        family = str(quote.get("family"))
+        by_family[family] = by_family.get(family, 0) + 1
+        if quote.get("two_sided"):
+            two_sided[family] = two_sided.get(family, 0) + 1
+    return {
+        "boards_swept": boards,
+        "quotes": len(quotes),
+        "two_sided": sum(1 for quote in quotes if quote.get("two_sided")),
+        "by_family": dict(sorted(by_family.items())),
+        "two_sided_by_family": dict(sorted(two_sided.items())),
+        "admitted": False,
+        "note": "measured, not admitted: coverage still counts named-book quotes only",
+        "samples": quotes[:40],
+    }
+
+
 def _probe_core_odds(
     client: EspnClient, league, game, captured: str, prop_pages: int = 0
 ) -> Dict[str, Any]:
@@ -380,6 +418,9 @@ def _probe_core_odds(
                         # Two priced rows per type: the pair structure a Yes/No
                         # market needs, kept while the response is still here.
                         "type_samples",
+                        # The labelled rows, paired into two-sided quotes. This is
+                        # what a market looks like; counts only say one exists.
+                        "labelled_quotes",
                         "btts_present",
                         "btts_count",
                         "btts_sides",
@@ -645,6 +686,15 @@ def probe_league(
                 markets_with_quotes = set()
             for market in markets_with_quotes:
                 summary_market_counts[market] += 1
+    # Prop-board quotes, measured and NOT admitted. Admission is driven by
+    # ``named_book_pre_tip``, which is counted from parsed core/summary quotes;
+    # folding board quotes into it would widen what may be bet, and nothing widens
+    # while the freeze stands. So the number is recorded where it can be read and
+    # compared on the 22nd, and it changes no ticket today.
+    tally = summarise_prop_quotes(entry["summary"]["field_presence"])
+    if tally is not None:
+        entry["prop_quotes"] = tally
+
     if summary_sample:
         summary_block = _coverage_block(
             summary_market_counts, summary_sample, "summary_pickcenter_pre_match_events"

@@ -2525,7 +2525,9 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
         captured = str(report.get("captured_utc") or "")
         for lane_key, entry in (report.get("leagues") or {}).items():
             counts = per_lane_probe.setdefault(
-                str(lane_key), {"records": 0, "with_ref": 0, "swept": 0, "betting_odds": 0}
+                str(lane_key),
+                {"records": 0, "with_ref": 0, "swept": 0, "betting_odds": 0,
+                 "board_quotes": 0, "board_two_sided": 0},
             )
             for record in ((entry.get("summary") or {}).get("field_presence") or []):
                 core = record.get("core_odds") or {}
@@ -2539,6 +2541,12 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
                 boards += len(core.get("prop_board") or [])
                 if core.get("prop_board"):
                     counts["swept"] += 1
+            # Reduced once per lane by the probe itself, and only when it swept:
+            # this is the count of labelled two-sided prices the board actually
+            # offered, not a count of boards visited.
+            tally = entry.get("prop_quotes") or {}
+            counts["board_quotes"] = int(tally.get("quotes") or 0)
+            counts["board_two_sided"] = int(tally.get("two_sided") or 0)
 
     rows: List[Dict[str, Any]] = []
     for lane, counts in sorted(legs.items()):
@@ -2573,6 +2581,8 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
                 "prop_board_refs": int(probe_counts.get("with_ref") or 0),
                 "core_odds_records": int(probe_counts.get("records") or 0),
                 "betting_odds_records": int(probe_counts.get("betting_odds") or 0),
+                "prop_board_quotes": int(probe_counts.get("board_quotes") or 0),
+                "prop_board_two_sided": int(probe_counts.get("board_two_sided") or 0),
             }
         )
     pooled = sorted({market for row in rows for market in row["prices_in_pool"]})
@@ -2589,16 +2599,21 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
             "probe_captured_utc": captured,
             "lanes_with_board_ref": sum(1 for row in rows if row["prop_board_refs"]),
             "lanes_with_betting_odds": sum(1 for row in rows if row["betting_odds_records"]),
+            # Labelled board quotes: prices the board names a side for. Measured,
+            # never admitted while the freeze holds.
+            "prop_board_quotes": sum(row["prop_board_quotes"] for row in rows),
+            "prop_board_two_sided": sum(row["prop_board_two_sided"] for row in rows),
         },
         "answers": {
             "getting_all_prices": False,
             "replay_sees_new_markets": False,
             "new_markets_bettable": False,
             "why": (
-                "the pool carries three markets because the parser reads three; the prop board is "
-                "swept only when --prop-pages is passed and the daily run does not pass it; and "
-                "lane_permission iterates a literal four-market tuple, so a fifth market cannot be "
-                "admitted no matter how well it is priced"
+                "the pool carries three markets because nothing yet prices the rest: the board is "
+                "now swept every tick and its labelled rows are counted in prop_board_quotes, but "
+                "coverage still counts named-book quotes only, so a board price cannot admit a "
+                "market; BTTS rows on that board carry no side label and are dropped rather than "
+                "guessed, and the freeze holds until the 22nd"
             ),
         },
         "note": (

@@ -392,7 +392,11 @@ def test_capability_answers_follow_the_measurement_not_the_hope():
     assert answers["replay_sees_new_markets"] is False
     assert pooled <= {"moneyline", "spread", "total"}
     assert answers["new_markets_bettable"] is False
-    assert "four-market tuple" in answers["why"]
+    # the reason has moved on: the four-market tuple is gone and the board is
+    # swept daily, so the blocker is that no parser prices the rest yet
+    assert "four-market tuple" not in answers["why"]
+    assert "board" in answers["why"]
+    assert "freeze" in answers["why"]
 
 
 def test_capability_reports_a_lane_with_no_probe_entry_as_unadmitted(tmp_path):
