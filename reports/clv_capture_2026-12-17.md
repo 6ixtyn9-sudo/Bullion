@@ -323,3 +323,13 @@ It belongs on the 22nd for the same reason staking does: neither needs a leg of
 evidence, because neither is a claim about whether the model beats the market.
 Lane promotion or demotion remains undecidable, and so does any statement that
 EDGE "would have won" — it has never placed a leg.
+
+## Addendum 2026-12-20 · the market menu is now the third item
+
+`reports/market_menu_2026-12-22.md` registers, per lane, how much of that lane's
+book the vault has actually read (3 pages of up to 75), how many market names the
+book prints, how many the classifier can place, and how many are payable: **1 of
+12 quoted families**. It closes two classifier defects at source and leaves one
+open — the NHL's ten period-market names, which have no family, no grader and no
+model. Read it beside this file and `reports/edge_card_2026-12-20.md`; nothing in
+either changes admission before the 22nd.

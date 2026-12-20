@@ -1249,6 +1249,11 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
 
 #: Tokens that map an observed provider string onto a ``MARKET_GATES`` family.
 MARKET_FAMILY_TOKENS: Tuple[Tuple[str, str], ...] = (
+    # Order matters: the first token that matches wins, and "both teams to score"
+    # alone would swallow both halves. A 1st-half BTTS price classified as
+    # full-game btts is a quote that could be graded against a different market.
+    ("both teams to score - 1st half", "btts_1h"),
+    ("both teams to score 1st half", "btts_1h"),
     ("both teams to score - 2nd", "btts_2h"),
     ("both teams to score 2nd", "btts_2h"),
     ("both teams to score", "btts"),
@@ -1276,6 +1281,9 @@ MARKET_FAMILY_TOKENS: Tuple[Tuple[str, str], ...] = (
     ("1sthalf", "first_half_total"),
     ("first half", "first_half_total"),
     ("half time/full time", "ht_ft"),
+    # ESPN prints "Half Time or Full Time"; the slash-only token left it unclassified
+    # while the ``ht_ft`` gate sat in the registry waiting for it.
+    ("half time or full time", "ht_ft"),
     ("ht/ft", "ht_ft"),
 )
 

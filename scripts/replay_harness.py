@@ -28,7 +28,7 @@ import sys
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -195,6 +195,150 @@ def _print_inventory(days, *, since: Optional[str], lanes: List[str]) -> None:
         print(f"  {lane:18s} receipts={c['receipts']:3d} pool={c['with_pool']:3d} legacy_no_pool={c['legacy_no_pool']:3d} with_outcomes={c['with_outcomes']:3d}")
 
 
+#: Where the probe leaves the capture of what each book actually quotes. The menu
+#: is a fact about the payload, so it is read from the payload and nowhere else.
+PROBE_LATEST = Path("localdata") / "_probes" / "espn_probe_latest.json"
+
+
+def _probe_boards(node: Any) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """(core-odds record, market surface) pairs, wherever the probe nested them."""
+    found: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    if isinstance(node, dict):
+        surface = node.get("surface")
+        if isinstance(surface, dict) and surface.get("mode") == "market_surface":
+            found.append((node, surface))
+        for value in node.values():
+            found.extend(_probe_boards(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_probe_boards(value))
+    return found
+
+
+def _board_pages(node: Dict[str, Any]) -> Tuple[int, int]:
+    """(pages fetched, pages the board offered) for the deepest prop board on a record."""
+    read = total = 0
+    for entry in node.get("prop_board") or []:
+        if not isinstance(entry, dict):
+            continue
+        read = max(read, int(entry.get("pages_fetched") or 0))
+        total = max(total, int(entry.get("pages_total") or 0))
+    return read, total
+
+
+def menu_report(probe_path: Path) -> Dict[str, Any]:
+    """Per lane: how much of its book was read, and how much of that can be named.
+
+    Four counts per lane, in the order the shortcoming bites: how many pages of
+    the book were read, how many market names the book printed, how many of those
+    the classifier could place, and how many are payable under ``MARKET_GATES``.
+    A lane can fail at any of the four, and naming which one it is turns
+    "Bullion needs more markets" into a list of work.
+    """
+    from bullion.espn import classify_market_family
+
+    probe_path = Path(probe_path)
+    if not probe_path.exists():
+        return {"captured": None, "lanes": [], "families": {}, "unmapped": {}}
+    probe = json.loads(probe_path.read_text(encoding="utf-8"))
+    lanes: List[Dict[str, Any]] = []
+    families: Dict[str, Dict[str, Any]] = {}
+    unmapped: Dict[str, Dict[str, int]] = {}
+    for lane, body in sorted((probe.get("leagues") or {}).items()):
+        boards = _probe_boards(body)
+        quoted: Dict[str, int] = {}
+        named: Dict[str, int] = {}
+        read = total = short = 0
+        for node, surface in boards:
+            for family in surface.get("families") or []:
+                name = str(family.get("family") or "unclassified")
+                quoted[name] = quoted.get(name, 0) + 1
+                row = families.setdefault(
+                    name, {"lanes": set(), "gate": family.get("gate") or {}, "labels": set()}
+                )
+                row["lanes"].add(lane)
+                row["labels"].update(family.get("labels") or [])
+            for entry in node.get("prop_board") or []:
+                if isinstance(entry, dict):
+                    named.update(entry.get("types") or {})
+        lane_read, lane_total = _board_pages(body[0] if isinstance(body, list) and body else body)
+        # A lane's boards differ; report the deepest read against the longest book.
+        for node, _surface in boards:
+            got, offered = _board_pages(node)
+            read = max(read, got)
+            total = max(total, offered)
+            if offered > got:
+                short += 1
+        for name in named:
+            if classify_market_family(name) == "unclassified":
+                unmapped.setdefault(lane, {})[name] = named[name]
+        lanes.append(
+            {
+                "lane": lane,
+                "boards": len(boards),
+                "pages": [read, total],
+                "named": named,
+                "families": quoted,
+                "short": short,
+            }
+        )
+    return {
+        "captured": probe.get("captured_utc"),
+        "lanes": lanes,
+        "families": {
+            name: {"lanes": sorted(row["lanes"]), "gate": row["gate"], "labels": sorted(row["labels"])}
+            for name, row in sorted(families.items())
+        },
+        "unmapped": unmapped,
+    }
+
+
+def _print_menu(report: Dict[str, Any]) -> None:
+    print(f"\n[MENU] the book's menu per lane · probe {report['captured'] or 'none'}")
+    print("  read → named → classified → payable: a lane can fail at any of the four")
+    print(
+        f"  {'lane':<14}{'boards':>7}{'pages':>9}{'named':>7}{'families':>10}"
+        f"{'unmapped':>10}{'payable':>9}"
+    )
+    for row in report["lanes"]:
+        quoted, named = row["families"], row["named"]
+        payable = sum(
+            1
+            for name in quoted
+            if all((report["families"][name]["gate"] or {}).get(k) for k in ("parsed", "graded", "priced"))
+        )
+        unmapped = len(report["unmapped"].get(row["lane"], {}))
+        pages = f"{row['pages'][0]}/{row['pages'][1]}" if row["pages"][1] else "-"
+        print(
+            f"  {row['lane']:<14}{row['boards']:>7}{pages:>9}{len(named):>7}{len(quoted):>10}"
+            f"{unmapped:>10}{payable:>9}"
+        )
+    if report["unmapped"]:
+        print("\n[UNMAPPED] market names the classifier cannot place — the first shortcoming")
+        for lane, names in sorted(report["unmapped"].items()):
+            shown = ", ".join(f"{name}({count})" for name, count in sorted(names.items())[:6])
+            more = f" +{len(names) - 6} more" if len(names) > 6 else ""
+            print(f"  {lane:<10} {shown}{more}")
+    print("\n[FAMILIES] quoted on any lane, against the gate that blocks it")
+    print(f"  {'family':<22}{'lanes':>6}{'parsed':>8}{'graded':>8}{'priced':>8}  example label")
+    for name, row in report["families"].items():
+        gate = row["gate"] or {}
+        flags = ["yes" if gate.get(k) else "no" for k in ("parsed", "graded", "priced")]
+        labels = ", ".join(row["labels"][:2])
+        print(
+            f"  {name:<22}{len(row['lanes']):>6}{flags[0]:>8}{flags[1]:>8}{flags[2]:>8}  {labels}"
+        )
+    ready = [
+        name
+        for name, row in report["families"].items()
+        if all((row["gate"] or {}).get(k) for k in ("parsed", "graded", "priced"))
+    ]
+    print(
+        f"  {len(ready)} of {len(report['families'])} quoted families are payable today "
+        f"({', '.join(sorted(ready)) or 'none'})"
+    )
+
+
 def _print_slots_and_bands(res: Dict[str, Any]) -> None:
     if res.get("settled_days", 0) == 0:
         return
@@ -268,6 +412,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--card", action="store_true", help="measure the Bullion card with the lane metrics and rank it against the lanes")
     parser.add_argument("--split", metavar="soccer|league,...", help="split the Bullion card by whether a bet-day carried these leagues (soccer = the six football lanes)")
     parser.add_argument("--capability", action="store_true", help="per lane: markets priced, markets admitted, markets that can actually be bet")
+    parser.add_argument("--menu", action="store_true", help="what each lane's book quotes, read from the probe capture, against the gate blocking it")
     parser.add_argument("--surface", action="store_true", help="every market family the provider is known to quote, with the gate blocking it (static contract, no network)")
     parser.add_argument("--scores", action="store_true", help="final scores and both-teams-to-score rates per soccer lane, read from the graded cards")
     parser.add_argument("--freezes", metavar="H,H", help="measure an optional extra freeze slot (hours UTC, e.g. 16.5,17) against the six-freeze day")
@@ -699,6 +844,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
+        return 0
+
+    if args.menu and not (
+        args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
+        or args.permutations is not None or args.freezes or args.scores or args.surface
+    ):
+        menu = menu_report(localdata / "_probes" / "espn_probe_latest.json" if (localdata / "_probes").exists() else ROOT / PROBE_LATEST)
+        report["menu"] = menu
+        if not args.json:
+            _print_menu(menu)
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
         return 0
 
     if args.surface and not (
