@@ -8,6 +8,7 @@ reverts the behaviour fails loudly instead of drifting.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -242,9 +243,18 @@ def test_the_probe_is_captured_by_the_daily_tick_not_a_cron():
     probe_days = workflow.split("jobs:")[0]
     assert "probe_days_ahead" in probe_days, "the probe window must stay adjustable"
     assert "force_probe" in probe_days, "a manual capture must stay possible"
-    # The capture must be budgeted and must not be able to fail the tick.
-    assert "timeout-minutes: 6" in workflow
-    assert "continue-on-error: true" in workflow
+    # The capture must be budgeted and must not be able to fail the tick. The
+    # budget is a property, not a number: a hung capture has to be stoppable, and
+    # it must be stoppable well inside the job, or the step is what kills the run.
+    probe_step = workflow.split("- name: Refresh probe evidence", 1)[1].split("- name:", 1)[0]
+    budget = re.search(r"timeout-minutes:\s*(\d+)", probe_step)
+    assert budget, "the probe step must carry a timeout"
+    job_budget = re.search(r"^\s{4}timeout-minutes:\s*(\d+)", workflow, re.MULTILINE)
+    assert job_budget, "the job must carry a timeout"
+    assert 0 < int(budget.group(1)) < int(job_budget.group(1)), (
+        "a probe timeout at or above the job budget is not a budget"
+    )
+    assert "continue-on-error: true" in probe_step
 
 
 

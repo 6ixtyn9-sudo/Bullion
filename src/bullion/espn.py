@@ -850,6 +850,60 @@ def labelled_prop_quotes(entries: Any, *, limit: int = 40) -> List[Dict[str, Any
     return out[:limit]
 
 
+def entry_shapes(items: Any, *, limit: int = 3) -> List[Dict[str, Any]]:
+    """Up to ``limit`` distinct row shapes from one page, each bounded."""
+    if not isinstance(items, (list, tuple)):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set = set()
+    for entry in items:
+        if len(out) >= limit or not isinstance(entry, dict):
+            continue
+        type_id, type_name = _prop_entry_type(entry)
+        if not type_name and not type_id:
+            continue
+        paths = _entry_shape(entry)
+        signature = (type_id, type_name, tuple(paths))
+        if signature in seen:
+            continue
+        seen.add(signature)
+        out.append({"type_id": type_id, "type": type_name, "paths": paths})
+    return out
+
+
+def _entry_shape(entry: Dict[str, Any], *, limit: int = 24, depth: int = 3) -> List[str]:
+    """Dotted ``path:type`` names inside one board row, bounded.
+
+    The rows are the reason this exists. On 2026-12-20 every sampled BTTS row
+    came back as ``{"type_id": "152", "side": null, "prices": []}`` — the type was
+    there and the price was nowhere we looked, so a deeper sweep bought more rows
+    and still no price. The path names say where the price *is* without needing
+    another guess or another day: a shape with ``current.value:float`` is one the
+    parser already reads, and a shape with ``current.odds:str`` is one it does not.
+    """
+    out: List[str] = []
+
+    def walk(node: Any, prefix: str, level: int) -> None:
+        if len(out) >= limit or level > depth:
+            return
+        if isinstance(node, dict):
+            for key, value in node.items():
+                child = f"{prefix}.{key}" if prefix else str(key)
+                if isinstance(value, (dict, list)):
+                    if child.split(".")[-1] not in ("type", "provider", "team", "athlete"):
+                        out.append(f"{child}:{type(value).__name__}")
+                    walk(value, child, level + 1)
+                else:
+                    out.append(f"{child}:{type(value).__name__}")
+                if len(out) >= limit:
+                    return
+        elif isinstance(node, list) and node and isinstance(node[0], dict):
+            walk(node[0], f"{prefix}[]", level + 1)
+
+    walk(entry, "", 0)
+    return out
+
+
 def prop_page_census(payload: Any) -> Dict[str, Any]:
     """What one prop-board page contains, counted rather than assumed.
 
@@ -960,6 +1014,9 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         "type_ids": type_ids,
         "type_samples": {key: rows for key, rows in sorted(type_samples.items()) if rows},
         "labelled_quotes": labelled_prop_quotes(items),
+        # Where the price lives, not what it is: a bounded sample of row shapes so
+        # a capture can be read after the fact instead of re-fetched on a hunch.
+        "entry_shapes": entry_shapes(items),
         "btts_present": bool(btts_entries),
         "btts_entries": btts_entries[:4],
         "btts_count": len(btts_entries),
@@ -996,6 +1053,7 @@ def prop_board_sweep(
         "type_ids": {},
         "type_samples": {},
         "labelled_quotes": [],
+        "entry_shapes": [],
         "btts_present": False,
         "btts_count": 0,
         "btts_entries": [],
@@ -1038,6 +1096,7 @@ def prop_board_sweep(
         seen_ids.update(page_census["type_ids"])
         # Keep the prices, not only the counts: two rows per type is the shape of
         # a Yes/No pair, and the response is gone the moment this returns.
+        page_shapes = page_census.get("entry_shapes") or []
         page_quotes = page_census.get("labelled_quotes") or []
         for name, rows in (page_census.get("type_samples") or {}).items():
             kept = merged_samples.setdefault(name, [])
@@ -1056,6 +1115,11 @@ def prop_board_sweep(
     census["types"] = dict(sorted(seen_types.items()))
     census["type_ids"] = seen_ids
     census["type_samples"] = {k: v for k, v in sorted(merged_samples.items()) if v}
+    for shape in page_shapes:
+        if len(census["entry_shapes"]) >= 6:
+            break
+        if shape not in census["entry_shapes"]:
+            census["entry_shapes"].append(shape)
     # Quotes merged across pages, keyed by (family, type, line, side-set) so a
     # page that repeats a row does not inflate the count.
     for quote in page_quotes:

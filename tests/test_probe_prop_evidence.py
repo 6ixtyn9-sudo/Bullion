@@ -272,3 +272,51 @@ def test_board_coverage_never_touches_the_admission_block(probe):
     # it would be a betting change, not a measurement
     assert "named_book_pre_tip" not in tally
     assert PROBE_SCHEMA  # contract stamp still the one lane_permission checks
+
+
+# --- the shape of a row, so a capture can be read after the fact -----------
+
+def test_a_row_that_carries_no_price_is_recorded_as_such():
+    """The 2026-12-20 live shape, verbatim: type present, price absent."""
+    from bullion.espn import prop_page_census
+
+    census = prop_page_census({"items": [
+        {"type": {"id": "152", "name": "Both Teams To Score"}, "side": None, "prices": []},
+    ]})
+    shape = census["entry_shapes"][0]
+    assert shape["type_id"] == "152"
+    # exactly four fields, and not one of them is a price the parser could read
+    assert shape["paths"] == ["type.id:str", "type.name:str", "side:NoneType", "prices:list"]
+
+
+def test_a_row_that_keeps_its_price_somewhere_new_says_where():
+    """A price the parser cannot read yet is still a price that can be found."""
+    from bullion.espn import prop_page_census
+
+    census = prop_page_census({"items": [
+        {"type": {"id": "184", "name": "Team Total Goals"},
+         "current": {"odds": "1.80"}, "open": {"price": "9/5"}},
+    ]})
+    paths = census["entry_shapes"][0]["paths"]
+    assert "current.odds:str" in paths
+    assert "open.price:str" in paths
+    # and the price reader, which looks for value/displayValue/summary, finds none
+    assert census["type_samples"] == {}
+
+
+def test_row_shapes_are_bounded_and_deduplicated():
+    from bullion.espn import prop_page_census
+
+    row = {"type": {"id": "152", "name": "Both Teams To Score"}, "current": {"value": 1.52}}
+    census = prop_page_census({"items": [row, dict(row), dict(row), dict(row)]})
+    assert len(census["entry_shapes"]) == 1  # four identical rows, one shape
+    many = [{"type": {"id": str(i), "name": f"Type {i}"}, "current": {"value": 2.0}} for i in range(9)]
+    assert len(prop_page_census({"items": many})["entry_shapes"]) == 3
+
+
+def test_the_shapes_survive_into_the_artefact(probe):
+    record = probe._probe_core_odds(_Client(), _league(), _Game(), "2026-12-19T22:00:00Z", prop_pages=3)
+    shapes = record["prop_board"][0]["entry_shapes"]
+    assert shapes
+    assert any("current.value:float" in shape["paths"] for shape in shapes)
+    assert any(shape["type_id"] == "" or shape["type"] for shape in shapes)
