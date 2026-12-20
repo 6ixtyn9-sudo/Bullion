@@ -1038,15 +1038,17 @@ def test_the_surface_census_names_the_gate_for_each_family():
     rows = {row["family"]: row for row in census["families"]}
     # parsed + graded + priced = ready
     assert rows["moneyline"]["ready"] and rows["total"]["ready"]
+    # BTTS is parsed where the payload names its sides (Bet 365 keys them), so it
+    # is ready; the prop board's anonymous rows still refuse at parse time.
+    assert rows["btts"]["ready"] and rows["btts"]["blockers"] == []
     # quoted, gradeable, priceable — the parser is the only thing missing
-    assert rows["btts"]["blockers"] == ["parser"]
     assert rows["correct_score"]["blockers"] == ["parser"]
     assert rows["double_chance"]["blockers"] == ["parser"]
     # quoted but ungradeable: a corner count is not in the stored box score
     assert rows["corners"]["blockers"] == ["parser", "grader", "model"]
     assert "corner counts" in rows["corners"]["gate"]["needs"]
     assert census["totals"]["prop_board_refs"] == 1
-    assert census["totals"]["ready"] == 2
+    assert census["totals"]["ready"] == 3
 
 
 def test_the_census_never_claims_a_family_it_cannot_name():
@@ -1140,17 +1142,19 @@ def test_every_observed_prop_type_classifies_and_has_a_gate():
 def test_the_gates_are_honest_about_what_each_family_needs():
     from bullion.espn import MARKET_GATES
 
+    # BTTS is the exception: a keyed block is priced, the anonymous board is not.
+    assert MARKET_GATES["btts"]["parsed"] and MARKET_GATES["btts"]["needs"].strip()
     # score-only markets: grader and model exist, the parser does not
-    for family in ("btts", "double_chance", "correct_score", "team_total", "odd_even",
+    for family in ("double_chance", "correct_score", "team_total", "odd_even",
                    "total_goals_bands", "exact_goals", "win_by_two", "clean_sheet"):
         gate = MARKET_GATES[family]
         assert gate["graded"] and gate["priced"] and not gate["parsed"], family
     # half markets share one missing field
     for family in ("btts_1h", "btts_2h", "ht_ft", "first_half_total", "to_win_both_halves"):
         assert "half-time" in MARKET_GATES[family]["needs"], family
-    # corners share one
+    # corners share one blocker, and it is no longer "we keep none of it"
     for family in ("corners_total", "team_corners", "first_corner", "corner_race"):
-        assert "box score" in MARKET_GATES[family]["needs"], family
+        assert "game_details" in MARKET_GATES[family]["needs"], family
     # player markets share one
     for family in ("goalscorer", "player_shots", "gk_saves", "player_milestone"):
         assert "player" in MARKET_GATES[family]["needs"], family

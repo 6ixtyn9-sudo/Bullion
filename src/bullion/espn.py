@@ -759,6 +759,97 @@ def _prop_entry_type(entry: Dict[str, Any]) -> Tuple[str, str]:
     return "", str(entry.get("name") or "")
 
 
+#: Side labels a prop row may carry. Only these are read; anything else is "no
+#: label", never a guess. ``over``/``under`` name a two-sided line, ``yes``/``no``
+#: a proposition.
+PROP_SIDES = {"over": "over", "o": "over", "under": "under", "u": "under",
+              "yes": "yes", "y": "yes", "no": "no", "n": "no"}
+
+#: Which labels a family must use for its rows to mean anything. BTTS is quoted
+#: as yes/no; a row labelled ``over`` on a BTTS market is the anonymous prop-board
+#: shape, and recording it as "over" would put a price in the book that is not a
+#: bet anyone can place. Those rows are dropped, not renamed.
+FAMILY_SIDE_LABELS = {
+    "btts": {"yes", "no"},
+    "btts_1h": {"yes", "no"},
+    "btts_2h": {"yes", "no"},
+    "double_chance": {"home", "draw", "away", "1x", "x2", "12"},
+}
+LINE_SIDE_LABELS = {"over", "under"}
+
+
+def prop_row_side(entry: Dict[str, Any]) -> Optional[str]:
+    """The row's own side label, normalised, or ``None`` when it names none."""
+    side = entry.get("side")
+    if not isinstance(side, str):
+        return None
+    return PROP_SIDES.get(side.strip().lower())
+
+
+def labelled_prop_quotes(entries: Any, *, limit: int = 40) -> List[Dict[str, Any]]:
+    """Group prop rows into quotes using only the labels the page supplies.
+
+    A row is usable when it says which side it prices and how much it costs. Two
+    rows that name the same type and line from opposite sides become one
+    two-sided quote — which is what a market is, and what a price comparison
+    needs. A row with no side label is dropped: the board's BTTS rows all say
+    ``over``, so they can never pair up, and that is the honest outcome rather
+    than a coin flip about which one is Yes.
+
+    The price is taken from the phase the page publishes (``current`` preferred,
+    then ``close``, then ``open``), decimal if numeric, otherwise the fractional
+    display converted. Nothing is averaged across phases.
+    """
+    if not isinstance(entries, (list, tuple)):
+        return []
+    groups: Dict[tuple, Dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        side = prop_row_side(entry)
+        if side is None:
+            continue
+        type_id, type_name = _prop_entry_type(entry)
+        if not type_name and not type_id:
+            continue
+        price = None
+        for phase in ("current", "close", "open"):
+            block = entry.get(phase)
+            if not isinstance(block, dict):
+                continue
+            value = block.get("value")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if value > 1:
+                    price = float(value)
+                    break
+                continue
+            converted = fractional_price(block.get("displayValue") or block.get("summary"))
+            if converted is not None:
+                price = converted
+                break
+        if price is None:
+            continue
+        target = entry.get("target")
+        line = float(target) if isinstance(target, (int, float)) and not isinstance(target, bool) else None
+        family = classify_market_family(type_name, type_id)
+        allowed = FAMILY_SIDE_LABELS.get(family, LINE_SIDE_LABELS)
+        if side not in allowed:
+            continue
+        key = (family, type_id, line)
+        row = groups.setdefault(
+            key,
+            {"family": family, "type_id": type_id, "type_name": type_name, "line": line, "sides": {}},
+        )
+        # Opposite sides of the same line are the point; a repeat of the same side
+        # keeps the first price rather than silently overwriting it.
+        row["sides"].setdefault(side, price)
+    out = []
+    for row in groups.values():
+        out.append({**row, "two_sided": len(row["sides"]) >= 2})
+    out.sort(key=lambda row: (row["family"], row["type_id"], -1.0 if row["line"] is None else row["line"]))
+    return out[:limit]
+
+
 def prop_page_census(payload: Any) -> Dict[str, Any]:
     """What one prop-board page contains, counted rather than assumed.
 
@@ -789,6 +880,12 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
     types: Dict[str, int] = {}
     type_ids: Dict[str, str] = {}
     btts_entries: List[Dict[str, Any]] = []
+    # At most two priced rows per type, which is exactly the shape of a Yes/No or
+    # Over/Under pair. A census that keeps only counts cannot answer "what did the
+    # board quote" once the response is gone, and the board is the only place
+    # some markets are ever quoted. Bounded by type count, so a 36-page board
+    # costs kilobytes rather than megabytes.
+    type_samples: Dict[str, List[Dict[str, Any]]] = {}
     sides_seen: set = set()
     btts_sides: List[str] = []
     priced = 0
@@ -821,6 +918,16 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         if prices:
             priced += 1
         side = entry.get("side")
+        samples = type_samples.setdefault(name, [])
+        if prices and len(samples) < 2:
+            target = entry.get("target")
+            samples.append(
+                {
+                    "side": side if isinstance(side, str) else None,
+                    "target": target if isinstance(target, (int, float)) else None,
+                    "prices": prices,
+                }
+            )
         if isinstance(side, str) and side.strip():
             sides_seen.add(side.strip())
         haystack = f"{type_name} {type_id}".lower()
@@ -851,6 +958,8 @@ def prop_page_census(payload: Any) -> Dict[str, Any]:
         "priced_entries": priced,
         "types": dict(sorted(types.items())),
         "type_ids": type_ids,
+        "type_samples": {key: rows for key, rows in sorted(type_samples.items()) if rows},
+        "labelled_quotes": labelled_prop_quotes(items),
         "btts_present": bool(btts_entries),
         "btts_entries": btts_entries[:4],
         "btts_count": len(btts_entries),
@@ -885,6 +994,8 @@ def prop_board_sweep(
         "entries": 0,
         "types": {},
         "type_ids": {},
+        "type_samples": {},
+        "labelled_quotes": [],
         "btts_present": False,
         "btts_count": 0,
         "btts_entries": [],
@@ -896,6 +1007,8 @@ def prop_board_sweep(
         return census
     seen_types: Dict[str, int] = {}
     seen_ids: Dict[str, str] = {}
+    merged_samples: Dict[str, List[Dict[str, Any]]] = {}
+    seen_quotes: set = set()
     btts: List[Dict[str, Any]] = []
     # The board's own paging key, read from the ref rather than assumed: the live
     # feed answers ``page=N`` and ignores ``pageSize``/``limit`` (25 per page,
@@ -923,6 +1036,14 @@ def prop_board_sweep(
         for name, count in page_census["types"].items():
             seen_types[name] = seen_types.get(name, 0) + count
         seen_ids.update(page_census["type_ids"])
+        # Keep the prices, not only the counts: two rows per type is the shape of
+        # a Yes/No pair, and the response is gone the moment this returns.
+        page_quotes = page_census.get("labelled_quotes") or []
+        for name, rows in (page_census.get("type_samples") or {}).items():
+            kept = merged_samples.setdefault(name, [])
+            for row in rows:
+                if len(kept) < 2 and row not in kept:
+                    kept.append(row)
         if page_census["btts_count"]:
             census["btts_present"] = True
             census["btts_count"] += page_census["btts_count"]
@@ -934,6 +1055,14 @@ def prop_board_sweep(
             break
     census["types"] = dict(sorted(seen_types.items()))
     census["type_ids"] = seen_ids
+    census["type_samples"] = {k: v for k, v in sorted(merged_samples.items()) if v}
+    # Quotes merged across pages, keyed by (family, type, line, side-set) so a
+    # page that repeats a row does not inflate the count.
+    for quote in page_quotes:
+        key = (quote["family"], quote["type_id"], quote["line"], tuple(sorted(quote["sides"])))
+        if key not in seen_quotes and len(census["labelled_quotes"]) < 60:
+            seen_quotes.add(key)
+            census["labelled_quotes"].append(quote)
     census["btts_entries"] = btts[:4]
     census["btts_sides"] = sorted({side for entry in btts for side in [entry.get("side")] if isinstance(side, str)})
     if census["pages_total"]:
@@ -956,16 +1085,20 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
     "spread": {"parsed": True, "graded": True, "priced": True, "needs": ""},
     "total": {"parsed": True, "graded": True, "priced": True, "needs": ""},
     "btts": {
-        "parsed": False,
+        # Bet 365 keys its own sides (``preMatchBothTeamsToScoreYes/No``), so a
+        # keyed block is priced. The DraftKings prop board ships two rows with no
+        # side label and that shape still refuses: "the shorter decimal is Yes"
+        # inverts whenever No is the favourite.
+        "parsed": True,
         "graded": True,
         "priced": True,
-        "needs": "a parser for prop type 152 (two entries, Yes/No positional), and a 4th market in ticket_markets",
+        "needs": "a side label on the prop board, or a keyed block; type 152's two anonymous rows still refuse",
     },
     "btts_2h": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "double_chance": {
         "parsed": False,
@@ -991,43 +1124,43 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
         "parsed": False,
         "graded": True,
         "priced": True,
-        "needs": "parser for Bet 365's goal line; quarter lines stay pending by rule",
+        "needs": "the goal line is captured but booked as a total; the asian_handicap label is unused and quarter lines stay pending by rule",
     },
     "first_half_total": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "first_half_moneyline": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
     "corners": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "corner counts in the stored box score (the feed has them, we keep none)",
+        "needs": "corner counts are captured in game_details now; no parser, grader or model reads them",
     },
     "cards": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "card counts in the stored box score",
+        "needs": "card counts are captured in game_details now; no parser, grader or model reads them",
     },
     "goalscorer": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "player-level soccer box score and a player model",
+        "needs": "player-level box score is captured in game_details now; no parser or per-player model exists",
     },
     "player_prop": {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "a per-player model; the basketball box score exists, the model does not",
+        "needs": "a per-player model; the basketball box score is stored, the model does not exist",
     },
     "clean_sheet": {
         "parsed": False,
@@ -1039,7 +1172,7 @@ MARKET_GATES: Dict[str, Dict[str, Any]] = {
         "parsed": False,
         "graded": False,
         "priced": False,
-        "needs": "half-time scorelines persisted per fixture",
+        "needs": "half-time scorelines are captured in game_details now; no parser or grader reads them",
     },
 }
 
@@ -1154,7 +1287,14 @@ def market_surface_census(
         # the board is a source, not a family: recorded separately so it cannot
         # masquerade as a market nobody priced
     for name, count in (prop_types or {}).items():
-        family = classify_market_family(str(name))
+        # A page that carries a type id but no type name (``type:<id>``) is still
+        # classifiable: the id is the more reliable half of the pair, and a name
+        # is what the board sometimes omits. Reading the name alone reported an
+        # id-only board as "unclassified".
+        match = re.fullmatch(r"type:(\w+)", str(name))
+        family = classify_market_family(
+            "" if match else str(name), match.group(1) if match else ""
+        )
         row = families.get(family)
         _note(family, "prop_board", str(name))
         families[family]["count"] = families[family].get("count", 0) + int(count)
@@ -1225,8 +1365,8 @@ PROP_TYPE_FAMILIES: Dict[str, str] = {
     "308": "first_goal_team",
 }
 
-_HALF_NEED = "half-time scorelines persisted per fixture"
-_BOX_NEED = "corner/card counts in the stored box score"
+_HALF_NEED = "half-time scorelines are captured in game_details now; no parser or grader reads them"
+_BOX_NEED = "corner and card counts are captured in game_details now; no parser, grader or model reads them"
 _PLAYER_NEED = "player-level box score and a per-player model"
 
 MARKET_GATES.update(
@@ -1243,11 +1383,11 @@ MARKET_GATES.update(
         "exact_goals": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
         "total_goals_bands": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry; the matrix carries it"},
         "win_by_two": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
-        "win_from_behind": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline (when each goal was scored)"},
+        "win_from_behind": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline is captured in game_details now; no parser reads it"},
         "outscore_opposition": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement definition — 'outscore' is not one margin"},
         "team_odd_even": {"parsed": False, "graded": True, "priced": True, "needs": "parser + market entry"},
-        "first_goal_team": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline"},
-        "first_goal_method": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline and how each goal was scored"},
+        "first_goal_team": {"parsed": False, "graded": False, "priced": False, "needs": "the goal timeline is captured in game_details now; no parser reads it"},
+        "first_goal_method": {"parsed": False, "graded": False, "priced": False, "needs": "the timeline is captured in game_details now; how each goal was scored is not"},
         "first_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
         "last_corner": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
         "corners_total": {"parsed": False, "graded": False, "priced": False, "needs": _BOX_NEED},
@@ -1262,9 +1402,9 @@ MARKET_GATES.update(
         "gk_saves": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
         "quarter_market": {"parsed": False, "graded": False, "priced": False, "needs": "a period-level settlement rule and a quarter model (period scores are stored)"},
         "team_total_points": {"parsed": False, "graded": False, "priced": False, "needs": "a parser and a market entry; team scores are stored"},
-        "team_threes": {"parsed": False, "graded": False, "priced": False, "needs": "3-point makes in the stored box score, plus a model"},
-        "first_basket": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
-        "first_fg_scorer": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline"},
+        "team_threes": {"parsed": False, "graded": False, "priced": False, "needs": "3-point makes are in game_details now; no parser and no model"},
+        "first_basket": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline is captured in game_details now; no parser reads it"},
+        "first_fg_scorer": {"parsed": False, "graded": False, "priced": False, "needs": "the scoring timeline is captured in game_details now; no parser reads it"},
         "overtime": {"parsed": False, "graded": False, "priced": False, "needs": "a settlement rule over overtime_periods, which is stored"},
         "player_milestone": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},
         "player_combo": {"parsed": False, "graded": False, "priced": False, "needs": _PLAYER_NEED},

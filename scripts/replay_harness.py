@@ -687,6 +687,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f" · prop boards captured: {totals['board_records_captured']}"
                 f" · lanes advertising a board: {totals['lanes_with_board_ref']}"
                 f" · lanes quoting Bet 365's block: {totals['lanes_with_betting_odds']}"
+                f" · labelled board quotes: {totals['prop_board_quotes']}"
+                f" ({totals['prop_board_two_sided']} two-sided, admitted: no)"
                 f" (probe {totals['probe_captured_utc'] or 'none'})"
             )
             print(
