@@ -238,3 +238,39 @@ def test_the_sweep_grid_starts_at_production_and_reaches_negative_ev():
     assert m.BAR_ARMS[0] == 0.02
     assert min(m.BAR_ARMS) < 0.0
     assert list(m.BAR_ARMS) == sorted(m.BAR_ARMS, reverse=True)
+
+
+def test_the_census_says_what_was_on_the_slate_and_which_of_it_was_soccer():
+    """"We've never seen so many soccer picks" is answerable: count the slate, then
+    count the picks, and the share says whether the card chose soccer or was handed it."""
+    m = _autobet()
+    rule = _rule(m, max_per_league=1, model_min_ev=0.0)
+    legs = [
+        _leg("2026-12-20", game="a", p=0.55, p_market=0.50, league="esp.1"),
+        _leg("2026-12-20", game="b", p=0.55, p_market=0.50, league="nhl"),
+    ]
+    chosen, combined, _ = m.compose(list(legs), {}, rule, m.CARDS[1])
+    for leg in chosen:
+        leg["grade"] = 1.0
+    record = [{"date": "2026-12-20", "pool": 2,
+               "cards": {"edge": {"tickets": []},
+                         "model": {"tickets": [{"freeze": "afternoon", "legs": chosen,
+                                                "combined": combined, "profit": 0.5}]},
+                         "banker": {"tickets": []}},
+               "freezes": {}}]
+    f = m._card_facets(record, "model")
+    assert f["leagues"] == {"nhl": 1, "esp.1": 1} or sum(f["leagues"].values()) == len(chosen)
+    assert f["soccer_legs"] == 1
+    assert f["soccer_share"] == 1 / len(chosen)
+    text = m.facets(record, {"2026-12-20": legs}, rule)
+    assert text.splitlines()[1].startswith("SLATE")
+    assert "soccer 1 (50%)" in text.splitlines()[1]
+    assert "soccer 1 of 2 (50%)" in text
+
+
+def test_a_pool_with_no_soccer_does_not_divide_by_zero():
+    m = _autobet()
+    rule = _rule(m)
+    text = m.facets([], {}, rule)
+    assert "soccer 0 (0%)" in text.splitlines()[1]
+    assert "0 of 0 dates" in text.splitlines()[1]
