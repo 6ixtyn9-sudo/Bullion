@@ -443,6 +443,8 @@ def _report_with_coverage(
 
 NOW = datetime(2026, 12, 14, 11, 15, tzinfo=timezone.utc)
 AS_OF = "2026-12-14T11:15:00Z"
+NOW_2026_12_20 = datetime(2026, 12, 20, 6, 0, tzinfo=timezone.utc)
+AS_OF_2026_12_20 = "2026-12-20T06:00:00Z"
 
 
 def test_a_census_that_was_never_taken_is_asked_again(tmp_path, probe):
@@ -691,3 +693,71 @@ def test_the_probe_records_the_board_it_swept(probe):
     assert board["pages_fetched"] <= 2
     assert board["btts_count"] == 1
     assert board["coverage"] is not None and board["coverage"] < 1.0
+
+
+# --- a lane whose feed publishes no odds is an answer, not a delay ---------
+
+def _lane_report(tmp_path, lane, *, pre_events, offers, coverage):
+    report = tmp_path / "probe.json"
+    report.write_text(
+        json.dumps(
+            {
+                "schema_version": "bullion.espn_probe",
+                "mode": "live",
+                "captured_utc": "2026-12-20T05:16:19Z",
+                "sast_day": "2026-12-20",
+                "probed_lanes": [lane],
+                "leagues": {
+                    lane: {
+                        "pre_events": pre_events,
+                        "events_with_offers": offers,
+                        "coverage": {"named_book_pre_tip": coverage},
+                    }
+                },
+            }
+        )
+    )
+    return report
+
+
+def test_a_lane_that_publishes_no_odds_does_not_re_trigger_the_probe(tmp_path, probe):
+    """ncaa_w shipped 178 pre-match fixtures and 0 with an odds array.
+
+    ``named_book_coverage_below_50pct`` means "the books have not posted yet" for
+    a lane that carries prices. For a lane whose every fixture came back without
+    an odds array there is nothing to wait for — and re-probing it made the probe
+    report new on every dispatch, so the boards were swept on all ~13 ticks a day
+    instead of once.
+    """
+    report = _lane_report(
+        tmp_path, "ncaa_w", pre_events=178, offers=0,
+        coverage={"moneyline": {"status": "ok", "event_coverage": 0.0, "sample_size": 8}},
+    )
+    payload = json.loads(report.read_text())
+    assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF_2026_12_20) == []
+    needed, detail = probe.refresh_needed(report, 30.0, now=NOW_2026_12_20)
+    assert needed is False, detail
+
+
+def test_a_lane_whose_books_have_not_posted_yet_still_re_triggers(tmp_path, probe):
+    """The 2026-12-14 case has to survive: offers present, no named-book price."""
+    report = _lane_report(
+        tmp_path, "esp.1", pre_events=6, offers=6,
+        coverage={"total": {"status": "ok", "event_coverage": 0.0, "sample_size": 6}},
+    )
+    payload = json.loads(report.read_text())
+    assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF_2026_12_20) == ["esp.1"]
+
+
+def test_a_lane_with_no_fixtures_at_all_is_not_asked_again(tmp_path, probe):
+    from bullion.espn import TRACKED_MARKETS
+
+    # every market has to say "no fixtures" for the lane to read as empty; a
+    # report missing market entries looks like a skipped measurement instead
+    report = _lane_report(
+        tmp_path, "fra.1", pre_events=0, offers=0,
+        coverage={m: {"status": "no_pre_match_events", "sample_size": 0}
+                  for m in TRACKED_MARKETS},
+    )
+    payload = json.loads(report.read_text())
+    assert probe.lanes_awaiting_coverage(payload, as_of_utc=AS_OF_2026_12_20) == []
