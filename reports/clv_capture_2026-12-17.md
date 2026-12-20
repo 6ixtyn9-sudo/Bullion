@@ -305,3 +305,21 @@ So the gap is **67 legs**, and it is not a scheduling gap:
    reading.
 
     python3 scripts/clv_report.py --populations localdata/_backfill/clv_2026-12-17.json --receipts localdata
+
+### 2026-12-20 — the EDGE card joins the 22nd's agenda
+
+Nothing above is edited. This is an addition, and it does not move the
+pre-registration.
+
+The 22nd's decidable item is staking, and it stays staking. A second item should
+be on the table because it is also a policy choice rather than an edge claim: the
+**EDGE card has placed zero tickets in twelve dates**, and its bar requires
++3.34 pp of shrunk cell edge while the best measured cell in the warehouse is at
++0.77 pp. The record, the arithmetic and four options are in
+`reports/edge_card_2026-12-20.md`; the numbers are one command away
+(`python3 scripts/bullion_autobet.py --facets`).
+
+It belongs on the 22nd for the same reason staking does: neither needs a leg of
+evidence, because neither is a claim about whether the model beats the market.
+Lane promotion or demotion remains undecidable, and so does any statement that
+EDGE "would have won" — it has never placed a leg.

@@ -48,14 +48,19 @@ import copy
 import json
 import math
 import os
+import random
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Container, Dict, List, Optional, Tuple
+from typing import Any, Callable, Container, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+# ``bar_sweep`` borrows the repo's clustered bootstrap from the calibration trial;
+# a tick never calls it, but the import has to resolve when tests load this file
+# by path as well as when the tick runs it as a script.
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from bullion.calibration import devig_probability  # noqa: E402
 from bullion.replay import load_evidence  # noqa: E402
@@ -916,6 +921,101 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
     return "\n".join(out)
 
 
+#: ``min_ev`` grid for ``--bar-sweep``. 0.02 is production, so the anchor row is
+#: the committed card itself; the negative arms are not proposals, they exist to
+#: find where the card starts firing at all, which is the first thing to know
+#: before arguing about where its bar belongs.
+BAR_ARMS: Tuple[float, ...] = (0.02, 0.01, 0.005, 0.0, -0.02, -0.03, -0.04, -0.05)
+
+#: Fixed before the first run, so an arm cannot be re-drawn until it looks good.
+BAR_SWEEP_SEED = 20261220
+
+
+def _daily_units(record: List[dict], key: str) -> List[float]:
+    """Settled profit per day that staked, in the ledger's flat-1u convention."""
+    out: List[float] = []
+    for row in record:
+        settled = [t["profit"] for t in row["cards"][key]["tickets"] if t["profit"] is not None]
+        if settled:
+            out.append(sum(settled))
+    return out
+
+
+def bar_sweep(
+    record: List[dict],
+    pool: Dict[str, List[dict]],
+    rule: Rule,
+    *,
+    card: str = "edge",
+    arms: Sequence[float] = BAR_ARMS,
+) -> str:
+    """What the card would have bet at each ``min_ev``, with an interval on each arm.
+
+    The bar is ``a x min_ev`` on ``ev = (p_market + cell_edge) * price - 1``. Through
+    twelve dates it admitted nothing, which made "the bar is too high" a claim about
+    an empty set. This replays the same pool through the same walk-forward at a grid
+    of bars and reports what each arm did, using ``_card_facets`` for the counts so
+    the anchor row is the card itself and cannot drift from it.
+
+    Intervals are day-clustered -- tickets within a day share prices and outcomes --
+    and MDE80 is printed before the estimate off the repo's own bootstrap, the way
+    the calibration sweeps print it.
+
+    The verdict vocabulary refuses the flattering read: an arm that bets nothing is
+    NO EVIDENCE rather than NULL, a one-day arm carries no interval, and because the
+    production arm bets nothing there is no paired test -- every arm is measured
+    against zero, and the output says so instead of dressing a one-sample read as an
+    A/B.
+    """
+    from seed_calibration_trial import MDE80_FACTOR, bootstrap
+
+    current = float(getattr(rule, "min_ev", 0.0) or 0.0)
+    dates = [r["date"] for r in record]
+    span = f"{dates[0]}..{dates[-1]} ({len(dates)} dates)" if dates else "no dates"
+    out: List[str] = [
+        f"BAR SWEEP · {card} · bar = a x min_ev · per-day profit, flat 1u · "
+        f"{span} · anchor min_ev {current:+.3f}",
+        "",
+        f"{'min_ev':>8s} {'tickets':>8s} {'settled':>8s} {'legs':>5s} {'hit':>6s} "
+        f"{'days':>5s} {'units':>8s} {'mean/day':>9s} {'95% CI':>18s} {'MDE80':>7s}  verdict",
+    ]
+    for arm in arms:
+        if abs(arm - current) < 1e-12:
+            arm_record = record
+        else:
+            arm_rule = Rule(**{**{k: getattr(rule, k) for k in _rule_fields()}, "min_ev": arm})
+            # Same reason ``facets`` deep-copies: the walk-forward writes on the legs
+            # it composes, and an arm must not mark the record it is measured against.
+            arm_record = walk_forward(copy.deepcopy(pool), arm_rule)
+        f = _card_facets(arm_record, card)
+        per_day = _daily_units(arm_record, card)
+        hit = "n/a"
+        if f["leg_won"] + f["leg_lost"]:
+            hit = f"{f['leg_won'] / (f['leg_won'] + f['leg_lost']) * 100:.1f}%"
+        if not per_day:
+            mean, ci, mde, verdict = "n/a", "n/a", "n/a", "NO EVIDENCE"
+        elif len(per_day) < 2:
+            mean, ci, mde, verdict = f"{per_day[0]:+.3f}", "n/a", "n/a", "SINGLE DAY"
+        else:
+            point, lo, hi, se = bootstrap(per_day, random.Random(BAR_SWEEP_SEED))
+            mean, ci, mde = f"{point:+.3f}", f"[{lo:+.2f}, {hi:+.2f}]", f"{MDE80_FACTOR * se:.2f}"
+            verdict = "CANDIDATE" if (lo > 0.0 or hi < 0.0) else "NULL"
+        out.append(
+            f"{arm:>+8.3f} {f['tickets']:>8d} {f['settled']:>8d} {f['legs']:>5d} "
+            f"{hit:>6s} {f['days']:>5d} {f['units']:>+8.3f} {mean:>9s} {ci:>18s} {mde:>7s}  {verdict}"
+        )
+    out.append("")
+    out.append(
+        "No paired test: the production arm places zero tickets, so every arm is measured "
+        "against zero rather than against a baseline that bet."
+    )
+    out.append(
+        "CANDIDATE needs a day-clustered interval that excludes 0 and more than one day "
+        "staked; an arm that bets nothing is NO EVIDENCE, not a null result."
+    )
+    return "\n".join(out)
+
+
 def write_card(localdata: Path, record: List[dict], card: str) -> Path:
     """Write the card, and only the card.
 
@@ -1119,6 +1219,11 @@ def main(argv=None) -> None:
         metavar="FLOOR",
         help="per-card census and a shadow run with MODEL's floor on (default 0.02)",
     )
+    parser.add_argument(
+        "--bar-sweep",
+        action="store_true",
+        help="what the EDGE card would bet at a grid of min_ev, with day-clustered intervals",
+    )
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
     rule = Rule(min_ev=args.min_ev, edge_prior_sd=args.edge_prior_sd, gain=args.gain, a_min=args.a_min, a_max=args.a_max, window=args.window, feedback_min=args.feedback_min, max_legs=args.max_legs, max_combined=args.max_combined, min_leg_odds=args.min_leg_odds, max_claimed_ev=args.max_claimed_ev, max_per_league=args.max_per_league, proven_lane_legs=args.proven_lane_legs, tickets_per_freeze=args.tickets_per_freeze, allow_singles=args.allow_singles, midday_freeze_hour=args.midday_freeze_hour, afternoon_freeze_hour=args.afternoon_freeze_hour, prime_freeze_hour=args.prime_freeze_hour, evening_freeze_hour=args.evening_freeze_hour, night_freeze_hour=args.night_freeze_hour, late_freeze_hour=args.late_freeze_hour, max_legs_per_lane_per_day=args.lane_cap, model_min_ev=args.model_min_ev)
@@ -1152,6 +1257,11 @@ def main(argv=None) -> None:
         print()
     if args.facets is not None:
         print(facets(record, pool, rule, floor=args.facets))
+        if not args.write and not args.bar_sweep:
+            return
+        print()
+    if args.bar_sweep:
+        print(bar_sweep(record, pool, rule))
         if not args.write:
             return
         print()

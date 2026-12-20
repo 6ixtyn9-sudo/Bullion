@@ -180,3 +180,61 @@ def test_the_census_does_not_mutate_the_record_it_describes(tmp_path):
     snapshot = [(leg.get("model_ev"), leg.get("field_games"), leg.get("field_rank")) for leg in legs]
     m.facets(record, {"2026-12-19": legs}, rule)
     assert [(leg.get("model_ev"), leg.get("field_games"), leg.get("field_rank")) for leg in legs] == snapshot
+
+
+def _edge_record(profits):
+    """One EDGE ticket per value, one per date, settled."""
+    record = []
+    for i, profit in enumerate(profits):
+        date = f"2026-12-{9 + i:02d}"
+        legs = [{"league": "nba", "market": "total", "grade": 1.0 if profit > 0 else 0.0,
+                 "price": 1.909, "p_market": 0.5, "edge": 0.0, "game": f"g{i}", "model_ev": 0.01}]
+        record.append({
+            "date": date,
+            "pool": 1,
+            "cards": {"edge": {"tickets": [{"freeze": "night", "legs": legs, "combined": 1.909,
+                                            "profit": profit}]},
+                      "model": {"tickets": []},
+                      "banker": {"tickets": []}},
+            "freezes": {},
+        })
+    return record
+
+
+def test_the_bar_sweep_anchors_on_the_card_and_calls_an_empty_arm_no_evidence():
+    """The anchor is the record itself, so it cannot drift from the card it sweeps."""
+    m = _autobet()
+    rule = _rule(m, min_ev=0.02)
+    record = _edge_record([1.0, 1.2, 0.8, 1.1, 0.9])
+    text = m.bar_sweep(record, {"2026-12-09": []}, rule, arms=(0.02, 0.0))
+    anchor_line, wider_line = text.splitlines()[3:5]
+    assert anchor_line.endswith("CANDIDATE")
+    assert anchor_line.split()[1] == "5"            # the record's own five tickets
+    assert wider_line.endswith("NO EVIDENCE")       # the wider arm bet nothing here
+    assert "No paired test" in text
+
+
+def test_a_one_day_arm_is_refused_an_interval_rather_than_given_a_wide_one():
+    m = _autobet()
+    rule = _rule(m, min_ev=0.02)
+    text = m.bar_sweep(_edge_record([3.894]), {"2026-12-09": []}, rule, arms=(0.02,))
+    row = text.splitlines()[3]
+    assert row.endswith("SINGLE DAY")
+    assert "n/a" in row
+
+
+def test_pending_tickets_are_not_counted_as_profit():
+    m = _autobet()
+    record = _edge_record([1.0])
+    record[0]["cards"]["edge"]["tickets"].append(
+        {"freeze": "night", "legs": [], "combined": 2.0, "profit": None})
+    assert m._daily_units(record, "edge") == [1.0]
+
+
+def test_the_sweep_grid_starts_at_production_and_reaches_negative_ev():
+    """The grid is pre-registered: 0.02 is production, and the negative arms find
+    where the card starts firing instead of assuming it never will."""
+    m = _autobet()
+    assert m.BAR_ARMS[0] == 0.02
+    assert min(m.BAR_ARMS) < 0.0
+    assert list(m.BAR_ARMS) == sorted(m.BAR_ARMS, reverse=True)
