@@ -1856,7 +1856,14 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "204d0da90bfb38e60b7d": "win",
+        "3757a13e009bdd0ee275": "loss",
+        "76876d70e4907aef15dd": "loss",
+        "8e34f7c40df3555cd6bb": "win",
+        "98e57124ec0042867685": "loss",
+        "fe7e19cf8ced53723725": "win"
+      },
       "date": "2026-12-19",
       "decision_id": "2d881ee5019ae525ab9b",
       "frozen_at": "2026-12-19T21:17:32Z",
@@ -1869,10 +1876,10 @@
           "combined_decimal_odds": 4.5991,
           "effective_decimal_odds": 4.5991,
           "estimated_joint_win_probability": 0.23071814,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
+            "loss",
             null
           ],
           "legs": [
@@ -2019,7 +2026,7 @@
               "forecast_id": "98e57124ec0042867685",
               "freeze_age_hours": 0.71,
               "game_id": "401873125",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Philadelphia Eagles",
               "league": "nfl",
               "line": 40.5,
@@ -2042,7 +2049,7 @@
                 "sigma_total": 13.0955,
                 "surface": "empirical_score"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "98e57124ec0042867685",
@@ -2251,7 +2258,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -10.10904,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -2260,24 +2267,24 @@
           "stake_units": 10.10904,
           "ticket_id": "7a3582367b751c3cfb67",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.5,
+  "hit_rate": 0.42857142857142855,
   "league": "NFL",
-  "losses": 3,
+  "losses": 4,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 1,
-  "profit_units": 21.308733,
+  "pending_positions": 0,
+  "profit_units": 11.199693,
   "published_positions": 0,
   "pushes": 0,
-  "roi": 0.4456262642599995,
+  "roi": 0.19334304080109185,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.249027,
+  "selected_leg_book_brier": 0.25022,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.186775,
@@ -2292,18 +2299,18 @@
       "n": 3
     },
     "total": {
-      "book_brier": 0.25513,
-      "delta": -0.061217,
-      "model_brier": 0.193912,
-      "n": 5
+      "book_brier": 0.2561,
+      "delta": -0.044897,
+      "model_brier": 0.211203,
+      "n": 6
     }
   },
-  "selected_leg_brier_delta": -0.053016,
-  "selected_leg_games": 7,
-  "selected_leg_model_brier": 0.196011,
-  "selected_leg_n": 9,
-  "settled_positions": 6,
-  "settled_stake_units": 47.81749799999999,
+  "selected_leg_brier_delta": -0.044044,
+  "selected_leg_games": 8,
+  "selected_leg_model_brier": 0.206176,
+  "selected_leg_n": 10,
+  "settled_positions": 7,
+  "settled_stake_units": 57.926537999999994,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 3
 }
