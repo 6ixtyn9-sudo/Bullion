@@ -223,3 +223,52 @@ def test_the_lane_tally_states_that_it_admits_nothing(probe):
 
 def test_no_sweep_produces_no_tally(probe):
     assert probe.summarise_prop_quotes([{"game_id": "1", "core_odds": {"offers": 0}}]) is None
+
+
+# --- coverage is counted by source, never blended --------------------------
+
+def test_board_coverage_is_counted_per_family_over_the_boards_swept(probe):
+    field_presence = [
+        {"game_id": "1", "core_odds": {"prop_board": [{"labelled_quotes": [
+            {"family": "corners", "type_id": "171", "line": 9.5,
+             "sides": {"over": 1.71, "under": 2.10}, "two_sided": True},
+            {"family": "team_total", "type_id": "184", "line": 1.5,
+             "sides": {"over": 1.8}, "two_sided": False},
+        ]}]}},
+        {"game_id": "2", "core_odds": {"prop_board": [{"labelled_quotes": [
+            {"family": "corners", "type_id": "171", "line": 8.5,
+             "sides": {"over": 1.9, "under": 1.95}, "two_sided": True},
+        ]}]}},
+    ]
+    tally = probe.summarise_prop_quotes(field_presence)
+    # corners priced both sides on both boards; team_total never priced two sides
+    assert tally["family_coverage"] == {"corners": {"events": 2, "of": 2, "coverage": 1.0}}
+    # the family that never completed a pair is not reported as covered
+    assert "team_total" not in tally["family_coverage"]
+
+
+def test_a_one_sided_family_does_not_count_as_covered(probe):
+    tally = probe.summarise_prop_quotes([
+        {"game_id": "1", "core_odds": {"prop_board": [{"labelled_quotes": [
+            {"family": "team_total", "type_id": "184", "line": 1.5,
+             "sides": {"over": 1.8}, "two_sided": False},
+        ]}]}},
+    ])
+    assert tally["family_coverage"] == {}
+    assert tally["quotes"] == 1  # the price is still kept as evidence
+
+
+def test_board_coverage_never_touches_the_admission_block(probe):
+    """Two numbers, two blocks: a swept board must not be able to admit a market."""
+    from bullion.espn import PROBE_SCHEMA
+
+    field_presence = [{"game_id": "1", "core_odds": {"prop_board": [{"labelled_quotes": [
+        {"family": "btts", "type_id": "152", "line": None,
+         "sides": {"yes": 2.4, "no": 1.6}, "two_sided": True},
+    ]}]}}]
+    tally = probe.summarise_prop_quotes(field_presence)
+    assert tally["admitted"] is False
+    # the block the gate reads is a different key, and summing board quotes into
+    # it would be a betting change, not a measurement
+    assert "named_book_pre_tip" not in tally
+    assert PROBE_SCHEMA  # contract stamp still the one lane_permission checks
