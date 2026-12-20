@@ -318,17 +318,31 @@ def summarise_prop_quotes(field_presence: Any) -> Optional[Dict[str, Any]]:
         return None
     by_family: Dict[str, int] = {}
     two_sided: Dict[str, int] = {}
+    events_with_two_sided: Dict[str, set] = {}
     for quote in quotes:
         family = str(quote.get("family"))
         by_family[family] = by_family.get(family, 0) + 1
         if quote.get("two_sided"):
             two_sided[family] = two_sided.get(family, 0) + 1
+            # A board-sourced coverage number has to be comparable to the
+            # named-book one, so it is counted the same way: how many of the
+            # fixtures we swept this family actually priced, both sides.
+            events_with_two_sided.setdefault(family, set()).add(str(quote.get("game_id")))
+    family_coverage = {
+        family: {
+            "events": len(events),
+            "of": boards,
+            "coverage": round(len(events) / boards, 4) if boards else None,
+        }
+        for family, events in sorted(events_with_two_sided.items())
+    }
     return {
         "boards_swept": boards,
         "quotes": len(quotes),
         "two_sided": sum(1 for quote in quotes if quote.get("two_sided")),
         "by_family": dict(sorted(by_family.items())),
         "two_sided_by_family": dict(sorted(two_sided.items())),
+        "family_coverage": family_coverage,
         "admitted": False,
         "note": "measured, not admitted: coverage still counts named-book quotes only",
         "samples": quotes[:40],
@@ -694,6 +708,16 @@ def probe_league(
     tally = summarise_prop_quotes(entry["summary"]["field_presence"])
     if tally is not None:
         entry["prop_quotes"] = tally
+        # The board is a named book's own feed, but its prices are counted in a
+        # separate block. Folding them into ``named_book_pre_tip`` would let a
+        # swept page admit a market, and nothing widens while the freeze stands.
+        # Kept apart, the 22nd can read both numbers side by side and decide.
+        entry["coverage"]["prop_board_pre_tip"] = {
+            "by_family": tally["family_coverage"],
+            "boards_swept": tally["boards_swept"],
+            "admitted": False,
+            "note": "counted separately from named_book_pre_tip; admission still reads the named-book block",
+        }
 
     if summary_sample:
         summary_block = _coverage_block(

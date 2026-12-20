@@ -73,14 +73,19 @@ def test_barbell_prefers_the_wider_price_span() -> None:
     assert barbell_prices[-1] >= blend_prices[-1]
 
 
-def test_production_lane_bank_is_unchanged() -> None:
-    """A receipt frozen under the blend still replays to the same bank."""
+def test_production_lane_bank_is_the_bank_the_report_quotes() -> None:
+    """The lane report's base has to be the lane's own replay, not a sibling of it.
+
+    The bank itself moves as receipts settle, so it is compared across the two
+    paths that compute it rather than to a number written down in December.
+    """
     days = load_evidence(ROOT / "localdata")
-    res = replay(
-        days, ReplaySpec(leagues=("esp.1",), stake_mode="daily_pct", stake_frac=0.25)
-    )
-    assert res["settled_days"] == 4
-    assert res["final_bank"] == pytest.approx(260.026, abs=0.01)
+    spec = ReplaySpec(leagues=("esp.1",), stake_mode="daily_pct", stake_frac=0.25)
+    res = replay(days, spec)
+    row = next(row for row in lane_barbell_report(days)["lanes"] if row["lane"] == "esp.1")
+    assert row["base_bank"] == pytest.approx(res["final_bank"], abs=0.01)
+    assert row["settled_days"] == res["settled_days"]
+    assert res["settled_days"] > 0
 
 
 def test_lane_report_pairs_each_lane_and_totals_add_up() -> None:

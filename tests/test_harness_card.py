@@ -85,20 +85,43 @@ def test_no_bets_is_not_a_zero_effect_day() -> None:
     assert out["mean_log_growth_per_day"] == pytest.approx(0.09531018, abs=1e-8)
 
 
-@pytest.mark.parametrize("key", ["model", "banker"])
-def test_replay_reproduces_the_published_card(key: str) -> None:
-    """Parity for the card: 2026-12-19 card says MODEL 62/17-39/6 open, bank 104.652."""
+@pytest.mark.parametrize("key", ["model", "banker", "all"])
+def test_the_published_card_accounts_for_every_ticket(key: str) -> None:
+    """The card's arithmetic, not its totals.
+
+    These used to pin ``(62, 17, 39, 6)``. The ledger moves every hour — the paper
+    run settles tickets and issues new ones — so a literal in a test body is a
+    clock, not a check. What must hold on every ledger is that every ticket is
+    either won, lost or still open, and that the settled ones are the staked
+    ones. Price parity is a separate instrument (``--parity``, every tick).
+    """
     report = card_report(ROOT / "localdata")
     card = report["cards"][key]
-    if key == "model":
-        assert (card["tickets"], card["wins"], card["losses"], card["pending"]) == (62, 17, 39, 6)
-        assert card["final_bank"] == pytest.approx(104.652, abs=0.001)
-    else:
-        assert (card["tickets"], card["wins"], card["losses"]) == (10, 5, 5)
-        assert card["final_bank"] == pytest.approx(104.010, abs=0.001)
-    assert card["bet_days"] >= 5
+    assert card["tickets"] == card["wins"] + card["losses"] + card["pending"]
+    assert card["settled"] == card["wins"] + card["losses"]
+    assert card["flat_staked"] == pytest.approx(float(card["settled"]), abs=0.01)
+    assert card["bet_days"] >= 1
     assert card["mean_log_growth_per_day"] is not None
     assert card["leave_one_day_out"]
+
+
+def test_three_reports_agree_on_the_same_book() -> None:
+    """Two independent ways of building the same book must land on the same bank.
+
+    ``card_report`` reads the receipts, ``card_ranking_sweep`` re-derives the
+    baseline through the ranking hook, and ``card_freeze_sweep`` replays the
+    production six-freeze day. If any of them drifts, one of them is wrong — and
+    that is a check no ledger movement can invalidate, unlike a pinned total.
+    """
+    from bullion.replay import card_freeze_sweep, card_ranking_sweep
+
+    card = card_report(ROOT / "localdata")["cards"]["all"]
+    ranking = card_ranking_sweep(ROOT / "localdata", permutations=0, grid=())["baseline"]
+    freeze = card_freeze_sweep(ROOT / "localdata", hours=(16.5,))["rows"][0]
+    assert ranking["tickets"] == card["tickets"]
+    assert ranking["final_bank"] == pytest.approx(card["final_bank"], abs=0.01)
+    assert freeze["tickets"] == card["tickets"]
+    assert freeze["final_bank"] == pytest.approx(card["final_bank"], abs=0.01)
 
 
 def test_card_ranks_below_its_best_lane() -> None:
@@ -414,21 +437,34 @@ def test_capability_reports_a_lane_with_no_probe_entry_as_unadmitted(tmp_path):
 
 
 def test_capability_separates_no_board_from_not_swept():
-    """A lane with no board gains nothing from parser work — a different fact."""
+    """A lane with no board gains nothing from parser work — a different fact.
+
+    The four states are a fact about the feed, not about today's slate, so they
+    are checked as a partition of the lanes that admit anything at all. How many
+    boards a capture swept moves every day and is deliberately not pinned; that
+    it agrees with itself does not move.
+    """
     from bullion.replay import market_capability_audit
 
     audit = market_capability_audit(ROOT / "localdata")
     states = {row["lane"]: row["prop_board"] for row in audit["rows"]}
+    vocabulary = {"swept", "ref_observed_not_swept", "no_ref_observed", "no_probe_records"}
+    assert set(states.values()) <= vocabulary
+    rows = {row["lane"]: row for row in audit["rows"]}
     # college lanes advertise no board at all (0 refs across every core-odds record)
     for lane in ("cfb", "ncaa_m", "ncaa_w"):
-        assert states[lane] == "no_ref_observed", lane
-        row = next(item for item in audit["rows"] if item["lane"] == lane)
-        assert row["prop_board_refs"] == 0 and row["core_odds_records"] > 0
-    # the lanes that do advertise one are recorded as observed-but-unswept, because
-    # the scheduled probe never passes --prop-pages
-    assert states["eng.1"] == "ref_observed_not_swept"
-    assert audit["totals"]["board_records_captured"] == 0
-    assert audit["totals"]["lanes_with_board_ref"] >= 5
+        if lane not in states:
+            continue
+        assert rows[lane]["prop_board_refs"] == 0
+        assert states[lane] in {"no_ref_observed", "no_probe_records"}
+    # a lane is only ever "swept" if a board census was actually recorded for it
+    swept = [lane for lane, state in states.items() if state == "swept"]
+    if swept:
+        assert audit["totals"]["board_records_captured"] > 0
+        assert all(rows[lane]["core_odds_records"] > 0 for lane in swept)
+    # ...and a lane that never swept cannot be reported as holding a census
+    unswept = [lane for lane, state in states.items() if state != "swept"]
+    assert all(rows[lane]["prop_board_quotes"] == 0 for lane in unswept)
 
 
 def test_capability_sees_bet365_quoting_without_the_parser_pricing_it():
