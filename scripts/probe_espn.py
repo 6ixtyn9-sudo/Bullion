@@ -159,10 +159,32 @@ def lanes_awaiting_coverage(report: dict, *, as_of_utc: Optional[str] = None) ->
         league = LEAGUES.get(key)
         if league is None:
             continue
+        entry = (report.get("leagues") or {}).get(key) or {}
+        if _publishes_no_offers(entry):
+            # A feed that published no odds anywhere is an answer, not a delay.
+            # ``named_book_coverage_below_50pct`` means "the books have not posted
+            # yet" for a lane that does carry prices; for a lane whose every
+            # fixture came back without an odds array there is nothing to wait
+            # for, and re-probing it holds the whole probe open on every tick.
+            # 2026-12-20: ncaa_w, 178 pre-match events, 0 with offers, which made
+            # the file genuinely new on every dispatch and swept the boards again
+            # each tick instead of once a day.
+            continue
         permission = lane_permission(report, league, as_of_utc=as_of_utc)
         if permission.reason in AWAITING_COVERAGE_REASONS:
             short.append(key)
     return short
+
+
+def _publishes_no_offers(entry: Dict[str, Any]) -> bool:
+    """True when a lane had fixtures and not one of them carried an odds array."""
+    if not isinstance(entry, dict):
+        return False
+    pre = entry.get("pre_events")
+    offers = entry.get("events_with_offers")
+    if not isinstance(pre, int) or not isinstance(offers, int):
+        return False
+    return pre > 0 and offers == 0
 
 
 def refresh_needed(
