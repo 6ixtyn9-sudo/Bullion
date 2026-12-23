@@ -602,6 +602,10 @@ population, the statistic, the n thresholds, the three decision bands, what the
 capture dispatches land. It is written to be read cold, by a session that did
 not produce it.
 
+**Settings are frozen until the 2027-01-03 review.**
+`reports/observation_period_2026-12-23.md` says what stays as it is, what the
+review decides, and which published card returns the harness had wrong.
+
 * **274 offline unit tests** (`pytest -q`), sockets blocked. They cover: side
   resolution from `homeAway`, odds nesting and coverage gaps, `$ref` predictor
   orientation and contradiction handling, post-tip rejection, summary/OT period

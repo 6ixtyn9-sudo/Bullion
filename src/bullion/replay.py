@@ -76,7 +76,12 @@ class ReplaySpec:
     edge_flag_threshold: Optional[float] = None
     forbid_alt_line_reuse: Optional[bool] = None
     forbid_opposing: Optional[bool] = None  # alias for forbid_conflicting_game_sides
+    #: ``False`` drops every leg that was let in past a gate because its lane was
+    #: cold. ``True`` cannot add legs a receipt refused, so it is the same as None.
     allow_provisional: Optional[bool] = None
+    #: ``False`` drops only the legs let in although the book out-predicts the
+    #: model on their market (``worse_than_book`` moved to provisional).
+    admit_trailing_book: Optional[bool] = None
     markets: Tuple[str, ...] = ()
     exclude_markets: Tuple[str, ...] = ()
     leagues: Tuple[str, ...] = ()
@@ -324,12 +329,16 @@ def policy_limits(day: DayEvidence, spec: ReplaySpec) -> Dict[str, Any]:
         else policy.get("max_combined_odds"),
         "forbid_conflicting": bool(policy.get("forbid_conflicting_game_sides", True)) if spec.forbid_opposing is None else bool(spec.forbid_opposing),
         "require_disjoint_games": bool(policy.get("require_disjoint_games", False)),
-        "allow_provisional": spec.allow_provisional if spec.allow_provisional is not None else bool(policy.get("allow_provisional", True)),
     }
 
 
+def trails_book(row: Dict[str, Any]) -> bool:
+    """True when a leg was admitted although the book out-predicts the model on it."""
+    return "worse_than_book" in ((row.get("eligibility") or {}).get("provisional_reasons") or [])
+
+
 def _filter_pool(pool: Sequence[Dict[str, Any]], spec: ReplaySpec) -> List[Dict[str, Any]]:
-    if not spec.markets and not spec.exclude_markets and not spec.leagues and spec.min_leg_prob is None and not spec.include_derived:
+    if not spec.markets and not spec.exclude_markets and not spec.leagues and spec.min_leg_prob is None and not spec.include_derived and spec.allow_provisional is not False and spec.admit_trailing_book is not False:
         return list(pool)
     out: List[Dict[str, Any]] = []
     for row in pool:
@@ -347,6 +356,10 @@ def _filter_pool(pool: Sequence[Dict[str, Any]], spec: ReplaySpec) -> List[Dict[
                 p = row.get("raw_probability")
             if p is None or float(p) < float(spec.min_leg_prob):
                 continue
+        if spec.allow_provisional is False and (row.get("eligibility") or {}).get("provisional_reasons"):
+            continue
+        if spec.admit_trailing_book is False and trails_book(row):
+            continue
         # derived rows disabled by default — Bullion does not mint derived spread rows,
         # but Satellites does; keep parity: when include_derived is False, drop them.
         if not spec.include_derived and row.get("derived"):
@@ -1178,16 +1191,25 @@ def replay_autobet(
     }
 
 
-def _card_day_series(
-    record: Sequence[Dict[str, Any]], key: str
-) -> List[Tuple[str, float, float, int, int, int, int]]:
-    """(date, settled profit, settled stake, settled n, pending n) for one card.
+#: (date, profit, stake, settled, pending, won, lost, flat profit) for one card-day.
+CardDay = Tuple[str, float, float, int, int, int, int, float]
 
-    ``profit`` is returned in the card's own staked units, which is what the
-    published bank is denominated in; a flat unit-per-ticket reading divides it
-    by ``stake`` at the summary, never here.
+
+def ticket_flat_profit(ticket: Dict[str, Any]) -> float:
+    """A settled ticket's result per 1u staked on it."""
+    stake = float(ticket.get("stake") or 0.0)
+    return float(ticket.get("profit") or 0.0) / stake if stake else 0.0
+
+
+def _card_day_series(record: Sequence[Dict[str, Any]], key: str) -> List[CardDay]:
+    """One row per date for one card.
+
+    ``profit`` is in the card's own staked units, which is what the published bank
+    is denominated in. Flat profit is summed ticket by ticket here because it
+    cannot be recovered later: a day's profit over its stake is that day's average
+    return, and tickets in one day carry different stakes.
     """
-    out: List[Tuple[str, float, float, int, int, int, int]] = []
+    out: List[CardDay] = []
     for row in record:
         tickets: List[Dict[str, Any]] = []
         if key == "all":
@@ -1208,13 +1230,14 @@ def _card_day_series(
                 len(tickets) - len(settled),
                 won,
                 len(settled) - won,
+                sum(ticket_flat_profit(t) for t in settled),
             )
         )
     return out
 
 
 def _card_summary(
-    series: Sequence[Tuple[str, float, float, int, int, int, int]],
+    series: Sequence[CardDay],
     *,
     starting_bank: float,
 ) -> Dict[str, Any]:
@@ -1242,14 +1265,16 @@ def _card_summary(
     growths: List[float] = []
     flat_profit = 0.0
     flat_staked = 0.0
-    for _date, profit, stake, n, _pending, _won, _lost in bets:
+    for _date, profit, _stake, n, _pending, _won, _lost, flat in bets:
         growths.append(math.log(max((bank + profit) / bank, 1e-9)))
         bank += profit
         peak = max(peak, bank)
         if peak > 0:
             max_dd = min(max_dd, bank / peak - 1.0)
         flat_staked += float(n)
-        flat_profit += (profit / stake) if stake else 0.0
+        # Used to add profit / stake for the whole day, i.e. one day's average, and
+        # then divide by tickets: a sum of 13 averages over 80 tickets.
+        flat_profit += flat
     mean_growth = sum(growths) / len(growths)
     return {
         "bet_days": len(bets),
@@ -1306,7 +1331,7 @@ def card_report(
         summary = _card_summary(series, starting_bank=starting_bank)
         if record:
             loo = []
-            for date, _p, _s, n, _pending, _won, _lost in series:
+            for date, _p, _s, n, _pending, _won, _lost, _flat in series:
                 if not n:
                     continue
                 without = [row for row in series if row[0] != date]
@@ -1355,7 +1380,7 @@ CARD_RULE_VARIANTS: Tuple[Tuple[str, Dict[str, Any]], ...] = (
 
 
 def _card_daily_growth(
-    series: Sequence[Tuple[str, float, float, int, int, int, int]],
+    series: Sequence[CardDay],
     *,
     starting_bank: float,
 ) -> Dict[str, Optional[float]]:
@@ -1367,7 +1392,7 @@ def _card_daily_growth(
     """
     out: Dict[str, Optional[float]] = {}
     bank = float(starting_bank)
-    for date, profit, _stake, n, pending, _won, _lost in series:
+    for date, profit, _stake, n, pending, _won, _lost, _flat in series:
         if pending:
             out[date] = None
             continue
@@ -2310,7 +2335,7 @@ def card_ranking_sweep(
     )[:3]:
         series = series_by_label.get(row["label"]) or []
         drops = []
-        for date, _profit, _stake, n, _pending, _won, _lost in series:
+        for date, _profit, _stake, n, _pending, _won, _lost, _flat in series:
             if not n:
                 continue
             reduced = _card_summary(
@@ -2638,7 +2663,7 @@ def market_capability_audit(localdata: Path, *, probe_path: Optional[Path] = Non
                 "now swept every tick and its labelled rows are counted in prop_board_quotes, but "
                 "coverage still counts named-book quotes only, so a board price cannot admit a "
                 "market; BTTS rows on that board carry no side label and are dropped rather than "
-                "guessed, and the freeze holds until the 22nd"
+                "guessed, and the settings freeze holds until the 2027-01-03 review"
             ),
         },
         "note": (
@@ -2983,6 +3008,100 @@ def lane_barbell_report(
             "each lane is its own 100u paper bank, so banks are not comparable across lanes; "
             "the paired delta within a lane is the measurement"
         ),
+    }
+
+
+#: Leg EV floors for ``--ev-floors``. ``None`` is the card as it is; 0.0 means
+#: "strictly above zero". Fixed here so a floor cannot be re-drawn until it wins.
+EV_FLOORS: Tuple[Optional[float], ...] = (None, 0.0, 0.02, 0.04, 0.06, 0.08, 0.10)
+
+#: Smallest step above zero, so a 0 % floor refuses a leg priced at exactly zero.
+_ABOVE_ZERO = 1e-9
+
+
+def _paired(diffs: Sequence[float]) -> Dict[str, Any]:
+    if not any(abs(d) > 1e-12 for d in diffs):
+        return {"mean": 0.0, "ci95": None, "p_better": None, "paired_days": len(diffs)}
+    boot = _bootstrap_mean(list(diffs), iterations=2000, seed=20261223)
+    return {"mean": boot["mean"], "ci95": boot["ci95"], "p_better": boot["p_positive"], "paired_days": len(diffs)}
+
+
+def ev_floor_report(
+    localdata: Path,
+    days: Sequence[DayEvidence],
+    *,
+    floors: Sequence[Optional[float]] = EV_FLOORS,
+    stake_frac: float = 0.25,
+) -> Dict[str, Any]:
+    """What each minimum leg EV would have done, to the lanes and to the cards.
+
+    Lanes run twice: on the legs they admitted, and with the legs whose book
+    out-predicts the model removed. EDGE runs under the rule in force from
+    ``EDGE_OBSERVED_FROM`` applied to every date, because its committed record on
+    earlier dates is a card that placed nothing. Every arm is paired by day with
+    its surface as it runs today, on log growth at ``stake_frac``.
+    """
+    mod = _autobet_module()
+    rows: List[Dict[str, Any]] = []
+
+    def add(surface: str, floor: Optional[float], n: int, won: int, flat: float, growth: Dict[Any, Optional[float]], base: Dict[Any, Optional[float]]) -> None:
+        diffs = [
+            (growth.get(k, 0.0) or 0.0) - (base.get(k, 0.0) or 0.0)
+            for k in sorted(set(growth) | set(base))
+            if growth.get(k, 0.0) is not None and base.get(k, 0.0) is not None
+        ]
+        rows.append(
+            {
+                "surface": surface,
+                "floor": floor,
+                "settled": n,
+                "wins": won,
+                "flat_profit": round(flat, 6),
+                "flat_roi": round(flat / n, 6) if n else None,
+                **_paired(diffs),
+            }
+        )
+
+    bases: Dict[str, Dict[Any, Optional[float]]] = {}
+    for surface, trailing in (("lanes", None), ("lanes, trailing-book legs out", False)):
+        for floor in floors:
+            spec = ReplaySpec(
+                stake_mode="daily_pct",
+                stake_frac=stake_frac,
+                min_claimed_edge=None if floor is None else floor + _ABOVE_ZERO,
+                admit_trailing_book=trailing,
+            )
+            result = replay(days, spec)
+            growth: Dict[Any, Optional[float]] = {}
+            for day in days:
+                tickets = select_tickets(day, spec)
+                if tickets:  # a lane-day neither arm bet is not a pair, as in ``--ab``
+                    growth[(day.date, day.lane)] = _day_growth(tickets, day, spec)
+            # Every lane arm is paired with the lanes as they are, so the second
+            # block also prices removing the trailing-book legs.
+            base = bases.setdefault("lanes", growth)
+            add(surface, floor, result["tickets_settled"], result["wins"], result["flat_profit"], growth, base)
+
+    pool, _ = mod.load_pool(Path(localdata), mod.Rule())
+    since = min(pool) if pool else None
+    for key, knob in (("edge", "min_ev"), ("model", "model_min_ev")):
+        # EDGE always has a bar, so its reference arm is the bar it runs with.
+        grid = floors if key == "model" else (mod.Rule.min_ev, *(f for f in floors if f not in (None, mod.Rule.min_ev)))
+        for floor in grid:
+            value = 0.0 if floor is None else floor + _ABOVE_ZERO
+            rule = mod.Rule(**{knob: value, **({"edge_observed_from": since} if key == "edge" else {})})
+            arm_pool, _ = mod.load_pool(Path(localdata), rule)
+            record = mod.walk_forward(arm_pool, rule, stake_frac=stake_frac) if arm_pool else []
+            series = _card_day_series(record, key)
+            summary = _card_summary(series, starting_bank=100.0)
+            growth = dict(_card_daily_growth(series, starting_bank=100.0))
+            base = bases.setdefault(key, growth)
+            add(key, floor, summary["settled"], summary["wins"], summary["flat_profit"], growth, base)
+    return {
+        "mode": "ev_floors",
+        "stake_frac": stake_frac,
+        "rows": rows,
+        "note": "paper replay; the best of many floors is a lead, not a finding",
     }
 
 

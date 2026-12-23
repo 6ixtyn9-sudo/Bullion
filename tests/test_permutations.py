@@ -96,15 +96,18 @@ def test_permutation_report_covers_every_arm_and_pairs_by_ordering() -> None:
         )
 
 
-def test_barbell_wins_only_on_the_pool_that_never_showed_it_the_bad_prices() -> None:
-    """The finding: barbell's edge is an artefact of the gate's own selection."""
+def test_each_arm_names_its_own_best_ordering() -> None:
+    """``best_ordering`` is the arm's own maximum, whatever the vault says today.
+
+    This used to pin the finding itself: barbell best on production's pool only.
+    That was true of twelve dates and stopped being true as the vault grew, so it
+    failed on data and not on code. The finding is dated in the reports; the test
+    checks the arithmetic that produced it.
+    """
     report = card_permutation_report(ROOT / "localdata", permutations=0, grid=())
-    production, wider, widest = report["arms"]
-    assert production["best_ordering"] == "barbell"
-    assert wider["best_ordering"] != "barbell"
-    assert widest["best_ordering"] != "barbell"
-    assert production["barbell"]["mean_log_growth_per_day"] > 0
-    assert wider["barbell"]["mean_log_growth_per_day"] < 0
+    for arm in report["arms"]:
+        growth = {row["label"]: row["mean_log_growth_per_day"] for row in arm["orderings"]}
+        assert growth[arm["best_ordering"]] == max(g for g in growth.values() if g is not None)
 
 
 def test_lane_report_can_price_the_admitted_pool_too() -> None:

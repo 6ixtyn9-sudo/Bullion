@@ -53,6 +53,7 @@ from bullion.replay import (  # noqa: E402
     load_evidence,
     merge_days,
     replay,
+    ev_floor_report,
     replay_autobet,
 )
 
@@ -76,6 +77,7 @@ VALID_KEYS = {
     "forbid_alt_line_reuse",
     "forbid_opposing",
     "allow_provisional",
+    "admit_trailing_book",
     "allow_single_fallback",
     "include_derived",
     "stake_mode",
@@ -96,8 +98,14 @@ ALIASES = {
     "max_odds": "max_combined_odds",
 }
 
-BOOL_FIELDS = {"forbid_alt_line_reuse", "forbid_opposing", "allow_provisional", "allow_single_fallback", "include_derived"}
+BOOL_FIELDS = {"forbid_alt_line_reuse", "forbid_opposing", "allow_provisional", "admit_trailing_book", "allow_single_fallback", "include_derived"}
 INT_FIELDS = {"legs", "min_legs", "max_legs", "limit", "slots"}
+
+
+#: Two names for one number. The spec resolves the second name over the first, so
+#: a variant naming only ``stake_frac`` ran at the base's ``daily_pct``: every
+#: "4 %" typed that way was measured at 25 %.
+PAIRED_KEYS = (("stake_frac", "daily_pct"), ("kelly_frac", "kelly_fraction"))
 
 
 def _parse_bool(raw: str) -> bool:
@@ -162,7 +170,14 @@ def parse_variant(raw: Optional[str], base: ReplaySpec) -> ReplaySpec:
         raise SystemExit(
             f"unknown ranking_metric {metric!r}; known: {sorted(VALID_RANKING_METRICS)}"
         )
-    # handle alias daily_pct -> stake_frac sync happens in ReplaySpec __post_init__
+    if overrides.get("allow_provisional") is True:
+        raise SystemExit("allow_provisional=true cannot be replayed: a receipt's refused legs stay refused")
+    for first, second in PAIRED_KEYS:
+        given = {overrides[key] for key in (first, second) if key in overrides}
+        if len(given) > 1:
+            raise SystemExit(f"{first} and {second} are the same setting; got {sorted(given)}")
+        if given:
+            overrides[first] = overrides[second] = given.pop()
     return ReplaySpec(**{**base.__dict__, **overrides})
 
 
@@ -392,7 +407,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-leg-odds", type=float, default=None)
     parser.add_argument("--price-weight", type=float, default=None)
     parser.add_argument("--stake-mode", choices=["flat", "daily_pct", "per_acca_pct", "kelly", "skim"], default="flat")
-    parser.add_argument("--daily-pct", type=float, default=0.25, help="alias for stake_frac when stake_mode=daily_pct")
+    parser.add_argument("--daily-pct", type=float, default=None, help="alias for --stake-frac (default 0.25)")
     parser.add_argument("--stake-frac", type=float, default=None, help="stake fraction of bank (0.25 equals 25 pct)")
     parser.add_argument("--kelly", type=float, default=0.25, help="kelly fraction")
     parser.add_argument("--weights", default=None, help="colon-separated weights e.g. 3:2:1 for daily_pct split")
@@ -420,9 +435,28 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
     parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
     parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
+    parser.add_argument("--ev-floors", action="store_true", help="what each minimum leg EV would have done to the lanes, EDGE and MODEL, paired by day; also prices removing legs whose book out-predicts the model")
     parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
     parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
     args = parser.parse_args(argv)
+    if None not in (args.stake_frac, args.daily_pct) and args.stake_frac != args.daily_pct:
+        parser.error("--stake-frac and --daily-pct are the same setting; give one")
+    # The card is composed across lanes from the whole vault, so these cannot reach
+    # it. They used to be accepted and ignored, which printed the full record under
+    # a header that said otherwise.
+    whole_card = [
+        flag
+        for flag, on in (
+            ("--autobet", args.autobet), ("--card", args.card), ("--oppcost", args.oppcost),
+            ("--split", args.split), ("--rejects", args.rejects), ("--sweep", args.sweep),
+            ("--freezes", args.freezes), ("--permutations", args.permutations is not None),
+            ("--ev-floors", args.ev_floors),
+        )
+        if on
+    ]
+    filters = [flag for flag, on in (("--lane", args.lane), ("--since", args.since), ("--until", args.until)) if on]
+    if whole_card and filters:
+        parser.error(f"{', '.join(whole_card)} always reads the whole vault; {', '.join(filters)} would be ignored")
 
     localdata = Path(args.localdata)
     if not localdata.is_absolute():
@@ -435,7 +469,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # Build base spec from CLI flat args
     weights_tuple = tuple(float(x) for x in args.weights.split(":") if x.strip()) if args.weights else ()
-    stake_frac_cli = args.stake_frac if args.stake_frac is not None else args.daily_pct
+    stake_frac_cli = next((v for v in (args.stake_frac, args.daily_pct) if v is not None), 0.25)
     base = ReplaySpec(
         legs=args.legs,
         limit=args.limit,
@@ -444,7 +478,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         price_weight=args.price_weight,
         stake_mode=args.stake_mode,
         stake_frac=stake_frac_cli,
-        daily_pct=args.daily_pct,
+        daily_pct=stake_frac_cli,
         kelly_frac=args.kelly,
         kelly_fraction=args.kelly,
         weights=weights_tuple,
@@ -517,7 +551,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # never checked. Measure it on the lane metric (mean log growth per
         # bet-day) and rank it, because "the card is our best lane" is a claim
         # with an n, not a slogan.
-        card = card_report(localdata)
+        card = card_report(localdata, stake_frac=stake_frac_cli)
         report["card"] = card
         if not args.json:
             print("\n[CARD] Bullion autobet, replayed from the frozen pools it was composed from")
@@ -548,20 +582,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             if all_cell.get("mean_log_growth_per_day") is not None:
                 rows.append(("bullion-card", all_cell["bet_days"], all_cell["flat_roi"], all_cell["mean_log_growth_per_day"]))
             lane_names = sorted({day.lane for day in days})
-            lane_spec = ReplaySpec(stake_mode="daily_pct", stake_frac=0.25)
+            lane_spec = ReplaySpec(stake_mode="daily_pct", stake_frac=stake_frac_cli)
             for lane in lane_names:
                 res = replay(days, replace(lane_spec, leagues=(lane,)))
                 if res.get("mean_log_growth_per_day") is None:
                     continue
                 rows.append((lane, res["settled_days"], res["flat_roi"], res["mean_log_growth_per_day"]))
             rows.sort(key=lambda row: -(row[3] or 0.0))
-            print("\n[SCOREBOARD] mean log growth per bet-day, daily_pct 25%, n = settled bet-days")
+            print(f"\n[SCOREBOARD] mean log growth per bet-day, daily_pct {stake_frac_cli:.0%}, n = settled bet-days")
             print(f"  {'surface':<14}{'n':>4}{'flat ROI':>11}{'log g/day':>12}")
             for name, n, roi, growth in rows:
                 roi_txt = f"{roi:+.1%}" if roi is not None else "-"
                 print(f"  {name:<14}{n:>4}{roi_txt:>11}{growth:>+12.5f}")
         if args.oppcost:
-            cost = card_opportunity_cost(localdata)
+            cost = card_opportunity_cost(localdata, stake_frac=stake_frac_cli)
             report["oppcost"] = cost
             if not args.json:
                 print("\n[OPPCOST] what the card's own rules cost it — same pools, same days, same staking, one rule relaxed")
@@ -608,7 +642,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             else:
                 leagues = [part.strip() for part in args.split.split(",") if part.strip()]
                 group_label = ", ".join(leagues)
-            split = card_league_split(localdata, leagues)
+            split = card_league_split(localdata, leagues, stake_frac=stake_frac_cli)
             report["split"] = split
             if not args.json:
                 print(f"\n[SPLIT] does the card do better on days that carry {group_label}?")
@@ -664,7 +698,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 print(f"[SPLIT] {split.get('verdict')} {split.get('low_sample_flag') or ''}".rstrip())
         if args.rejects:
-            rejects = card_rejection_ledger(localdata)
+            rejects = card_rejection_ledger(localdata, stake_frac=stake_frac_cli)
             report["rejects"] = rejects
             if not args.json:
                 print("\n[REJECTS] every leg the evidence contains, by the gate that stopped it")
@@ -731,7 +765,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 print(f"[REJECTS] {rejects.get('low_sample_flag')}")
         if args.sweep:
-            sweep = card_ranking_sweep(localdata, permutations=args.sweep_permutations)
+            sweep = card_ranking_sweep(localdata, permutations=args.sweep_permutations, stake_frac=stake_frac_cli)
             report["sweep"] = sweep
             if not args.json:
                 base = sweep["baseline"]
@@ -915,7 +949,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         or args.permutations is not None
     ):
         hours = [float(part) for part in args.freezes.split(",") if part.strip()]
-        sweep = card_freeze_sweep(localdata, hours=hours)
+        sweep = card_freeze_sweep(localdata, hours=hours, stake_frac=stake_frac_cli)
         report["freezes"] = sweep
         if not args.json:
             print("\n[FREEZES] an extra slot between the afternoon and prime freeze, measured as a whole schedule")
@@ -948,7 +982,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         args.card or args.oppcost or args.split or args.rejects or args.sweep or args.barbell
     ):
         report["permutations"] = card_permutation_report(
-            localdata, permutations=args.permutations
+            localdata, permutations=args.permutations, stake_frac=stake_frac_cli
         )
         if not args.json:
             print("\n[PERMUTE] every ordering, on every pool the card could be handed — including the legs the gate refused")
@@ -1004,6 +1038,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         return 0
 
+    if args.ev_floors:
+        floors = ev_floor_report(localdata, days, stake_frac=stake_frac_cli)
+        if args.json:
+            print(json.dumps(floors, indent=2, sort_keys=True))
+            return 0
+        print(f"\n[EV FLOORS] every leg must be above the floor; growth per day at {stake_frac_cli:.0%}, paired by day with the surface as it runs today")
+        print(f"  {'surface':<32}{'floor':>7}{'tickets':>9}{'won':>5}{'flat':>9}{'ROI':>9}{'d log g':>10}{'95% CI':>22}{'p better':>10}")
+        for row in floors["rows"]:
+            floor = "none" if row["floor"] is None else f"{row['floor']:.0%}"
+            roi = "-" if row["flat_roi"] is None else f"{row['flat_roi']:+.1%}"
+            ci = "-" if row["ci95"] is None else f"[{row['ci95'][0]:+.4f}, {row['ci95'][1]:+.4f}]"
+            p = "-" if row["p_better"] is None else f"{row['p_better']:.1%}"
+            print(f"  {row['surface']:<32}{floor:>7}{row['settled']:>9}{row['wins']:>5}{row['flat_profit']:>+9.2f}{roi:>9}{row['mean']:>+10.5f}{ci:>22}{p:>10}")
+        print("  trailing-book legs: admitted although the book out-predicts the model; EDGE is its current rule on every date")
+        print(f"  {floors['note']}")
+        return 0
     if args.barbell and not (args.card or args.oppcost or args.split or args.rejects or args.sweep):
         report["barbell"] = lane_barbell_report(days, include_admitted=True)
         if not args.json:
@@ -1113,6 +1163,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         spec = parse_variant(args.variant, base)
         res = replay(days, spec)
         report["replay"] = res
+        # An option that changes nothing must say so: four of them were accepted
+        # and dropped, and the output looked like a measurement of the setting.
+        plain = replay(days, base) if args.variant and spec != base else None
+        no_op = plain is not None and all(
+            plain[k] == res[k] for k in ("tickets_settled", "flat_profit", "total_wealth", "max_drawdown")
+        )
+        if args.variant:
+            report["variant_changed_nothing"] = no_op or spec == base
         report["spec"] = {**spec.__dict__}
         if not args.json:
             flag = res["low_sample_flag"]
@@ -1125,6 +1183,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(f"  Wealth: bank={res['final_bank']:.1f} vault={res['skimmed_vault']:.1f} total={res['total_wealth']:.1f} peak={res['peak_wealth']:.1f} maxDD={res['max_drawdown']*100:+.1f}%")
                 print(f"  Growth: mean_log_g={res['mean_daily_log_growth']:+.4f}/day")
                 print(f"  Note: {res['note']}")
+                if report.get("variant_changed_nothing"):
+                    print(f"  NO EFFECT: {args.variant} gives the same tickets, stakes and bank as the run without it")
                 if args.slots_breakdown:
                     _print_slots_and_bands(res)
         if args.kelly_sweep:

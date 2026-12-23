@@ -166,7 +166,7 @@ class Rule:
     night_freeze_hour: float = 23.5
     late_freeze_hour: int = 24
 
-    def __init__(self, min_ev: float = 0.02, model_min_ev: float = 0.0, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, ranking: Optional[str] = None, ranking_seed: int = 0, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24, pre_evening_freeze_hour: Optional[float] = None, max_legs_per_lane_per_day: Optional[int] = None):
+    def __init__(self, min_ev: float = 0.02, model_min_ev: float = 0.0, edge_prior_sd: float = 4.0, gain: float = 2.0, a_min: float = 0.75, a_max: float = 1.5, window: int = 200, feedback_min: int = 30, max_legs: int = 5, max_combined: float = 5.0, min_leg_odds: float = 1.30, max_claimed_ev: float = 0.15, max_per_league: int = 1, proven_lane_legs: int = 2, ranking: Optional[str] = None, ranking_seed: int = 0, tickets_per_freeze: int = 3, allow_singles: bool = True, midday_freeze_hour: int = 10, afternoon_freeze_hour: int = 15, prime_freeze_hour: int = 18, evening_freeze_hour: int = 23, night_freeze_hour: float = 23.5, late_freeze_hour: int = 24, pre_evening_freeze_hour: Optional[float] = None, max_legs_per_lane_per_day: Optional[int] = None, edge_observed_from: Optional[str] = None):
         self.min_ev = min_ev
         self.model_min_ev = model_min_ev
         self.edge_prior_sd = edge_prior_sd
@@ -197,6 +197,9 @@ class Rule:
         # 2026-12-19, 12 of 14 legs sat on nhl and ncaa_m. A lane cap is the same
         # reasoning one level up, and it costs diversification to buy it.
         self.max_legs_per_lane_per_day = max_legs_per_lane_per_day
+        #: First date of EDGE's observed-edge rule; ``None`` is the committed switch.
+        #: A replay sets it earlier to rehearse the rule on dates that predate it.
+        self.edge_observed_from = edge_observed_from
 
     def freeze_at(self, name: str, date: str) -> datetime:
         field = dict(freezes_for(self))[name]
@@ -579,8 +582,12 @@ def _ranking_key(name: str, seed: int = 0):
         raise ValueError(f"unknown ranking {name!r}; known: card, {', '.join(RANKING_NAMES)}") from exc
 
 
+def edge_observed_from(rule: Rule) -> str:
+    return getattr(rule, "edge_observed_from", None) or EDGE_OBSERVED_FROM
+
+
 def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule, spec: CardSpec, a: float = 1.0):
-    observed = spec.key == "edge" and any(str(leg.get("date") or "") >= EDGE_OBSERVED_FROM for leg in legs)
+    observed = spec.key == "edge" and any(str(leg.get("date") or "") >= edge_observed_from(rule) for leg in legs)
     if observed:
         legs = [leg for leg in legs if model_prefers(leg)]
         stats = preferred_stats(stats)
@@ -907,6 +914,7 @@ def _card_facets(record: List[dict], key: str) -> dict:
         "settled": len(settled),
         "won_tickets": sum(1 for t in settled if t["profit"] > 0),
         "units": unit_total,
+        "flat": sum(_flat(t) for t in settled),
         "legs": len(legs),
         "leg_won": won,
         "leg_lost": lost,
@@ -957,7 +965,8 @@ def facets(record: List[dict], pool: Dict[str, List[dict]], rule: Rule, *, floor
         roi = "n/a" if f["leg_roi"] is None else f"{f['leg_roi'] * 100:+.1f}%"
         out.append(
             f"{spec.key:<7} {f['days']} of {len(record)} dates staked · {f['tickets']} tickets "
-            f"({f['settled']} settled, {f['won_tickets']} won) · {f['units']:+.3f}u flat"
+            f"({f['settled']} settled, {f['won_tickets']} won) · {f['units']:+.3f}u at card stakes · "
+            f"{f['flat']:+.3f}u at 1u a ticket"
         )
         out.append(
             f"        {f['legs']} legs · {f['leg_won']}W-{f['leg_lost']}L · leg ROI {roi}"
@@ -1015,11 +1024,21 @@ BAR_ARMS: Tuple[float, ...] = (0.02, 0.01, 0.005, 0.0, -0.02, -0.03, -0.04, -0.0
 BAR_SWEEP_SEED = 20261220
 
 
+#: Settled bet-days before the bar sweep may call an arm anything but LOW SAMPLE;
+#: the same 30 the replay harness uses. Two winning days once read CANDIDATE here.
+BAR_MIN_DAYS = 30
+
+
+def _flat(ticket: dict) -> float:
+    """A settled ticket's result per 1u staked. ``profit`` is in card stakes."""
+    return ticket["profit"] / ticket["stake"] if ticket.get("stake") else ticket["profit"]
+
+
 def _daily_units(record: List[dict], key: str) -> List[float]:
-    """Settled profit per day that staked, in the ledger's flat-1u convention."""
+    """Settled profit per day that staked, at a flat 1u per ticket."""
     out: List[float] = []
     for row in record:
-        settled = [t["profit"] for t in row["cards"][key]["tickets"] if t["profit"] is not None]
+        settled = [_flat(t) for t in row["cards"][key]["tickets"] if t["profit"] is not None]
         if settled:
             out.append(sum(settled))
     return out
@@ -1058,7 +1077,7 @@ def bar_sweep(
     span = f"{dates[0]}..{dates[-1]} ({len(dates)} dates)" if dates else "no dates"
     out: List[str] = [
         f"BAR SWEEP · {card} · bar = a x min_ev · per-day profit, flat 1u · "
-        f"{span} · anchor min_ev {current:+.3f}",
+        f"{span} · anchor min_ev {current:+.3f} · EDGE's current rule applied from {edge_observed_from(rule)}",
         "",
         f"{'min_ev':>8s} {'tickets':>8s} {'settled':>8s} {'legs':>5s} {'hit':>6s} "
         f"{'days':>5s} {'units':>8s} {'mean/day':>9s} {'95% CI':>18s} {'MDE80':>7s}  verdict",
@@ -1083,10 +1102,15 @@ def bar_sweep(
         else:
             point, lo, hi, se = bootstrap(per_day, random.Random(BAR_SWEEP_SEED))
             mean, ci, mde = f"{point:+.3f}", f"[{lo:+.2f}, {hi:+.2f}]", f"{MDE80_FACTOR * se:.2f}"
-            verdict = "CANDIDATE" if (lo > 0.0 or hi < 0.0) else "NULL"
+            if lo <= 0.0 <= hi:
+                verdict = "NULL"
+            elif len(per_day) < BAR_MIN_DAYS:
+                verdict = "LOW SAMPLE"
+            else:
+                verdict = "CANDIDATE" if lo > 0.0 else "LOSING"
         out.append(
             f"{arm:>+8.3f} {f['tickets']:>8d} {f['settled']:>8d} {f['legs']:>5d} "
-            f"{hit:>6s} {f['days']:>5d} {f['units']:>+8.3f} {mean:>9s} {ci:>18s} {mde:>7s}  {verdict}"
+            f"{hit:>6s} {f['days']:>5d} {sum(per_day):>+8.3f} {mean:>9s} {ci:>18s} {mde:>7s}  {verdict}"
         )
     out.append("")
     if _card_facets(record, card)["tickets"]:
@@ -1097,8 +1121,8 @@ def bar_sweep(
             "against zero rather than against a baseline that bet."
         )
     out.append(
-        "CANDIDATE needs a day-clustered interval that excludes 0 and more than one day "
-        "staked; an arm that bets nothing is NO EVIDENCE, not a null result."
+        f"CANDIDATE needs a day-clustered interval above 0 and {BAR_MIN_DAYS} days staked (LOW SAMPLE "
+        "until then); an arm that bets nothing is NO EVIDENCE, not a null result."
     )
     return "\n".join(out)
 
@@ -1182,7 +1206,7 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
         bank_val = today["banks"].get(spec.key, AUTOBET_STARTING_BANK)
     else:
         bank_val = 100.0 + sum(t["profit"] for t in settled) if settled else 100.0
-    observed = str(today["date"]) >= EDGE_OBSERVED_FROM
+    observed = str(today["date"]) >= edge_observed_from(rule)
     rule_text = EDGE_RULE_BEFORE_OBSERVED if spec.key == "edge" and not observed else spec.rule
     out = [f"{spec.title} · {rule_text}"]
     shown = [leg for t in tickets for leg in t["legs"]]
@@ -1244,7 +1268,7 @@ def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]]
         out.append("")
     if today["stats"]:
         out.append("CLOSEST TO PROVING AN EDGE")
-        observed = str(today["date"]) >= EDGE_OBSERVED_FROM
+        observed = str(today["date"]) >= edge_observed_from(rule)
         out.extend(_closest_lines(preferred_stats(today["stats"]) if observed else today["stats"]))
         out.append("")
     prior = None
@@ -1311,8 +1335,11 @@ def main(argv=None) -> None:
     )
     parser.add_argument(
         "--bar-sweep",
-        action="store_true",
-        help="what the EDGE card would bet at a grid of min_ev, with day-clustered intervals",
+        nargs="?",
+        const="current",
+        default=None,
+        choices=["current", "committed"],
+        help="what the EDGE card would bet at a grid of min_ev, with day-clustered intervals; 'current' (default) applies EDGE's rule in force to every date, 'committed' keeps each date's own rule",
     )
     parser.add_argument("--write", action="store_true", help="write localdata/bullion/auto_ticket_<date>.txt")
     args = parser.parse_args(argv)
@@ -1351,7 +1378,11 @@ def main(argv=None) -> None:
             return
         print()
     if args.bar_sweep:
-        print(bar_sweep(record, pool, rule))
+        sweep_rule, sweep_record = rule, record
+        if args.bar_sweep == "current":
+            sweep_rule = Rule(**{**{k: getattr(rule, k) for k in _rule_fields()}, "edge_observed_from": min(pool)})
+            sweep_record = walk_forward(copy.deepcopy(pool), sweep_rule)
+        print(bar_sweep(sweep_record, pool, sweep_rule))
         if not args.write:
             return
         print()

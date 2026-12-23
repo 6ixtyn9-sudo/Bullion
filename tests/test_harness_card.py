@@ -23,30 +23,44 @@ for path in (str(ROOT / "src"), str(ROOT / "scripts")):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from bullion.replay import _card_summary, card_report  # noqa: E402
+from bullion.replay import _card_day_series, _card_summary, card_report  # noqa: E402
 
 
 def test_summary_counts_tickets_not_days() -> None:
     """Three tickets on one day are 2W-1L, not one winning day."""
-    series = [("2026-12-12", 1.5, 3.0, 3, 0, 2, 1)]
+    series = [("2026-12-12", 1.5, 3.0, 3, 0, 2, 1, 1.5)]
     out = _card_summary(series, starting_bank=100.0)
     assert (out["wins"], out["losses"], out["settled"]) == (2, 1, 3)
     assert out["bet_days"] == 1
 
 
 def test_flat_roi_is_one_unit_per_ticket() -> None:
-    """Profit is in staked units; flat divides by stake, so stake size cannot flatter it."""
-    series = [("2026-12-12", 27.5, 25.0, 3, 0, 2, 1)]
-    out = _card_summary(series, starting_bank=100.0)
+    """Three tickets on 1u, 1u and 2u: +2u, -1u, -2u staked is -1u flat over 3.
+
+    Summing the day's profit over its stake (-0.25) and dividing by three tickets
+    is the reading this replaces: it shrinks every return towards zero by the
+    number of tickets a day holds.
+    """
+    tickets = [
+        {"profit": 2.0, "stake": 1.0},
+        {"profit": -1.0, "stake": 1.0},
+        {"profit": -2.0, "stake": 2.0},
+        {"profit": None, "stake": 5.0},
+    ]
+    record = [{"date": "2026-12-12", "cards": {"model": {"tickets": tickets}}}]
+    out = _card_summary(_card_day_series(record, "model"), starting_bank=100.0)
     assert out["flat_staked"] == 3.0
-    assert out["flat_profit"] == pytest.approx(1.1)
-    assert out["flat_roi"] == pytest.approx(1.1 / 3.0)
+    assert out["flat_profit"] == pytest.approx(0.0)
+    tickets[0]["profit"] = 5.0
+    out = _card_summary(_card_day_series(record, "model"), starting_bank=100.0)
+    assert out["flat_profit"] == pytest.approx(3.0)
+    assert out["flat_roi"] == pytest.approx(1.0)
 
 
 def test_log_growth_is_per_bet_day_and_compounds() -> None:
     series = [
-        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0),
-        ("2026-12-13", -10.0, 25.0, 1, 0, 0, 1),
+        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0, 0.4),
+        ("2026-12-13", -10.0, 25.0, 1, 0, 0, 1, -0.4),
     ]
     out = _card_summary(series, starting_bank=100.0)
     # log(110/100) and log(100/110) average to zero, not to the day-1 gain
@@ -56,8 +70,8 @@ def test_log_growth_is_per_bet_day_and_compounds() -> None:
 
 def test_drawdown_tracks_the_card_bank() -> None:
     series = [
-        ("2026-12-12", 20.0, 25.0, 1, 0, 1, 0),
-        ("2026-12-13", -12.0, 25.0, 1, 0, 0, 1),
+        ("2026-12-12", 20.0, 25.0, 1, 0, 1, 0, 0.8),
+        ("2026-12-13", -12.0, 25.0, 1, 0, 0, 1, -0.48),
     ]
     out = _card_summary(series, starting_bank=100.0)
     # signed the way the lane replay signs it: bank sits 12u under its 120u peak
@@ -68,7 +82,7 @@ def test_drawdown_tracks_the_card_bank() -> None:
 
 def test_open_tickets_count_as_issued_but_not_as_staked() -> None:
     """The card print says 62 tickets, 6 open; a ticket you hold is a ticket issued."""
-    series = [("2026-12-12", 10.0, 25.0, 3, 2, 2, 1)]
+    series = [("2026-12-12", 10.0, 25.0, 3, 2, 2, 1, 1.2)]
     out = _card_summary(series, starting_bank=100.0)
     assert (out["tickets"], out["settled"], out["pending"]) == (5, 3, 2)
     assert out["flat_staked"] == 3.0
@@ -77,8 +91,8 @@ def test_open_tickets_count_as_issued_but_not_as_staked() -> None:
 def test_no_bets_is_not_a_zero_effect_day() -> None:
     """Days the card did not bet are absent from the mean, not flat days inside it."""
     series = [
-        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0),
-        ("2026-12-13", 0.0, 0.0, 0, 0, 0, 0),
+        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0, 0.4),
+        ("2026-12-13", 0.0, 0.0, 0, 0, 0, 0, 0.0),
     ]
     out = _card_summary(series, starting_bank=100.0)
     assert out["bet_days"] == 1
@@ -162,9 +176,9 @@ from bullion.replay import (  # noqa: E402
 
 def test_daily_growth_treats_open_tickets_as_unknown_not_flat() -> None:
     series = [
-        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0),
-        ("2026-12-13", 0.0, 0.0, 0, 3, 0, 0),
-        ("2026-12-14", -5.0, 25.0, 1, 0, 0, 1),
+        ("2026-12-12", 10.0, 25.0, 1, 0, 1, 0, 0.4),
+        ("2026-12-13", 0.0, 0.0, 0, 3, 0, 0, 0.0),
+        ("2026-12-14", -5.0, 25.0, 1, 0, 0, 1, -0.2),
     ]
     growth = _card_daily_growth(series, starting_bank=100.0)
     assert growth["2026-12-12"] == pytest.approx(0.09531018, abs=1e-8)
