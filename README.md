@@ -353,7 +353,9 @@ python3 scripts/daily.py --league nba,wnba --date 2026-11-28    # comma lists wo
 # 4) replay
 python3 scripts/replay_harness.py --parity
 python3 scripts/replay_harness.py --lanes nba,ncaa_m --mode cross-league --legs 2
-python3 scripts/replay_harness.py --stake-mode kelly --kelly 0.25 --slots 3
+python3 scripts/replay_harness.py --stake-mode kelly --kelly 0.25
+python3 scripts/replay_harness.py --bank-check                 # lane stakes and banks against the real ledger
+python3 scripts/replay_harness.py --lane-sweep [--lane nba]    # what each setting returned, lane by lane
 python3 scripts/replay_harness.py --variant legs=3 --against legs=2 --ab
 ```
 
