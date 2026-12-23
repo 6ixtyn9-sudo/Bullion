@@ -356,6 +356,7 @@ python3 scripts/replay_harness.py --lanes nba,ncaa_m --mode cross-league --legs 
 python3 scripts/replay_harness.py --stake-mode kelly --kelly 0.25
 python3 scripts/replay_harness.py --bank-check                 # lane stakes and banks against the real ledger
 python3 scripts/replay_harness.py --lane-sweep [--lane nba]    # what each setting returned, lane by lane
+python3 scripts/replay_harness.py --closing                    # did the market move toward our picks afterwards
 python3 scripts/replay_harness.py --variant legs=3 --against legs=2 --ab
 ```
 

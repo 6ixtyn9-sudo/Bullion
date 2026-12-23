@@ -52,6 +52,7 @@ from bullion.replay import (  # noqa: E402
     compare_variants,
     kelly_sweep,
     bank_check,
+    closing_report,
     lane_barbell_report,
     lane_knob_sweep,
     load_evidence,
@@ -443,6 +444,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
     parser.add_argument("--bank-check", action="store_true", help="are the harness's lane stakes and banks the real ones? grades every receipt's own stakes against the published ledger; exits 1 if not")
     parser.add_argument("--lane-sweep", action="store_true", help="per lane, what each setting would have returned per ticket, and what following the best one so far would have returned next")
+    parser.add_argument("--closing", action="store_true", help="did the market move toward our picks after we took them? every priced leg, by whether it was bet, and the Bullion cards as placed")
     parser.add_argument("--top", type=int, default=3, help="settings to print per lane for --lane-sweep")
     parser.add_argument("--ev-floors", action="store_true", help="what each minimum leg EV would have done to the lanes, EDGE and MODEL, paired by day; also prices removing legs whose book out-predicts the model")
     parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
@@ -1062,6 +1064,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(f"    {bad['date']}: real {bad['real']} harness {bad['harness']}")
         print(f"\n[BANKS] {'every lane matches' if check['ok'] else 'MISMATCH'}")
         return 0 if check["ok"] else 1
+    if args.closing:
+        closing = closing_report(localdata, days)
+        if args.json:
+            print(json.dumps(closing, indent=2, sort_keys=True))
+            return 0
+        if not closing["legs_on_file"]:
+            print("\n[CLOSING] no closing odds on file yet: scripts/clv_report.py writes localdata/_closing/ in the daily run")
+            return 0
+        print(f"\n[CLOSING] {closing['legs_on_file']} legs with closing odds on file; lanes: legs the model prefers, cards: every leg; only where a price was quoted after ours")
+        print(f"  {'legs':<22}{'lane':<16}{'legs':>6}{'games':>7}{'for us':>8}{'against':>9}{'same line':>11}{'mean CLV':>10}")
+        for row in closing["rows"]:
+            clv = "-" if row["mean_clv"] is None else f"{row['mean_clv']:+.2%}"
+            print(f"  {row['group']:<22}{row['lane']:<16}{row['legs']:>6}{row['games']:>7}{row['moved_for']:>8}{row['moved_against']:>9}{row['same_line']:>11}{clv:>10}")
+        return 0
     if args.lane_sweep:
         sweep = lane_knob_sweep(days)
         if args.json:

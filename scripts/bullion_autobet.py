@@ -64,6 +64,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from bullion.calibration import devig_probability  # noqa: E402
+from bullion.placed import append_log, card_totals, placed_tickets, read_log  # noqa: E402
 from bullion.replay import load_evidence  # noqa: E402
 from bullion.tickets import PAPER_BANK_UNITS, pick_line  # noqa: E402  (existing machinery, no new module)
 
@@ -1141,6 +1142,83 @@ def write_card(localdata: Path, record: List[dict], card: str) -> Path:
     return path
 
 
+def placed_rows(record: List[dict], rule: Rule, now: datetime) -> List[dict]:
+    """One log line per freeze that has passed: what was placed, and on what numbers."""
+    settings = {name: getattr(rule, name) for name in _rule_fields()}
+    rows: List[dict] = []
+    for r in record:
+        for freeze, field in freezes_for(rule):
+            at = rule.freeze_at(freeze, r["date"])
+            if now < at:
+                continue
+            cards = {}
+            for spec in CARDS:
+                cards[spec.key] = [
+                    {
+                        "stake": ticket["stake"],
+                        "combined": round(ticket["combined"], 6),
+                        "legs": [_placed_leg(leg, r["stats"]) for leg in ticket["legs"]],
+                    }
+                    for ticket in r["cards"][spec.key]["tickets"]
+                    if ticket["freeze"] == freeze
+                ]
+            rows.append(
+                {
+                    "date": r["date"],
+                    "freeze": freeze,
+                    "freeze_utc": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "logged_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "source": "composed",
+                    "rule": settings,
+                    "bar_multiplier": r["a"],
+                    "offered_legs": r["freezes"][freeze]["legs"],
+                    "offered_games": r["freezes"][freeze]["games"],
+                    "cards": cards,
+                }
+            )
+    return rows
+
+
+def _placed_leg(leg: dict, stats: Dict[Tuple[str, str], CellStat]) -> dict:
+    """The pick, both probabilities, and the lane/market record it was judged on."""
+    out = {
+        key: leg.get(key)
+        for key in ("forecast_id", "league", "game", "market", "selection", "line", "price", "p", "p_market", "cutoff", "tip")
+    }
+    cell = stats.get((leg["league"], leg["market"]))
+    side = cell.preferred if cell is not None else None
+    out["cell_legs"] = None if cell is None else cell.n
+    out["cell_edge_pp"] = None if cell is None else round(cell.class_edge_pp, 4)
+    out["cell_observed_edge_pp"] = None if side is None else round(side.raw_class_edge_pp, 4)
+    return out
+
+
+def as_placed(localdata: Path) -> Dict[str, dict]:
+    """card -> totals of the tickets on the log, graded from the lane receipts."""
+    log = read_log(localdata)
+    if not log:
+        return {}
+    outcomes = {(day.date, str(fid)): grade for day in load_evidence(localdata) for fid, grade in day.outcomes_by_fid.items()}
+    tickets = placed_tickets(log, outcomes)
+    return {spec.key: card_totals(tickets, spec.key) for spec in CARDS}
+
+
+def _as_placed_line(spec: CardSpec, record: List[dict], placed: Optional[Dict[str, dict]]) -> Optional[str]:
+    """Shown only where today's rules rebuild a different past from the one that was bet."""
+    was = (placed or {}).get(spec.key)
+    if not was or not was["tickets"]:
+        return None
+    every = [t for r in record for t in r["cards"][spec.key]["tickets"]]
+    won = sum(1 for t in every if t["profit"] is not None and t["profit"] > 0)
+    lost = sum(1 for t in every if t["profit"] is not None and t["profit"] <= 0)
+    if (was["tickets"], was["won"], was["lost"]) == (len(every), won, lost):
+        return None
+    return (
+        f"  AS PLACED  {was['tickets']} tickets · {was['won']} won, {was['lost']} lost, {was['open']} open · "
+        f"{was['units']:+.3f}u staked as printed at the time · RECORD above replays every day under today's rules"
+    )
+
+
 def _rule_fields() -> List[str]:
     """The constructor's keyword names, so a rule can be copied without guessing."""
     import inspect
@@ -1196,7 +1274,7 @@ def _closest_lines(stats: Dict[Tuple[str, str], CellStat], limit: int = 3) -> Li
     return lines
 
 
-def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
+def _card_block(record: List[dict], rule: Rule, spec: CardSpec, placed: Optional[Dict[str, dict]] = None) -> List[str]:
     today = record[-1]
     tickets = today["cards"][spec.key]["tickets"]
     every = [t for r in record for t in r["cards"][spec.key]["tickets"]]
@@ -1243,6 +1321,9 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
     else:
         rec = f"  RECORD  {days} · no tickets · bank {bank_val:.3f}u"
     out.append(rec)
+    line = _as_placed_line(spec, record, placed)
+    if line:
+        out.append(line)
     return out
 
 
@@ -1259,12 +1340,12 @@ def lanes_short_of_history(localdata: Path) -> List[str]:
     return out
 
 
-def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]] = None, waiting: Optional[List[str]] = None) -> str:
+def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]] = None, waiting: Optional[List[str]] = None, placed: Optional[Dict[str, dict]] = None) -> str:
     today = record[-1]
     title = f"BULLION AUTO TICKETS · {today['date']}"
     out = [title, "=" * len(title), ""]
     for spec in CARDS:
-        out.extend(_card_block(record, rule, spec))
+        out.extend(_card_block(record, rule, spec, placed))
         out.append("")
     if today["stats"]:
         out.append("CLOSEST TO PROVING AN EDGE")
@@ -1391,11 +1472,21 @@ def main(argv=None) -> None:
         if not record:
             print(f"no eligible Bullion legs on {args.date}")
             return
-    card = render(record, rule, pool, waiting=lanes_short_of_history(localdata))
-    print(card)
     if args.write:
         if os.environ.get("ALLOW_BULLION_WRITES") != "true" and os.environ.get("ALLOW_MAGOLIDE_WRITES") != "true":
             sys.exit("refusing to write: set ALLOW_BULLION_WRITES=true (or ALLOW_MAGOLIDE_WRITES=true)")
+    # The log must never cost the day its card.
+    placed: Dict[str, dict] = {}
+    try:
+        if args.write:
+            added = append_log(localdata, placed_rows(record, rule, datetime.now(timezone.utc)))
+            print(f"placed-ticket log: {added} new freeze(s)")
+        placed = as_placed(localdata)
+    except Exception as exc:  # noqa: BLE001
+        print(f"placed-ticket log failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+    card = render(record, rule, pool, waiting=lanes_short_of_history(localdata), placed=placed)
+    print(card)
+    if args.write:
         print(f"wrote {write_card(localdata, record, card)}")
 
 

@@ -3105,6 +3105,76 @@ def bank_check(localdata: Path, days: Sequence[DayEvidence]) -> Dict[str, Any]:
 _ABOVE_ZERO = 1e-9
 
 
+def closing_report(localdata: Path, days: Sequence[DayEvidence]) -> Dict[str, Any]:
+    """Did the market move toward our picks after we took them?
+
+    A result is mostly luck; the closing price is a second opinion on every leg,
+    won or lost, so it can tell a good setting from a lucky one on far fewer bets.
+    Only legs the model prefers (EV above zero) and only prices quoted again after
+    ours was taken: the rest have no movement to read.
+    """
+    from .clv import leg_key, market_move, read_closing
+    from .placed import placed_tickets, read_log
+
+    closing = read_closing(localdata)
+    groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+
+    def add(group: str, lane: str, date: str, leg: Dict[str, Any]) -> None:
+        row = closing.get((date, *leg_key(leg["league"], leg["game_id"], leg["market"], leg["selection"], leg["line"])))
+        if row is None or not row.get("close_utc") or not leg["taken_utc"] or row["close_utc"] <= leg["taken_utc"]:
+            return
+        move, clv = market_move(str(leg["market"]), str(leg["selection"]).lower(), leg["line"], leg["price"], row)
+        if move != "unknown":
+            groups.setdefault((group, lane), []).append({"move": move, "clv": clv, "game": leg["game_id"]})
+
+    for day in days:
+        bet = {str(leg.get("forecast_id")) for t in staked_tickets(day, ReplaySpec()) for leg in t["legs"]}
+        for leg in day.candidate_pool:
+            price = row_price(leg)
+            p = leg.get("calibrated_probability")
+            p = leg.get("raw_probability") if p is None else p
+            if price is None or p is None or float(p) * price <= 1.0:
+                continue
+            if str(leg.get("forecast_id")) in bet:
+                group = "bet by the lanes"
+            elif (leg.get("eligibility") or {}).get("acca_eligible"):
+                group = "admitted, not bet"
+            else:
+                group = "refused"
+            book = leg.get("book") or {}
+            seen = {
+                "league": str(leg.get("league") or day.lane),
+                "game_id": leg.get("game_id"),
+                "market": leg.get("market"),
+                "selection": leg.get("selection"),
+                "line": leg.get("line"),
+                "price": price,
+                "taken_utc": book.get("observed_utc") or day.frozen_at,
+            }
+            add(group, "all", day.date, seen)
+            add(group, day.lane, day.date, seen)
+    for ticket in placed_tickets(read_log(localdata), {}):
+        for leg in ticket["legs"]:
+            add(f"{ticket['card'].upper()} card", "all", ticket["date"], {**leg, "game_id": leg["game"], "taken_utc": leg["cutoff"]})
+
+    rows = []
+    for (group, lane), legs in sorted(groups.items(), key=lambda kv: (kv[0][1] != "all", kv[0])):
+        clvs = [leg["clv"] for leg in legs if leg["clv"] is not None]
+        rows.append(
+            {
+                "group": group,
+                "lane": lane,
+                "legs": len(legs),
+                "games": len({leg["game"] for leg in legs}),
+                "moved_for": sum(leg["move"] == "for" for leg in legs),
+                "moved_against": sum(leg["move"] == "against" for leg in legs),
+                "same_line": len(clvs),
+                "mean_clv": round(sum(clvs) / len(clvs), 6) if clvs else None,
+            }
+        )
+    return {"mode": "closing", "legs_on_file": len(closing), "rows": rows}
+
+
 #: Every setting ``--lane-sweep`` tries, one at a time. Fixed here so a setting
 #: cannot be added because it won. A setting can only drop or re-combine legs the
 #: lane admitted: what the gates refused was never on the card at any setting.

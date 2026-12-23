@@ -101,6 +101,34 @@ points and still keep 40 tickets: dropping legs whose book out-predicts the mode
 instead of three (83 tickets, +43 %). They are leads for the 3rd. The sweep can only remove or regroup legs a lane admitted, never add one that a
 gate refused.
 
+## What the system records for tuning
+
+| | Where | State |
+|---|---|---|
+| Every leg a lane priced, bet or refused: price, both probabilities, reasons, stake weight, settings | lane receipts | complete: 5,316 of 5,316 have a result |
+| Lane stakes and banks | lane receipts and ledger | proven by `--bank-check` |
+| Bullion tickets as placed, with the rule settings and the lane/market record behind each pick | `localdata/bullion/placed.jsonl` | **new** |
+| Opening and closing odds and final line for every priced leg | `localdata/_closing/` | **new**; it covered lane tickets only, 83 of MODEL's 169 legs and 1 of BANKER's 27 |
+
+Both new files are written by steps the daily run already has. The first tick after
+the merge starts filling in closing odds from 2026-12-09, five dates at a time. The
+log is only ever added to, and the receipts check fails if a line in it changes.
+
+### The Bullion record is not what was bet
+
+The card replays every day under the current rules. Three rule changes on 2026-12-14
+therefore changed the tickets of 9-13 December after the fact:
+
+| Through 2026-12-22 | Card's RECORD | As placed |
+|---|---|---|
+| MODEL | 80 tickets, 22 won, -3.5 % flat, +3.2u | **91 tickets, 20 won, -20.7 % flat, -18.0u** |
+| BANKER | 13 tickets, 8 won, +29.9 % flat, +12.8u | **19 tickets, 10 won, +14.4 % flat, +4.6u** |
+
+From 14 December on, every published card is rebuilt ticket for ticket. The card now
+prints an AS PLACED line wherever the two differ. The old days were read back from the
+published cards, so their settings are blank. RECORD, banks and stakes are unchanged.
+The card returns quoted elsewhere in this report are the RECORD kind.
+
 No betting code path changed: every card, backfill and receipt reproduces byte for byte.
 
 ## Published card returns this corrects
