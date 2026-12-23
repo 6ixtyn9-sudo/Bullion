@@ -21,7 +21,8 @@ violation):
    or earlier passes; a receipt that stops parsing counts as destroyed.
 3. DELETION of anything under ``localdata/_coverage/`` or
    ``localdata/_runs/``.
-4. DELETION of ``localdata/bullion/auto_ticket_<date>.json`` (receipt
+4. DELETION of a lane card (``auto_tickets_<date>.txt``) or of
+   ``localdata/bullion/auto_ticket_<date>.json`` (receipt
    if present) or ``.txt`` (view) — the cross-league paper ticket. JSON
    uses captured_at monotonicity when present; TXT rewrites are not flagged
    because the view is recomposed per freeze by design.
@@ -61,7 +62,8 @@ PLACED_LOG = "localdata/bullion/placed.jsonl"
 RECEIPT_RE = re.compile(r"^localdata/[^/]+/auto_tickets_\d{4}-\d{2}-\d{2}_.*\.json$")
 AUTOBET_JSON_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.json$")
 AUTOBET_TXT_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.txt$")
-AUTOBET_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.(json|txt)$")
+#: Lane cards count too: the final scores are only in their text.
+CARD_RE = re.compile(r"^localdata/(bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.(json|txt)|[^/]+/auto_tickets_\d{4}-\d{2}-\d{2}\.txt)$")
 PROTECTED_DIR_RE = re.compile(r"^localdata/(_coverage|_runs)/")
 MARKER_RE = re.compile(r"\[receipt-purge:\s*([^]]*?)\s*\]")
 
@@ -142,8 +144,8 @@ def audit(
         if status == "D":
             if RECEIPT_RE.match(path):
                 violations.append(f"receipt deleted: {path}")
-            elif AUTOBET_RE.match(path):
-                violations.append(f"autobet ticket deleted: {path}")
+            elif CARD_RE.match(path):
+                violations.append(f"ticket card deleted: {path}")
             elif path == PLACED_LOG:
                 violations.append(f"placed-ticket log deleted: {path}")
             elif PROTECTED_DIR_RE.match(path):

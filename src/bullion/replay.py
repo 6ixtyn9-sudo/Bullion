@@ -3293,7 +3293,7 @@ def lane_knob_sweep(
             for label, arm in everything.items():
                 n, units = _flat(arm, before)
                 if n >= min_tickets:
-                    scores[label] = units / n
+                    scores[label] = round(units / n, 9)  # sum() rounds differently from Python 3.12 on
             if "as it runs today" not in scores:
                 continue  # no record to choose from yet
             # ties go to the setting that is already live

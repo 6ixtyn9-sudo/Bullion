@@ -67,8 +67,8 @@ def test_the_bar_is_still_two_per_cent_after_the_vig(raw, bets):
 def test_a_cell_without_enough_legs_has_no_lead_to_follow():
     m = _autobet()
     assert _edge(m, [_leg()], {}) == []
-    thin = _stat(m, raw=30.0, shrunk=0.0, n=m._MIN_CELL_LEGS - 1)
-    assert _edge(m, [_leg()], {("nba", "moneyline"): thin}) == []
+    for n, bets in ((9, []), (10, ["a"])):
+        assert _edge(m, [_leg()], {("nba", "moneyline"): _stat(m, raw=30.0, shrunk=0.0, n=n)}) == bets
 
 
 def test_better_evidence_outranks_a_bigger_noisy_lead():
