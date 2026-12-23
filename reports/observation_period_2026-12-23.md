@@ -23,7 +23,7 @@ the 24th separately.
 
 | Question | Reading on 2026-12-23 | Command |
 |---|---|---|
-| Lane stake, 25 % or 4 % | the 12 lane banks: 1,484.7 from 1,200 at 25 %, 1,242.4 at 4 %; worst fall in one lane 44 % against 8 % | `--bank-check`; `--stake-mode daily_pct --stake-frac 0.04 --lane …` |
+| Lane stake, 25 % or 4 % | the 12 lane banks replayed under today's staking rule: 1,484.7 from 1,200 at 25 %, 1,242.4 at 4 %; worst fall in one lane 44 % against 8 % | `--bank-check`; `--stake-mode daily_pct --stake-frac 0.04 --lane …` |
 | Minimum EV for a lane leg | 0 % and 2 % not separable from none; 4 % and up lower, 6 % clearly so (interval below zero), the others not significant | `--ev-floors --stake-frac 0.04` |
 | Legs whose book out-predicts the model | 41 tickets +27.1u without them, 102 tickets +31.4u with them; growth difference not separable from zero | same |
 | EDGE's 2 % bar, MODEL without one | 2–10 % give EDGE the same 20 tickets; no MODEL floor beats none | same |
@@ -89,10 +89,12 @@ best in that lane on earlier days only:
 
 | Same days | Tickets | Won | Flat | Return |
 |---|---|---|---|---|
-| Best setting so far | 35 | 13 | +5.8u | +16.4% |
+| Best setting so far | 34 | 13 | +6.8u | +19.9% |
 | No change | 40 | 18 | +17.0u | +42.6% |
 
-Requiring 3, 4, 6 or 8 tickets instead of 5 gives the same answer. **No lane has
+Requiring 3, 4, 6 or 8 tickets instead of 5 also leaves it behind no change. (First
+published as 35 tickets, +5.8u: a tie was settled by float rounding, which differs
+between Python 3.11 and 3.12. Fixed.) **No lane has
 a setting worth changing to yet.**
 
 Across all lanes together, three settings beat the current +31 % by more than ten
@@ -108,11 +110,22 @@ gate refused.
 | Every leg a lane priced, bet or refused: price, both probabilities, reasons, stake weight, settings | lane receipts | complete: 5,316 of 5,316 have a result |
 | Lane stakes and banks | lane receipts and ledger | proven by `--bank-check` |
 | Bullion tickets as placed, with the rule settings and the lane/market record behind each pick | `localdata/bullion/placed.jsonl` | **new** |
-| Opening and closing odds and final line for every priced leg | `localdata/_closing/` | **new**; it covered lane tickets only, 83 of MODEL's 169 legs and 1 of BANKER's 27 |
+| Opening and closing odds and final line for every priced leg | `localdata/_closing/` | **new**; on file for every date from 12-09 to 12-22 |
 
-Both new files are written by steps the daily run already has. The first tick after
-the merge starts filling in closing odds from 2026-12-09, five dates at a time. The
-log is only ever added to, and the receipts check fails if a line in it changes.
+Both new files are written by steps the daily run already has. The log is only ever
+added to, and the receipts check fails if a line in it changes.
+
+First reading of `--closing`, through 12-22: the market does not yet agree with our
+picks. After we took a price it moved for us on 26 lane-ticket legs and against on 29,
+38 and 52 for MODEL, 5 and 7 for BANKER.
+
+### EDGE's test is easy to pass by luck
+
+EDGE needs 10 settled legs and an observed edge that clears 2 %. If the market price
+were exactly right everywhere, so no lane had any edge, about 7 of the 20
+lane/markets with enough legs would still pass (2,000 simulations of the 888 settled
+model-side legs, each cell judged at its median price). 8 pass now. EDGE's early
+tickets therefore test the leads; passing the bar is not evidence for them.
 
 ### The Bullion record is not what was bet
 

@@ -94,6 +94,18 @@ def test_deleting_a_receipt_fails_without_a_marker(tmp_path):
     assert "no [receipt-purge" in result.stdout
 
 
+def test_deleting_a_lane_card_fails(tmp_path):
+    repo = _repo(tmp_path)
+    card = repo / "localdata" / "eng.1" / "auto_tickets_2026-11-29.txt"
+    card.write_text("final score 2-1\n")
+    _commit(repo, "card")
+    card.unlink()
+    _commit(repo, "gone")
+    result = _audit(repo)
+    assert result.returncode == 1
+    assert "ticket card deleted" in result.stdout
+
+
 def test_deleting_a_receipt_with_valid_marker_passes(tmp_path):
     repo = _repo(tmp_path)
     (repo / "localdata" / "eng.1" / "auto_tickets_2026-11-29_no_bet.json").unlink()
