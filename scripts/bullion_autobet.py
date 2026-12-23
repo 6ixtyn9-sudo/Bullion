@@ -26,7 +26,8 @@ Selection (dynamic, walk-forward, nothing hard-coded):
     MODEL  top model confidence after subtracting the cell's realised edge, up to 5 legs
              (raw claimed edge before MODEL_FADE_FROM, so past receipts reproduce)
     BANKER 3 favourites market 60%+
-    EDGE   only legs clearing the bar; no bet until a cell has proven an edge (z>=3)
+    EDGE   legs whose cell's results so far, taken at face value, clear the bar after
+             the vig (EDGE_OBSERVED_FROM onward; before it, on the shrunk edge only)
 
   Six freezes a day: 10:00, 15:00, 18:00, 23:00, 23:30, 24:00 UTC (24 = 00:00 next day).
   At each freeze, from legs frozen by then and still to tip after it, each
@@ -107,6 +108,18 @@ BANKER_MIN_P = 0.60
 # Forward-only: dates before this keep the old ranking so every committed
 # receipt still reproduces and no already-placed ticket is rewritten.
 MODEL_FADE_FROM = "2026-12-14"
+# EDGE held its bar against the SHRUNK cell edge and placed no ticket in fourteen
+# dates: the best cell was at +1.44 pp against the ~3.3 pp the bar needs. From
+# EDGE_OBSERVED_FROM the same bar is applied to the edge as OBSERVED (unshrunk,
+# still _MIN_CELL_LEGS or more), so the card bets where a cell's results would beat
+# the vig if they held up. That is a lead, not a proof. Ranking stays on the shrunk
+# value, so a better-evidenced cell goes ahead of a small, noisy one.
+# Only the side the model prefers is measured, and only that side is bet. Lanes often
+# admit both sides of a game; averaged together they cancel (ncaa_m totals read
+# exactly 0.00 over 289 games), and the cell then says nothing about which to back.
+# Forward-only, like the fade: EDGE picks first, so an earlier date would also
+# change MODEL and BANKER tickets that are already placed.
+EDGE_OBSERVED_FROM = "2026-12-24"
 # Autobet paper bank — mirrors per-lane daily_pct 25% (src/bullion/tickets.py LIVE_STAKE_* )
 AUTOBET_STAKE_MODE = "daily_pct"
 AUTOBET_STAKE_FRAC = 0.25
@@ -204,6 +217,8 @@ class CellStat:
         self.raw_class_edge_se = raw_class_edge_se
         self.raw_slope = raw_slope
         self.market_p = market_p
+        #: The same cell on the model-preferred side only; ``None`` if it has none.
+        self.preferred: Optional["CellStat"] = None
 
     @property
     def lower_bound_pp(self) -> float:
@@ -218,7 +233,24 @@ class CellStat:
         return max(0, math.ceil(need - 1e-9) - self.games)
 
 
+def model_prefers(leg: dict) -> bool:
+    """The model rates this side above the devigged market price."""
+    return leg["p"] > leg["p_market"]
+
+
+def preferred_stats(stats: Dict[Tuple[str, str], CellStat]) -> Dict[Tuple[str, str], CellStat]:
+    """Each cell's record on the model-preferred side: what EDGE reads and bets."""
+    return {key: stat.preferred for key, stat in stats.items() if stat.preferred is not None}
+
+
 def cell_stats(prior_legs: List[dict], prior_sd: float) -> Dict[Tuple[str, str], CellStat]:
+    stats = _cell_stats(prior_legs, prior_sd)
+    for key, stat in _cell_stats([leg for leg in prior_legs if model_prefers(leg)], prior_sd).items():
+        stats[key].preferred = stat
+    return stats
+
+
+def _cell_stats(prior_legs: List[dict], prior_sd: float) -> Dict[Tuple[str, str], CellStat]:
     groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
     for leg in prior_legs:
         if leg.get("grade") is not None:
@@ -245,6 +277,17 @@ def adjusted_value(leg: dict, stat: Optional[CellStat]) -> Tuple[float, float]:
         return leg["p_market"], leg["p_market"] * leg["price"] - 1.0
     p_adj = min(0.99, max(0.01, leg["p_market"] + stat.class_edge_pp / 100.0))
     return p_adj, p_adj * leg["price"] - 1.0
+
+
+def observed_value(leg: dict, stat: Optional[CellStat]) -> Optional[float]:
+    """EV if the cell's record so far, unshrunk, were its true edge.
+
+    ``None`` below ``_MIN_CELL_LEGS``: a cell with no record has no lead to follow.
+    """
+    if stat is None or stat.n < _MIN_CELL_LEGS:
+        return None
+    p = min(0.99, max(0.01, leg["p_market"] + stat.raw_class_edge_pp / 100.0))
+    return p * leg["price"] - 1.0
 
 
 def model_value(leg: dict, stat: Optional[CellStat]) -> float:
@@ -459,6 +502,11 @@ def load_pool(
 BANKER_MIN_P = 0.60
 
 
+#: What EDGE's header said while its bar was on the shrunk edge. Kept so a card for
+#: one of those dates still describes the rule it was composed under.
+EDGE_RULE_BEFORE_OBSERVED = "only legs whose lane/market has proven an edge over the market; otherwise no bet"
+
+
 class CardSpec:
     def __init__(self, key: str, title: str, rule: str, max_legs: Optional[int] = None, min_legs: Optional[int] = None):
         self.key = key
@@ -469,7 +517,7 @@ class CardSpec:
 
 
 CARDS = (
-    CardSpec("edge", "EDGE", "only legs whose lane/market has proven an edge over the market; otherwise no bet"),
+    CardSpec("edge", "EDGE", "the model's side, in lanes/markets where that side's results so far would beat the vig if they held up; a lead, not a proven edge"),
     CardSpec("model", "MODEL", "the model's most confident calls, tempered by each lane/market's realised edge, one per game, up to 5 legs, combined odds \u2264 5.00", min_legs=2),
     CardSpec("banker", "BANKER", f"a market baseline, not a model: favourites at {BANKER_MIN_P:.0%}+ market chance, 3 per ticket, expected to lose the vig", max_legs=3, min_legs=2),
 )
@@ -532,6 +580,10 @@ def _ranking_key(name: str, seed: int = 0):
 
 
 def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule, spec: CardSpec, a: float = 1.0):
+    observed = spec.key == "edge" and any(str(leg.get("date") or "") >= EDGE_OBSERVED_FROM for leg in legs)
+    if observed:
+        legs = [leg for leg in legs if model_prefers(leg)]
+        stats = preferred_stats(stats)
     for leg in legs:
         leg["p_adj"], leg["ev"] = adjusted_value(leg, stats.get((leg["league"], leg["market"])))
     ranking = getattr(rule, "ranking", None)
@@ -546,6 +598,12 @@ def compose(legs: List[dict], stats: Dict[Tuple[str, str], CellStat], rule: Rule
     metric = _vig_metric
     if spec.key == "edge":
         threshold, keep = a * rule.min_ev, (lambda leg: True)
+        if observed:
+
+            def metric(leg: dict) -> float:
+                value = observed_value(leg, stats.get((leg["league"], leg["market"])))
+                return -math.inf if value is None else value
+
     elif spec.key == "model":
         # MODEL used to have no floor at all: it ordered legs and never refused
         # one, so a thin late board was staked regardless of what the model
@@ -1031,10 +1089,13 @@ def bar_sweep(
             f"{hit:>6s} {f['days']:>5d} {f['units']:>+8.3f} {mean:>9s} {ci:>18s} {mde:>7s}  {verdict}"
         )
     out.append("")
-    out.append(
-        "No paired test: the production arm places zero tickets, so every arm is measured "
-        "against zero rather than against a baseline that bet."
-    )
+    if _card_facets(record, card)["tickets"]:
+        out.append("No paired test: every arm is measured against zero, not against the production arm.")
+    else:
+        out.append(
+            "No paired test: the production arm places zero tickets, so every arm is measured "
+            "against zero rather than against a baseline that bet."
+        )
     out.append(
         "CANDIDATE needs a day-clustered interval that excludes 0 and more than one day "
         "staked; an arm that bets nothing is NO EVIDENCE, not a null result."
@@ -1121,7 +1182,9 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
         bank_val = today["banks"].get(spec.key, AUTOBET_STARTING_BANK)
     else:
         bank_val = 100.0 + sum(t["profit"] for t in settled) if settled else 100.0
-    out = [f"{spec.title} · {spec.rule}"]
+    observed = str(today["date"]) >= EDGE_OBSERVED_FROM
+    rule_text = EDGE_RULE_BEFORE_OBSERVED if spec.key == "edge" and not observed else spec.rule
+    out = [f"{spec.title} · {rule_text}"]
     shown = [leg for t in tickets for leg in t["legs"]]
     width = max((len(f"{leg['home']} vs {leg['away']}") for leg in shown), default=0)
     for freeze, _field in freezes_for(rule):
@@ -1133,7 +1196,7 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec) -> List[str]:
             elif spec.key == "banker":
                 why = f"no favourite at {BANKER_MIN_P:.0%}+ left"
             elif spec.key == "edge":
-                why = "nothing proven yet"
+                why = "no pick left in a lane/market whose results beat the vig" if observed else "nothing proven yet"
             else:
                 why = "no qualifying eligible pick left"
             out.append(f"  {freeze} · no bet — {why}")
@@ -1181,7 +1244,8 @@ def render(record: List[dict], rule: Rule, pool: Optional[Dict[str, List[dict]]]
         out.append("")
     if today["stats"]:
         out.append("CLOSEST TO PROVING AN EDGE")
-        out.extend(_closest_lines(today["stats"]))
+        observed = str(today["date"]) >= EDGE_OBSERVED_FROM
+        out.extend(_closest_lines(preferred_stats(today["stats"]) if observed else today["stats"]))
         out.append("")
     prior = None
     # measured prior SD
