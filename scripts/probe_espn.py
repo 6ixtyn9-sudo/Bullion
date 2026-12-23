@@ -325,7 +325,7 @@ def summarise_prop_quotes(field_presence: Any) -> Optional[Dict[str, Any]]:
     Admission is driven by ``named_book_pre_tip``, which counts parsed core and
     summary quotes. Folding board quotes into it would widen what may be bet, and
     nothing widens while the freeze stands. So the number is recorded where it can
-    be read and compared on the 22nd, and it changes no ticket today.
+    be read and compared at the 2027-01-03 review, and it changes no ticket today.
     """
     quotes: List[Dict[str, Any]] = []
     boards = 0
@@ -730,14 +730,14 @@ def probe_league(
     # ``named_book_pre_tip``, which is counted from parsed core/summary quotes;
     # folding board quotes into it would widen what may be bet, and nothing widens
     # while the freeze stands. So the number is recorded where it can be read and
-    # compared on the 22nd, and it changes no ticket today.
+    # compared at the 2027-01-03 review, and it changes no ticket today.
     tally = summarise_prop_quotes(entry["summary"]["field_presence"])
     if tally is not None:
         entry["prop_quotes"] = tally
         # The board is a named book's own feed, but its prices are counted in a
         # separate block. Folding them into ``named_book_pre_tip`` would let a
         # swept page admit a market, and nothing widens while the freeze stands.
-        # Kept apart, the 22nd can read both numbers side by side and decide.
+        # Kept apart, the 2027-01-03 review can read both numbers side by side and decide.
         entry["coverage"]["prop_board_pre_tip"] = {
             "by_family": tally["family_coverage"],
             "boards_swept": tally["boards_swept"],

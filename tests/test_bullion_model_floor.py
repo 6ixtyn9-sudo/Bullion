@@ -186,7 +186,7 @@ def _edge_record(profits):
     """One EDGE ticket per value, one per date, settled."""
     record = []
     for i, profit in enumerate(profits):
-        date = f"2026-12-{9 + i:02d}"
+        date = f"d{i:03d}"
         legs = [{"league": "nba", "market": "total", "grade": 1.0 if profit > 0 else 0.0,
                  "price": 1.909, "p_market": 0.5, "edge": 0.0, "game": f"g{i}", "model_ev": 0.01}]
         record.append({
@@ -208,10 +208,29 @@ def test_the_bar_sweep_anchors_on_the_card_and_calls_an_empty_arm_no_evidence():
     record = _edge_record([1.0, 1.2, 0.8, 1.1, 0.9])
     text = m.bar_sweep(record, {"2026-12-09": []}, rule, arms=(0.02, 0.0))
     anchor_line, wider_line = text.splitlines()[3:5]
-    assert anchor_line.endswith("CANDIDATE")
+    assert anchor_line.endswith("LOW SAMPLE")       # five good days are not a candidate
     assert anchor_line.split()[1] == "5"            # the record's own five tickets
     assert wider_line.endswith("NO EVIDENCE")       # the wider arm bet nothing here
     assert "No paired test" in text
+
+
+def test_the_bar_sweep_verdict_needs_thirty_days_and_the_right_sign():
+    m = _autobet()
+    rule = _rule(m, min_ev=0.02)
+
+    def verdict(profits):
+        return m.bar_sweep(_edge_record(profits), {}, rule, arms=(0.02,)).splitlines()[3]
+
+    assert verdict([1.0, 1.2] * 14).endswith("LOW SAMPLE")
+    assert verdict([1.0, 1.2] * 15).endswith("CANDIDATE")
+    assert verdict([-1.0, -0.8] * 15).endswith("LOSING")
+
+
+def test_sweep_units_are_per_one_unit_not_per_card_stake():
+    m = _autobet()
+    record = _edge_record([1.0])
+    record[0]["cards"]["edge"]["tickets"][0].update(profit=4.0, stake=2.0)
+    assert m._daily_units(record, "edge") == [2.0]
 
 
 def test_a_one_day_arm_is_refused_an_interval_rather_than_given_a_wide_one():

@@ -333,3 +333,8 @@ book prints, how many the classifier can place, and how many are payable: **1 of
 open — the NHL's ten period-market names, which have no family, no grader and no
 model. Read it beside this file and `reports/edge_card_2026-12-20.md`; nothing in
 either changes admission before the 22nd.
+
+## Addendum 2026-12-23 · observation period extended
+
+The settings freeze now runs until the 2027-01-03 review, staking included. See
+`reports/observation_period_2026-12-23.md`. The pre-registered read above is unchanged.
