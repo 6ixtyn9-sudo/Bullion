@@ -20,6 +20,10 @@ number you cannot claim. The file is written by the ordinary
 "Commit localdata artifacts" step that already runs after it; no workflow change
 is involved. ``--no-out`` suppresses it for a local look.
 
+It also writes ``localdata/_closing/closing_<date>.json``: open, close and final
+line for every leg the lanes priced that date, bet or not, once its last fixture has
+tipped. ``replay_harness.py --closing`` reads them.
+
 Definitions live in ``bullion.clv`` (frozen / open / close / clv / late).
 
 Examples
@@ -38,7 +42,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from bullion.clv import analyse  # noqa: E402
+from bullion.clv import analyse, write_closing  # noqa: E402
 from bullion.models import now_utc, sast_day  # noqa: E402
 from bullion.store import Store  # noqa: E402
 
@@ -258,6 +262,7 @@ def main(argv=None) -> int:
         # One pass, always with the per-leg rows: the table is a summary of the
         # evidence, so the evidence has to be built before the summary is shown.
         report = analyse(store, Path(args.localdata), args.lanes.split(","), detail=True)
+        closed = [] if args.no_out else write_closing(store, Path(args.localdata), now_utc())
     finally:
         store.close()
 
@@ -273,6 +278,8 @@ def main(argv=None) -> int:
         }
         out_path.write_text(json.dumps(payload, indent=1, sort_keys=False) + "\n")
         print(f"evidence: {out_path}")
+        if closed:
+            print(f"closing odds written for {', '.join(closed)}")
 
     shown = report if args.detail else {k: v for k, v in report.items() if k != "legs"}
     if args.json:

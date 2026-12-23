@@ -61,7 +61,7 @@ def test_a_filter_the_card_cannot_honour_is_refused(flag: str) -> None:
 
 
 def test_a_variant_that_changes_nothing_says_so(capsys) -> None:
-    harness.main(["--stake-mode", "daily_pct", "--variant", "slots=1"])
+    harness.main(["--stake-mode", "daily_pct", "--variant", "slots=3"])  # the live card's own limit
     assert "NO EFFECT" in capsys.readouterr().out
     harness.main(["--stake-mode", "daily_pct", "--variant", "stake_frac=0.04"])
     assert "NO EFFECT" not in capsys.readouterr().out

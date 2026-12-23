@@ -25,6 +25,8 @@ violation):
    if present) or ``.txt`` (view) — the cross-league paper ticket. JSON
    uses captured_at monotonicity when present; TXT rewrites are not flagged
    because the view is recomposed per freeze by design.
+5. DELETION of ``localdata/bullion/placed.jsonl``, or any change to it other
+   than lines added at the end: it is the only copy of what the card bet.
 
 Renames (git R status at 100% similarity) are moves, not deletions, and pass;
 a moved-and-changed receipt presents as delete+add and is flagged, because a
@@ -55,6 +57,7 @@ DEFAULT_ALLOWED_REASONS = (
     "schema-migration",
 )
 
+PLACED_LOG = "localdata/bullion/placed.jsonl"
 RECEIPT_RE = re.compile(r"^localdata/[^/]+/auto_tickets_\d{4}-\d{2}-\d{2}_.*\.json$")
 AUTOBET_JSON_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.json$")
 AUTOBET_TXT_RE = re.compile(r"^localdata/bullion/auto_ticket_\d{4}-\d{2}-\d{2}\.txt$")
@@ -141,6 +144,8 @@ def audit(
                 violations.append(f"receipt deleted: {path}")
             elif AUTOBET_RE.match(path):
                 violations.append(f"autobet ticket deleted: {path}")
+            elif path == PLACED_LOG:
+                violations.append(f"placed-ticket log deleted: {path}")
             elif PROTECTED_DIR_RE.match(path):
                 violations.append(f"telemetry/history deleted: {path}")
             continue
@@ -189,6 +194,11 @@ def audit(
                     # Allow monotonic no-change? Any content change without
                     # captured_at bump is still a history rewrite.
                     violations.append(f"autobet receipt content changed: {path}")
+        elif status == "M" and path == PLACED_LOG:
+            # Append-only: what was placed yesterday must read the same tomorrow.
+            before_log, after_log = _content(repo, base, path), _content(repo, head, path)
+            if before_log is not None and not (after_log or "").startswith(before_log):
+                violations.append(f"placed-ticket log rewritten: {path}")
         elif status == "M" and AUTOBET_TXT_RE.match(path):
             # TXT is a recomposed view (EDGE→MODEL→BANKER per freeze), not a
             # write-once receipt — rewrites are expected as freezes advance.

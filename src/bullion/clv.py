@@ -44,6 +44,7 @@ from __future__ import annotations
 import json
 import statistics
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -393,3 +394,163 @@ def analyse(
     if detail:
         report["legs"] = [row.to_dict() for row in rows]
     return report
+
+
+# --- closing odds for every priced leg ----------------------------------------
+#
+# ``analyse`` reads the legs that were on settled lane tickets: about one priced leg
+# in twenty-five, and hardly any of the Bullion card's. A gate cannot be tuned on
+# the legs it let through alone, and closing odds live only in the warehouse, so they
+# are written out for every leg a receipt priced. One file per date, written once,
+# after the last fixture on it has tipped.
+
+CLOSING_DIR = "_closing"
+
+
+def closing_path(localdata: Path, date: str) -> Path:
+    return Path(localdata) / CLOSING_DIR / f"closing_{date}.json"
+
+
+def leg_key(league: Any, game_id: Any, market: Any, selection: Any, line: Any) -> Tuple[str, str, str, str, Optional[float]]:
+    """How a closing row is matched to a leg: by the bet itself, not by who picked it."""
+    return (
+        str(league or "").lower(),
+        str(game_id or ""),
+        normalise_market(market),
+        str(selection or "").lower(),
+        None if line is None else float(line),
+    )
+
+
+def priced_legs(localdata: Path) -> Dict[str, List[Dict[str, Any]]]:
+    """date -> every distinct leg the lane receipts of that date priced."""
+    out: Dict[str, Dict[tuple, Dict[str, Any]]] = {}
+    paths = sorted(Path(localdata).glob("*/auto_tickets_*_decision.json"))
+    paths += sorted(Path(localdata).glob("*/auto_tickets_*_no_bet.json"))
+    for path in paths:
+        try:
+            receipt = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for leg in receipt.get("candidate_pool") or []:
+            evidence = leg.get("price_evidence") or {}
+            price = evidence.get("selected_decimal_price") or (leg.get("book") or {}).get("selected_decimal_price")
+            if price is None or not leg.get("scheduled_utc"):
+                continue
+            league = str(leg.get("league") or path.parent.name).lower()
+            key = leg_key(league, leg.get("game_id"), leg.get("market"), leg.get("selection"), leg.get("line"))
+            out.setdefault(str(receipt.get("date")), {}).setdefault(
+                key,
+                {
+                    "league": league,
+                    "game_id": key[1],
+                    "market": key[2],
+                    "selection": str(leg.get("selection") or ""),
+                    "line": leg.get("line"),
+                    "book": evidence.get("book"),
+                    "frozen": price,
+                    "tip_utc": leg["scheduled_utc"],
+                },
+            )
+    return {date: list(legs.values()) for date, legs in out.items()}
+
+
+def _final_board(leg: Dict[str, Any], quotes: Sequence[BookQuote]) -> Tuple[Optional[float], Optional[float]]:
+    """The book's last pre-tip line and price for this side, wherever the line ended.
+
+    A total taken at 221.5 that closed at 218.5 has no close at its own number, and
+    that move is the most informative thing about it.
+    """
+    cutoff = parse_utc(leg["tip_utc"])
+    board = [
+        q for q in quotes
+        if q.pre_match and q.market == leg["market"] and parse_utc(q.observed_utc) < cutoff
+    ]
+    last = _prefer_book(sorted(latest_quotes(board), key=lambda q: not q.main_line), leg["selection"], leg.get("book"))
+    return (None, None) if last is None else (last.line, _price(last, leg["selection"]))
+
+
+def _odds(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 4)
+
+
+def closing_rows(store: Store, legs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    cache: Dict[str, List[BookQuote]] = {}
+    rows: List[Dict[str, Any]] = []
+    for leg in legs:
+        if leg["game_id"] not in cache:
+            cache[leg["game_id"]] = store.quotes_for_game(leg["game_id"])
+        quotes = cache[leg["game_id"]]
+        row = leg_clv(leg, quotes)
+        last_line, last_price = _final_board(leg, quotes)
+        rows.append(
+            {
+                "league": row.league,
+                "game_id": row.game_id,
+                "market": row.market,
+                "selection": row.selection,
+                "line": row.line,
+                "open": _odds(row.open_price),
+                "close": _odds(row.close_price),
+                "close_utc": row.close_utc,
+                "last_line": last_line,
+                "last_price": _odds(last_price),
+                "status": row.status,
+            }
+        )
+    return rows
+
+
+def write_closing(store: Store, localdata: Path, now: str, *, max_dates: int = 5) -> List[str]:
+    """Write the dates that are over and not on file. Returns the dates written.
+
+    Over means noon UTC the next day as well as every known fixture tipped: a lane
+    that freezes in the evening has no receipt yet when the afternoon's games end.
+
+    ``max_dates`` bounds one tick; a backlog drains over the next few.
+    """
+    written: List[str] = []
+    for date, legs in sorted(priced_legs(localdata).items()):
+        path = closing_path(localdata, date)
+        if len(written) >= max_dates:
+            break
+        over = parse_utc(f"{date}T12:00:00Z") + timedelta(days=1)
+        if path.exists() or parse_utc(now) < over or any(parse_utc(leg["tip_utc"]) >= parse_utc(now) for leg in legs):
+            continue
+        rows = closing_rows(store, legs)
+        if not any(row["status"] == "with_close" for row in rows):
+            continue  # a cold warehouse must not leave a permanent empty file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = ",\n".join(json.dumps(row, separators=(",", ":")) for row in rows)
+        path.write_text(f'{{"date":"{date}","captured_utc":"{now}","legs":[\n{body}\n]}}\n', encoding="utf-8")
+        written.append(date)
+    return written
+
+
+def market_move(leg_market: str, selection: str, line: Optional[float], price: float, row: Dict[str, Any]) -> Tuple[str, Optional[float]]:
+    """Which way the market went after we took a price: (for/against/flat, CLV).
+
+    CLV only exists where the book closed on the same line. Where the line itself
+    moved, the direction is read off the line; spread lines are home-oriented.
+    """
+    last_line = row.get("last_line")
+    if line is not None and last_line is not None and abs(float(last_line) - float(line)) > 1e-9:
+        up = float(last_line) > float(line)
+        wants_up = selection == "over" if leg_market == "total" else selection == "away"
+        return ("for" if up == wants_up else "against"), None
+    close = row.get("last_price") or row.get("close")
+    if not close:
+        return "unknown", None
+    clv = float(price) / float(close) - 1.0
+    return ("for" if clv > 1e-4 else "against" if clv < -1e-4 else "flat"), clv
+
+
+def read_closing(localdata: Path) -> Dict[tuple, Dict[str, Any]]:
+    """(date, *leg_key) -> closing row, over every date on file."""
+    out: Dict[tuple, Dict[str, Any]] = {}
+    for path in sorted((Path(localdata) / CLOSING_DIR).glob("closing_*.json")):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        for row in payload.get("legs") or []:
+            key = leg_key(row["league"], row["game_id"], row["market"], row["selection"], row["line"])
+            out[(payload["date"], *key)] = row
+    return out

@@ -9,7 +9,9 @@ Examples
 --------
     python3 scripts/replay_harness.py --parity
     python3 scripts/replay_harness.py --mode cross-league --legs 2 --limit 3
-    python3 scripts/replay_harness.py --stake-mode daily_pct --daily-pct 0.25 --slots 3
+    python3 scripts/replay_harness.py --stake-mode daily_pct --daily-pct 0.25
+    python3 scripts/replay_harness.py --bank-check
+    python3 scripts/replay_harness.py --lane-sweep [--lane nba,nfl]
     python3 scripts/replay_harness.py --stake-mode per_acca_pct --stake-frac 0.25
     python3 scripts/replay_harness.py --variant "stake_mode=daily_pct,stake_frac=0.25"
     python3 scripts/replay_harness.py --variant legs=3 --against legs=2 --ab
@@ -49,7 +51,10 @@ from bullion.replay import (  # noqa: E402
     dial_census,
     compare_variants,
     kelly_sweep,
+    bank_check,
+    closing_report,
     lane_barbell_report,
+    lane_knob_sweep,
     load_evidence,
     merge_days,
     replay,
@@ -88,6 +93,8 @@ VALID_KEYS = {
     "weights",
     "skim",
     "slots",
+    "fund_refused",
+    "sibling_cover",
     "markets",
     "exclude_markets",
     "leagues",
@@ -98,7 +105,7 @@ ALIASES = {
     "max_odds": "max_combined_odds",
 }
 
-BOOL_FIELDS = {"forbid_alt_line_reuse", "forbid_opposing", "allow_provisional", "admit_trailing_book", "allow_single_fallback", "include_derived"}
+BOOL_FIELDS = {"forbid_alt_line_reuse", "forbid_opposing", "allow_provisional", "admit_trailing_book", "allow_single_fallback", "include_derived", "fund_refused", "sibling_cover"}
 INT_FIELDS = {"legs", "min_legs", "max_legs", "limit", "slots"}
 
 
@@ -412,7 +419,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--kelly", type=float, default=0.25, help="kelly fraction")
     parser.add_argument("--weights", default=None, help="colon-separated weights e.g. 3:2:1 for daily_pct split")
     parser.add_argument("--skim", type=float, default=0.0, help="profit skim to vault (0.1 equals 10 pct of daily profit)")
-    parser.add_argument("--slots", type=int, default=3, help="legacy slots for per-ticket daily_pct (now uses actual n)")
+    parser.add_argument("--slots", type=int, default=None, help="equal shares the day is cut into for daily_pct (default: the card's own limit, as live); an unclaimed share is not bet")
     parser.add_argument("--variant", default=None, help="A: key=value,key=value (comma sep)")
     parser.add_argument("--against", default=None, help="B for --ab")
     parser.add_argument("--ab", action="store_true", help="paired A/B bootstrap (needs --variant and --against)")
@@ -435,6 +442,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--barbell", action="store_true", help="every lane under its own ranking and under a barbell (widest admissible price span per ticket), with the banks each would hold")
     parser.add_argument("--sweep", action="store_true", help="is the card's book a result or an artefact of how it was built: named orderings, seeded permutations, and a floor/ceiling ladder")
     parser.add_argument("--sweep-permutations", type=int, default=40, help="seeded permutations of the leg list to sample (default 40)")
+    parser.add_argument("--bank-check", action="store_true", help="are the harness's lane stakes and banks the real ones? grades every receipt's own stakes against the published ledger; exits 1 if not")
+    parser.add_argument("--lane-sweep", action="store_true", help="per lane, what each setting would have returned per ticket, and what following the best one so far would have returned next")
+    parser.add_argument("--closing", action="store_true", help="did the market move toward our picks after we took them? every priced leg, by whether it was bet, and the Bullion cards as placed")
+    parser.add_argument("--top", type=int, default=3, help="settings to print per lane for --lane-sweep")
     parser.add_argument("--ev-floors", action="store_true", help="what each minimum leg EV would have done to the lanes, EDGE and MODEL, paired by day; also prices removing legs whose book out-predicts the model")
     parser.add_argument("--rejects", action="store_true", help="every leg the evidence contains, by the gate that stopped it, plus a replay with each rejected stratum admitted")
     parser.add_argument("--oppcost", action="store_true", help="what the Bullion card's own rules cost it: one rule relaxed at a time, capacity used, legs passed")
@@ -1038,6 +1049,62 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         return 0
 
+    if args.bank_check:
+        check = bank_check(localdata, days)
+        if args.json:
+            print(json.dumps(check, indent=2, sort_keys=True))
+            return 0 if check["ok"] else 1
+        print("\n[BANKS] real = the published ledger; settled = the receipts' own stakes graded here; today = today's staking rule on every date")
+        print(f"  {'lane':<16}{'bets':>5}{'real':>9}{'bets':>7}{'settled':>9}{'match':>7}{'stake rule':>12}{'bets':>7}{'today':>9}{'worst drop':>12}")
+        for row in check["lanes"]:
+            wrong = len(row["rule_mismatches"])
+            rule = f"{row['rule_checked'] - wrong}/{row['rule_checked']}"
+            print(f"  {row['lane']:<16}{row['real_settled']:>5}{row['real_bank']:>9.2f}{row['harness_settled']:>7}{row['harness_bank']:>9.2f}{'yes' if row['settle_ok'] else 'NO':>7}{rule:>12}{row['today_settled']:>7}{row['today_bank']:>9.2f}{row['today_max_drawdown']:>12.1%}")
+            for bad in row["rule_mismatches"]:
+                print(f"    {bad['date']}: real {bad['real']} harness {bad['harness']}")
+        print(f"\n[BANKS] {'every lane matches' if check['ok'] else 'MISMATCH'}")
+        return 0 if check["ok"] else 1
+    if args.closing:
+        closing = closing_report(localdata, days)
+        if args.json:
+            print(json.dumps(closing, indent=2, sort_keys=True))
+            return 0
+        if not closing["legs_on_file"]:
+            print("\n[CLOSING] no closing odds on file yet: scripts/clv_report.py writes localdata/_closing/ in the daily run")
+            return 0
+        print(f"\n[CLOSING] {closing['legs_on_file']} legs with closing odds on file; lanes: legs the model prefers, cards: every leg; only where a price was quoted after ours")
+        print(f"  {'legs':<22}{'lane':<16}{'legs':>6}{'games':>7}{'for us':>8}{'against':>9}{'same line':>11}{'mean CLV':>10}")
+        for row in closing["rows"]:
+            clv = "-" if row["mean_clv"] is None else f"{row['mean_clv']:+.2%}"
+            print(f"  {row['group']:<22}{row['lane']:<16}{row['legs']:>6}{row['games']:>7}{row['moved_for']:>8}{row['moved_against']:>9}{row['same_line']:>11}{clv:>10}")
+        return 0
+    if args.lane_sweep:
+        sweep = lane_knob_sweep(days)
+        if args.json:
+            print(json.dumps(sweep, indent=2, sort_keys=True))
+            return 0
+        print(f"\n[LANE SWEEP] return per 1u ticket, {sweep['settings_tried']} settings tried one at a time in each lane; {sweep['min_tickets']}+ settled tickets to be ranked")
+
+        def _cell(row: Dict[str, Any]) -> str:
+            roi = "-" if row["flat_roi"] is None else f"{row['flat_roi']:+.1%}"
+            return f"{row['settled']:>4} bets {row['wins']:>3} won {row['flat_profit']:>+8.2f}u {roi:>8}"
+
+        for row in sweep["lanes"]:
+            print(f"  {row['lane']:<16}{'as it runs today':<28}{_cell(row)}")
+            ranked = [setting for setting in row["settings"] if setting["rankable"]]
+            for setting in ranked[: args.top]:
+                print(f"  {'':<16}{setting['setting']:<28}{_cell(setting)}")
+            if not ranked:
+                print(f"  {'':<16}no other setting has {sweep['min_tickets']} settled tickets")
+        print("\n  all lanes pooled")
+        pooled = sweep["all_lanes"]
+        for label in sorted(pooled, key=lambda name: -(pooled[name]["flat_roi"] or -9.0)):
+            print(f"  {'':<16}{label:<28}{_cell(pooled[label])}")
+        print("\n  does picking each lane's best setting so far work on the next day?")
+        print(f"  {'':<16}{'best so far':<28}{_cell(sweep['chosen_on_earlier_days'])}")
+        print(f"  {'':<16}{'as it runs today':<28}{_cell(sweep['production_same_days'])}")
+        print(f"  {sweep['chosen_on_earlier_days']['days_that_differed']} day(s) differed; {sweep['note']}")
+        return 0
     if args.ev_floors:
         floors = ev_floor_report(localdata, days, stake_frac=stake_frac_cli)
         if args.json:
