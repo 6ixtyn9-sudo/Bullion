@@ -24,7 +24,7 @@ the 24th separately.
 | Question | Reading on 2026-12-23 | Command |
 |---|---|---|
 | Lane stake, 25 % or 4 % | the 12 lane banks: 1,484.7 from 1,200 at 25 %, 1,242.4 at 4 %; worst fall in one lane 44 % against 8 % | `--bank-check`; `--stake-mode daily_pct --stake-frac 0.04 --lane …` |
-| Minimum EV for a lane leg | 0 % and 2 % not separable from none; 4 % and up lower, not significant against none | `--ev-floors --stake-frac 0.04` |
+| Minimum EV for a lane leg | 0 % and 2 % not separable from none; 4 % and up lower, 6 % clearly so (interval below zero), the others not significant | `--ev-floors --stake-frac 0.04` |
 | Legs whose book out-predicts the model | 41 tickets +27.1u without them, 102 tickets +31.4u with them; growth difference not separable from zero | same |
 | EDGE's 2 % bar, MODEL without one | 2–10 % give EDGE the same 20 tickets; no MODEL floor beats none | same |
 | One setting per lane | nothing yet: following each lane's best setting so far returned less than changing nothing (below) | `--lane-sweep` |
