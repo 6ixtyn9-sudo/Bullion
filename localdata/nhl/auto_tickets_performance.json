@@ -8730,7 +8730,14 @@
       "status": "frozen"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "55c050ed130773dbe897": "win",
+        "8b4ebb11bddec554f9cf": "loss",
+        "8d22c3c37d4684e306cc": "win",
+        "922faa8974a03fcceb20": "win",
+        "f487d4a04ce9d4759d0d": "loss",
+        "fb7eece77c794ee95b4a": "loss"
+      },
       "date": "2026-12-27",
       "decision_id": "a3092272d42d8ba56519",
       "frozen_at": "2026-12-27T19:18:49Z",
@@ -8743,11 +8750,11 @@
           "combined_decimal_odds": 4.8741,
           "effective_decimal_odds": 4.8741,
           "estimated_joint_win_probability": 0.24570177,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
             null,
-            null
+            "loss"
           ],
           "legs": [
             {
@@ -9067,7 +9074,7 @@
               "forecast_id": "f487d4a04ce9d4759d0d",
               "freeze_age_hours": 0.69,
               "game_id": "401893005",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Chicago Blackhawks",
               "league": "nhl",
               "line": 1.5,
@@ -9090,7 +9097,7 @@
                 "sigma_total": null,
                 "surface": "nhl_poisson"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "f487d4a04ce9d4759d0d",
@@ -9116,7 +9123,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -7.135703,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -9125,7 +9132,7 @@
           "stake_units": 7.135703,
           "ticket_id": "ff0b9cd400a89cdefd05",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         },
         {
           "bookmakers": [
@@ -9522,18 +9529,18 @@
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.3333333333333333,
+  "hit_rate": 0.3076923076923077,
   "league": "NHL",
-  "losses": 8,
+  "losses": 9,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 2,
-  "profit_units": -14.371875,
+  "pending_positions": 1,
+  "profit_units": -21.507578,
   "published_positions": 6,
   "pushes": 0,
-  "roi": -0.147251230447803,
+  "roi": -0.20534890545348672,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.250428,
+  "selected_leg_book_brier": 0.247259,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.266163,
@@ -9542,10 +9549,10 @@
       "n": 7
     },
     "spread": {
-      "book_brier": 0.253792,
-      "delta": 0.029225,
-      "model_brier": 0.283017,
-      "n": 25
+      "book_brier": 0.248543,
+      "delta": 0.029755,
+      "model_brier": 0.278298,
+      "n": 26
     },
     "total": {
       "book_brier": 0.228846,
@@ -9554,12 +9561,12 @@
       "n": 9
     }
   },
-  "selected_leg_brier_delta": 0.015295,
-  "selected_leg_games": 41,
-  "selected_leg_model_brier": 0.265723,
-  "selected_leg_n": 41,
-  "settled_positions": 12,
-  "settled_stake_units": 97.60105200000001,
+  "selected_leg_brier_delta": 0.015955,
+  "selected_leg_games": 42,
+  "selected_leg_model_brier": 0.263214,
+  "selected_leg_n": 42,
+  "settled_positions": 13,
+  "settled_stake_units": 104.73675500000002,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 4
 }
