@@ -598,7 +598,7 @@ def check_parity(days: Sequence[DayEvidence]) -> Dict[str, Any]:
     mismatches: List[Dict[str, Any]] = []
     for day in days:
         checked += 1
-        rebuilt = select_tickets(day, ReplaySpec())
+        rebuilt = published_card(day, ReplaySpec())
         expected = _receipt_signature(day.receipt)
         if not expected:
             # A receipt that froze nothing has no price to reproduce. Two very
@@ -677,6 +677,60 @@ def _position_result(ticket: Dict[str, Any], outcomes: Dict[str, str]) -> Option
 SIBLING_COVER_FROM_SCHEMA = 9
 
 
+def _apply_day_coverage(day: DayEvidence, spec: ReplaySpec, tickets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Run the runner's sibling rule over a card and return what it keeps.
+
+    The card the receipt records is not the card ``select_tickets`` builds: the
+    runner drops every position whose price could not pay for the siblings it
+    would share the day with before it writes. That step is part of the decision,
+    not presentation, so a rebuild that wants to reproduce a receipt has to run
+    it too -- otherwise the comparison is between the pre-drop card and the
+    post-drop receipt.
+
+    It is ``_enforce_stakable_coverage`` and not the bare rule, because the rule
+    is judged over the positions that will carry money only: a publication the
+    dial sized at zero rides the card without being held to it (nhl 2026-12-22
+    froze a 2.40 acca beside two siblings at 0.000000 units). Applying the rule
+    to the whole card is what dropped that publication and mismatched a day the
+    runner had frozen correctly.
+
+    ``None`` means "apply it to receipts written under it", which is what
+    ``staked_tickets`` and parity both want; ``True``/``False`` override that for
+    sweeps that deliberately ask the other question.
+    """
+    cover = spec.sibling_cover
+    if cover is None:
+        cover = int(day.receipt.get("receipt_schema_version") or 0) >= SIBLING_COVER_FROM_SCHEMA
+    if not (cover and tickets):
+        return tickets
+    # Imported here: the runner owns the rule, and pulls in every provider.
+    from .runner import _enforce_stakable_coverage
+
+    accas = [t for t in tickets if len(t.get("legs") or []) > 1]
+    singles = [t for t in tickets if len(t.get("legs") or []) <= 1]
+    kept_accas, kept_singles, _dropped = _enforce_stakable_coverage(
+        accas, singles, limit=int(policy_limits(day, spec)["limit"])
+    )
+    return [*kept_accas, *kept_singles]
+
+
+def published_card(day: DayEvidence, spec: ReplaySpec = ReplaySpec()) -> List[Dict[str, Any]]:
+    """The card a receipt would carry: selected, then sibling-covered.
+
+    This is the rebuild ``check_parity`` compares a frozen receipt against. A
+    receipt is write-once, so the card it holds is final; the rebuild has to
+    reproduce the runner's decision, not just its acca builder. The difference
+    is invisible on a day where the sibling rule drops nothing (every card until
+    2026-12-26), and total on the days where it drops everything (those carry a
+    ``reason`` and parity reports them as declined). 2026-12-26 eng.1 is the
+    first day where it dropped *some* positions: three accas at 2.7798 / 3.2903
+    / 3.0026, a three-position card needing 3.0 each, so 2.7798 went and the
+    receipt froze two. Comparing the un-dropped card to that receipt is what
+    turned every tick red from then on.
+    """
+    return _apply_day_coverage(day, spec, select_tickets(day, spec))
+
+
 def staked_tickets(day: DayEvidence, spec: ReplaySpec) -> List[Dict[str, Any]]:
     """The day's card without the tickets that would carry no money.
 
@@ -690,18 +744,7 @@ def staked_tickets(day: DayEvidence, spec: ReplaySpec) -> List[Dict[str, Any]]:
         weights = _dial_weights(tickets)
         if weights is not None:  # None: frozen before the dial existed
             tickets = [ticket for ticket, weight in zip(tickets, weights) if weight > 0]
-    cover = spec.sibling_cover
-    if cover is None:
-        cover = int(day.receipt.get("receipt_schema_version") or 0) >= SIBLING_COVER_FROM_SCHEMA
-    if cover and tickets:
-        # Imported here: the runner owns the rule, and pulls in every provider.
-        from .runner import _enforce_day_coverage
-
-        accas = [t for t in tickets if len(t.get("legs") or []) > 1]
-        singles = [t for t in tickets if len(t.get("legs") or []) <= 1]
-        kept = _enforce_day_coverage(accas, singles, limit=int(policy_limits(day, spec)["limit"]))
-        tickets = [*kept[0], *kept[1]]
-    return tickets
+    return _apply_day_coverage(day, spec, tickets)
 
 
 def _slots(day: DayEvidence, spec: ReplaySpec, n: int) -> int:
