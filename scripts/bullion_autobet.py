@@ -1307,13 +1307,23 @@ def _card_block(record: List[dict], rule: Rule, spec: CardSpec, placed: Optional
     else:
         bank_val = 100.0 + sum(t["profit"] for t in settled) if settled else 100.0
     observed = str(today["date"]) >= edge_observed_from(rule)
+    # A retired card places nothing, so without this it renders like a card that
+    # simply found no pick — the opposite of the truth, and it hides a deliberate
+    # decision behind the generic "no qualifying eligible pick left" fallback.
+    retired = spec.key == "model" and str(today["date"]) >= MODEL_RETIRED_FROM
     rule_text = EDGE_RULE_BEFORE_OBSERVED if spec.key == "edge" and not observed else spec.rule
-    out = [f"{spec.title} · {rule_text}"]
+    header = f"{spec.title} · {rule_text}"
+    if retired:
+        header += f"  [RETIRED {MODEL_RETIRED_FROM} — history retained, no new tickets]"
+    out = [header]
     shown = [leg for t in tickets for leg in t["legs"]]
     width = max((len(f"{leg['home']} vs {leg['away']}") for leg in shown), default=0)
     for freeze, _field in freezes_for(rule):
         batch = [t for t in tickets if t["freeze"] == freeze]
         at = today["freezes"][freeze]
+        if retired:
+            out.append(f"  {freeze} · retired — no ticket placed from {MODEL_RETIRED_FROM}")
+            continue
         if not batch:
             if at["legs"] == 0:
                 why = f"nothing frozen by {at['utc']} was still to tip"
