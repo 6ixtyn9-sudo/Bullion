@@ -239,3 +239,44 @@ def test_gate_reports_the_outcome_base_rate(tmp_path):
     assert result["outcome_counts"]["win"] + result["outcome_counts"]["loss"] == result[
         "paired_rows"
     ]
+
+
+def test_sigma_moves_the_result_materially(tmp_path):
+    """The gate's sigma is a prior, not the engine's fitted value, and it matters.
+
+    The gate originally claimed a narrower sigma scales the tilt and its standard
+    error together, so the verdict could not move. It does move. On this fixture
+    (noise arm, 200 fixtures) z falls from +3.36 at sigma=8 to +2.14 at sigma=20
+    and the delta shrinks 3.5x. On a larger warehouse (480 fixtures) the same
+    sweep took the noise arm from WORSE at sigma=8 (z +2.24) to NULL at
+    sigma=12.5 (z +1.12) and z +0.23 at sigma=20 -- the verdict flipped. So the
+    verdict is not guaranteed sigma-robust, and a non-CANDIDATE result cannot
+    license retiring the feature without re-running at the fitted sigma.
+
+    What is pinned here is the reproducible part: sigma moves both the delta and
+    z substantially, in the direction the docstring claims.
+    """
+    db = tmp_path / "sigma.db"
+    _build_warehouse(db, signal=False, seed=21)
+
+    def _at(sigma):
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            return gate.gate_lane(conn, LANE, 2000, sigma=sigma)
+        finally:
+            conn.close()
+
+    def _z(result):
+        return result["delta"] / ((result["ci"][1] - result["ci"][0]) / 3.92)
+
+    narrow, prior, wide = _at(8.0), _at(12.5), _at(20.0)
+    for result in (narrow, prior, wide):
+        assert result["status"] == "measured"
+        assert result["sigma_override"] is True
+    # a narrower sigma amplifies the same tilt, so the delta grows
+    assert narrow["delta"] > prior["delta"] > wide["delta"] > 0
+    # and z moves by more than rounding error across the realistic range
+    assert abs(_z(narrow)) - abs(_z(wide)) > 0.5
+    # the override reaches the reported sigma, not just the internal arithmetic
+    assert (narrow["sigma"], prior["sigma"], wide["sigma"]) == (8.0, 12.5, 20.0)

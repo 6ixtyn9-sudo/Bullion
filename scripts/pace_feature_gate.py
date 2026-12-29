@@ -34,22 +34,28 @@ Method (fixed before any run -- do not adjust after seeing output)
   runs WIDER than the prior (nba measured 14.26 against a prior of 11.5, +24%).
 * THE VERDICT IS **NOT** SIGMA-ROBUST. This gate originally claimed otherwise,
   reasoning that a narrower sigma scales the tilt and its standard error
-  together. That first-order argument only holds while tilt/sigma is small. At
-  realistic box-score magnitudes it fails: on a noise warehouse (offensive
-  rating sd ~7, possessions ~68, so tilt sd ~6.7 pts, outcome sigma ~13) the
-  measured verdict is WORSE at sigma=8 (delta +0.02399, z +2.24) but NULL at
-  sigma=12.5 (delta +0.00812, z +1.12), and z falls to +0.23 at sigma=20. The
-  production lane prior is 12.5 and the engine's fitted sigma is wider, so the
-  gate runs on the side of that boundary where the verdict is weaker. An earlier
-  claim of "z moves at most 0.4" was an artifact of a synthetic whose tilt was
-  small relative to sigma, and is withdrawn.
+  together. That first-order argument only holds while tilt/sigma is small.
+  MEASURED ON THE COMMITTED NOISE FIXTURE (``test_pace_feature_gate.py``, 200
+  fixtures; offensive rating sd ~7, possessions ~68 so tilt sd ~6.7 margin
+  points, outcome margin sd ~10, model sigma 13): delta +0.05807 / z +3.36 at
+  sigma=8, +0.03194 / +2.68 at 12.5, +0.01659 / +2.14 at 20. Sigma moves the
+  result materially. On a larger warehouse (480 fixtures) the same sweep took
+  the noise arm from WORSE at sigma=8 (z +2.24) to NULL at sigma=12.5 (z +1.12)
+  and z +0.23 at sigma=20 -- there the verdict flipped. The production lane
+  prior is 12.5 and the engine's fitted sigma is wider, so the gate runs on the
+  side of that boundary where the verdict is weaker. An earlier claim of "z
+  moves at most 0.4" was an artifact of a synthetic whose tilt was small
+  relative to sigma, and is withdrawn. ``test_sigma_moves_the_result_materially``
+  pins the delta and z movement; the flip on the larger warehouse is recorded
+  here because it is not pinned.
 * Consequently ``delta`` is NOT a lower bound on the effect's sign either: at
   narrow sigma the amplified tilt can push probabilities past the outcome and
   degrade Brier for a correctly-signed tilt. The conservative direction is the
   only reliable one -- sigma mismatch biases toward WORSE/NULL, never toward a
   false CANDIDATE -- so a CANDIDATE survives sigma uncertainty while a NULL or
   WORSE does not license retiring the feature. Run the real gate at the fitted
-  sigma as well as the prior before acting on a non-CANDIDATE verdict.
+  sigma as well as the prior -- ``--sigma`` overrides the lane prior, so both
+  runs are one command apart -- before acting on a non-CANDIDATE verdict.
 * Statistic: paired per-fixture Brier difference (tilt - anchor), fixture-clustered
   bootstrap, ``--draws`` resamples (default ``DRAWS``), seed 20261214.
 * MDE80 is reported as a POST-HOC power figure, not a pre-registered threshold.
@@ -298,7 +304,11 @@ def spread(scored: Sequence[Dict[str, Any]], probs: Dict[str, float]) -> float:
 
 
 def gate_lane(
-    conn: sqlite3.Connection, lane: str, draws: int, seed: int = SEED
+    conn: sqlite3.Connection,
+    lane: str,
+    draws: int,
+    seed: int = SEED,
+    sigma: Optional[float] = None,
 ) -> Dict[str, Any]:
     """One lane's gate.
 
@@ -336,7 +346,10 @@ def gate_lane(
             "stale_source_excluded": stale,
         }
 
-    sigma = SIGMA_PRIORS[lane][0]
+    # ``sigma`` overrides the lane prior so the gate can be run at the engine's
+    # FITTED sigma as well, which the docstring requires before acting on a
+    # non-CANDIDATE verdict. Without this flag that instruction is unexecutable.
+    lane_sigma = sigma if sigma is not None else SIGMA_PRIORS[lane][0]
     box_cache: Dict[str, Any] = {}
 
     tilt_probs: Dict[str, float] = {}
@@ -351,7 +364,7 @@ def gate_lane(
             continue
         tilt = margin_tilt(bundle)
         tilt_probs[row["forecast_id"]] = tilted_probability(
-            row["p"], row["selection"], tilt, sigma
+            row["p"], row["selection"], tilt, lane_sigma
         )
 
     # A paired test needs the same fixtures on both sides, so the anchor arm is
@@ -400,7 +413,8 @@ def gate_lane(
         "paired_fixtures": len(common),
         "cold_priors": cold,
         "stale_source_excluded": stale,
-        "sigma": sigma,
+        "sigma": lane_sigma,
+        "sigma_override": sigma is not None,
         # A degenerate population (every fixture a home win, say) produces a
         # confident verdict on garbage. Report the base rate so the first real
         # run cannot look normal when it is not.
@@ -427,6 +441,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", default=None, help="write the full JSON result here")
     ap.add_argument("--lanes", default=",".join(LANES))
     ap.add_argument("--draws", type=int, default=DRAWS)
+    ap.add_argument(
+        "--sigma",
+        type=float,
+        default=None,
+        help=(
+            "override the margin sigma for every lane; run the gate at the "
+            "engine's fitted sigma as well as the lane prior before acting on a "
+            "non-CANDIDATE verdict"
+        ),
+    )
     args = ap.parse_args(argv)
 
     db = Path(args.db)
@@ -440,7 +464,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     results = []
     for lane in lanes:
         try:
-            results.append(gate_lane(conn, lane, args.draws))
+            results.append(gate_lane(conn, lane, args.draws, sigma=args.sigma))
         except Exception as exc:  # one bad lane must not void the run
             results.append({"lane": lane, "status": f"error: {type(exc).__name__}: {exc}"})
     conn.close()
