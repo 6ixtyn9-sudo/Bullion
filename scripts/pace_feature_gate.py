@@ -448,7 +448,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help=(
             "override the margin sigma for every lane; run the gate at the "
             "engine's fitted sigma as well as the lane prior before acting on a "
-            "non-CANDIDATE verdict"
+            "non-CANDIDATE verdict. Applies to EVERY lane in the run, so a "
+            "multi-lane fitted-sigma run mixes lane priors"
         ),
     )
     args = ap.parse_args(argv)
@@ -459,6 +460,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
+    if args.sigma is not None and args.sigma <= 0:
+        print(
+            f"  --sigma must be positive, got {args.sigma}: sigma divides the tilt, "
+            "so a negative value inverts the verdict and zero divides by it",
+            file=sys.stderr,
+        )
+        return 2
     lanes = [lane.strip() for lane in args.lanes.split(",") if lane.strip()]
 
     results = []
