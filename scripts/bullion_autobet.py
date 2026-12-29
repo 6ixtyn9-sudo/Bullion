@@ -121,7 +121,9 @@ MODEL_FADE_FROM = "2026-12-14"
 # card is the only action that evidence supports. The legs it would have taken
 # are freed for EDGE and BANKER, which is why this is forward-only rather than a
 # rewrite: dates before this keep placing MODEL so every committed receipt still
-# reproduces and no already-placed ticket changes.
+# reproduces and no already-placed ticket changes. Within a freeze the legs free
+# up for BANKER only -- EDGE composes first, so it has already taken what it wants
+# by the time MODEL would have run.
 MODEL_RETIRED_FROM = "2026-12-29"
 # EDGE held its bar against the SHRUNK cell edge and placed no ticket in fourteen
 # dates: the best cell was at +1.44 pp against the ~3.3 pp the bar needs. From
@@ -804,8 +806,9 @@ def walk_forward(
             for spec in CARDS:
                 if spec.key == "model" and date >= MODEL_RETIRED_FROM:
                     # Retired: no ticket, and the legs stay in ``remaining`` for
-                    # EDGE and BANKER to take. See MODEL_RETIRED_FROM for the
-                    # evidence; the card still renders its history below.
+                    # BANKER, which composes after MODEL. EDGE already ran. See
+                    # MODEL_RETIRED_FROM for the evidence; the card still renders
+                    # its history below.
                     continue
                 # generate up to tickets_per_freeze tickets per spec per freeze (bullion diversified)
                 remaining = list(open_at)

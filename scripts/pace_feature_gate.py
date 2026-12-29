@@ -32,13 +32,24 @@ Method (fixed before any run -- do not adjust after seeing output)
 * ``sigma`` is ``SIGMA_PRIORS[lane][0]``, the engine's own lane constant -- no new
   fitted parameter. The engine fits sigma per refit window and the fitted value
   runs WIDER than the prior (nba measured 14.26 against a prior of 11.5, +24%).
-  MEASURED, not assumed: re-running this gate across sigma in {8, 12.5, 15, 20}
-  on both a noise warehouse and an injected-signal warehouse leaves the verdict
-  unchanged and moves z by at most 0.4, because a narrower sigma scales the tilt
-  and its standard error together. So the VERDICT is sigma-robust. What sigma
-  does inflate is the reported magnitude: the delta is roughly proportional to
-  1/sigma, so read ``delta`` as a lower bound on the effect's sign, not as the
-  size of the Brier improvement to expect.
+* THE VERDICT IS **NOT** SIGMA-ROBUST. This gate originally claimed otherwise,
+  reasoning that a narrower sigma scales the tilt and its standard error
+  together. That first-order argument only holds while tilt/sigma is small. At
+  realistic box-score magnitudes it fails: on a noise warehouse (offensive
+  rating sd ~7, possessions ~68, so tilt sd ~6.7 pts, outcome sigma ~13) the
+  measured verdict is WORSE at sigma=8 (delta +0.02399, z +2.24) but NULL at
+  sigma=12.5 (delta +0.00812, z +1.12), and z falls to +0.23 at sigma=20. The
+  production lane prior is 12.5 and the engine's fitted sigma is wider, so the
+  gate runs on the side of that boundary where the verdict is weaker. An earlier
+  claim of "z moves at most 0.4" was an artifact of a synthetic whose tilt was
+  small relative to sigma, and is withdrawn.
+* Consequently ``delta`` is NOT a lower bound on the effect's sign either: at
+  narrow sigma the amplified tilt can push probabilities past the outcome and
+  degrade Brier for a correctly-signed tilt. The conservative direction is the
+  only reliable one -- sigma mismatch biases toward WORSE/NULL, never toward a
+  false CANDIDATE -- so a CANDIDATE survives sigma uncertainty while a NULL or
+  WORSE does not license retiring the feature. Run the real gate at the fitted
+  sigma as well as the prior before acting on a non-CANDIDATE verdict.
 * Statistic: paired per-fixture Brier difference (tilt - anchor), fixture-clustered
   bootstrap, ``--draws`` resamples (default ``DRAWS``), seed 20261214.
 * MDE80 is reported as a POST-HOC power figure, not a pre-registered threshold.
@@ -63,6 +74,13 @@ Method (fixed before any run -- do not adjust after seeing output)
   FEATURE has signal; it does not say the card would earn it. Do not read this
   gate as a green light for ``box_features`` without checking the total market
   separately, which this gate does not do.
+* BOX AVAILABILITY LOOKAHEAD. Boxes are fetched in a separate, later backfill
+  pass (``backfill.py`` selects ``WHERE box_json IS NULL``), and ``games``
+  carries no box timestamp. This gate reconstructs priors under the SCORE
+  availability cutoff (``RESULT_AVAILABLE_AFTER_HOURS``), so it can use a box
+  that production would not yet have had at freeze. The direction is optimistic
+  -- better priors than a live tick could have had -- and it is not quantifiable
+  from the warehouse, so it is stated rather than corrected.
 
 Read-only: the warehouse is opened ``mode=ro``. Nothing is written except the
 optional ``--out`` JSON. stdlib only, no network.
@@ -280,8 +298,17 @@ def spread(scored: Sequence[Dict[str, Any]], probs: Dict[str, float]) -> float:
 
 
 def gate_lane(
-    conn: sqlite3.Connection, lane: str, rng: random.Random, draws: int
+    conn: sqlite3.Connection, lane: str, draws: int, seed: int = SEED
 ) -> Dict[str, Any]:
+    """One lane's gate.
+
+    Seeds its OWN RNG rather than sharing one across lanes. ``seed_calibration_
+    trial.trial_lane`` seeds per lane, and sharing one stream here made the
+    pre-registered verdict depend on the ``--lanes`` argument: the same
+    warehouse and the same seed give ncaa_m CI [-0.072230, -0.040037] when it
+    runs first and [-0.072499, -0.039658] when another lane runs before it.
+    """
+    rng = random.Random(seed)
     rows, stale = load_rows(conn, lane)
     scored = score_rows(rows, lane)
     if len(scored) < 200:
@@ -295,6 +322,19 @@ def gate_lane(
     by_id = {str(row["forecast_id"]): row for row in rows}
     for row in scored:
         row["selection"] = str(by_id[row["forecast_id"]]["selection"])
+
+    # ``tilted_probability`` treats anything that is not "home" as away, so a
+    # non-basketball selection fed through ``--lanes`` would be silently inverted
+    # rather than rejected. Basketball moneyline is home/away only; refuse
+    # anything else instead of producing confident nonsense.
+    bad = sorted({row["selection"] for row in scored} - {"home", "away"})
+    if bad:
+        return {
+            "lane": lane,
+            "status": f"unsupported selections {bad}; this gate is basketball moneyline only",
+            "rows": len(scored),
+            "stale_source_excluded": stale,
+        }
 
     sigma = SIGMA_PRIORS[lane][0]
     box_cache: Dict[str, Any] = {}
@@ -341,7 +381,7 @@ def gate_lane(
 
     if hi < 0 and guard_ok:
         verdict = (
-            "CANDIDATE (verdict is sigma-robust; reported delta overstates size; "
+            "CANDIDATE (survives sigma mismatch, which only biases toward NULL/WORSE; "
             "total market untouched -- see MARKET COVERAGE)"
         )
     elif hi < 0 and not guard_ok:
@@ -361,6 +401,14 @@ def gate_lane(
         "cold_priors": cold,
         "stale_source_excluded": stale,
         "sigma": sigma,
+        # A degenerate population (every fixture a home win, say) produces a
+        # confident verdict on garbage. Report the base rate so the first real
+        # run cannot look normal when it is not.
+        "outcome_base_rate": round(statistics.fmean(row["y"] for row in paired), 6),
+        "outcome_counts": {
+            "win": sum(1 for row in paired if row["y"] == 1),
+            "loss": sum(1 for row in paired if row["y"] == 0),
+        },
         "anchor_brier": round(statistics.fmean(anchor_brier.values()), 6),
         "tilt_brier": round(statistics.fmean(tilt_brier.values()), 6),
         "anchor_spread": round(anchor_spread, 6),
@@ -387,13 +435,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    rng = random.Random(SEED)
     lanes = [lane.strip() for lane in args.lanes.split(",") if lane.strip()]
 
     results = []
     for lane in lanes:
         try:
-            results.append(gate_lane(conn, lane, rng, args.draws))
+            results.append(gate_lane(conn, lane, args.draws))
         except Exception as exc:  # one bad lane must not void the run
             results.append({"lane": lane, "status": f"error: {type(exc).__name__}: {exc}"})
     conn.close()
@@ -413,7 +460,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(
             f"\n{lane['lane']:<8} rows={lane['rows']} paired={lane['paired_rows']} "
             f"fx={lane['paired_fixtures']} cold={lane['cold_priors']} "
-            f"stale={lane['stale_source_excluded']} sigma={lane['sigma']}{mark}"
+            f"stale={lane['stale_source_excluded']} sigma={lane['sigma']}{mark}\n"
+            f"  outcome base rate={lane['outcome_base_rate']:.4f} "
+            f"({lane['outcome_counts']['win']}W-{lane['outcome_counts']['loss']}L)"
         )
         print(
             f"  anchor brier={lane['anchor_brier']:.6f} spread={lane['anchor_spread']:.4f}  "

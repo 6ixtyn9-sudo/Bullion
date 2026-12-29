@@ -25,8 +25,10 @@ Method (fixed before any run — do not adjust after seeing output)
   The map is fitted on train only, then applied to holdout.
 * Arms: ``prior_strength`` in {10.0 (anchor = production), 3.0, 1.0, 0.0}.
 * Statistic: paired Brier difference per fixture, calibrated minus the anchor
-  arm, with a fixture-clustered bootstrap (10k draws, seed 20261214). MDE80 is
-  printed BEFORE the estimate.
+  arm, with a fixture-clustered bootstrap (``--draws``, default 10k, seed
+  20261214). MDE80 is a POST-HOC power figure derived from that bootstrap's own
+  standard error, so it cannot be stated before the estimate and must not be read
+  as a pre-registered threshold; the verdict rule is what is fixed in advance.
 * Anti-flattening guard: mean ``|p - 0.5|`` of the arm's holdout probabilities
   must not fall below the anchor's. Expansion is the expected direction of a
   genuine gain here; flattening is the disqualifier.
@@ -131,7 +133,9 @@ def spread(rows: Sequence[Dict[str, Any]], cal: Dict[str, float]) -> float:
     return statistics.fmean(abs(cal[r["forecast_id"]] - 0.5) for r in rows)
 
 
-def sweep_lane(conn: sqlite3.Connection, lane: str, rng: random.Random) -> Dict[str, Any]:
+def sweep_lane(
+    conn: sqlite3.Connection, lane: str, rng: random.Random, draws: int
+) -> Dict[str, Any]:
     rows, stale = load_rows(conn, lane)
     scored = score_rows(rows, lane)
     if len(scored) < 200:
@@ -183,7 +187,7 @@ def sweep_lane(conn: sqlite3.Connection, lane: str, rng: random.Random) -> Dict[
             brier_by_fixture(holdout, cal)[game] - anchor_brier[game]
             for game in anchor_brier
         ]
-        point, lo, hi, se = bootstrap(diffs, rng)
+        point, lo, hi, se = bootstrap(diffs, rng, draws)
         mde80 = MDE80_FACTOR * se
         guard_ok = arm["spread"] >= anchor_spread
         slope_ok = abs(arm["a_residual_holdout"] - 1.0) < abs(
@@ -237,7 +241,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     results = []
     for lane in lanes:
         try:
-            results.append(sweep_lane(conn, lane, rng))
+            results.append(sweep_lane(conn, lane, rng, args.draws))
         except Exception as exc:  # one bad lane must not void the run
             results.append({"lane": lane, "status": f"error: {type(exc).__name__}: {exc}"})
     conn.close()

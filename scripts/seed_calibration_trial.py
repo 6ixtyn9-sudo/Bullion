@@ -125,15 +125,26 @@ def brier_diffs(by_game: dict[str, list[dict]], cal: dict[str, float]) -> list[f
     return diffs
 
 
-def bootstrap(diffs: list[float], rng: random.Random) -> tuple[float, float, float, float]:
-    """Mean, percentile 95% CI and SE from fixture-clustered resampling."""
+def bootstrap(
+    diffs: list[float],
+    rng: random.Random,
+    draws: int = DRAWS,
+) -> tuple[float, float, float, float]:
+    """Mean, percentile 95% CI and SE from fixture-clustered resampling.
+
+    ``draws`` defaults to the module constant so existing callers are unchanged.
+    It must be passed by any caller that wants a different count: reading only
+    the constant made a ``--draws`` flag handed to this function decorative, so
+    a run could report one draw count and execute another.
+    """
     point = statistics.fmean(diffs)
-    draws = []
     n = len(diffs)
-    for _ in range(DRAWS):
-        draws.append(statistics.fmean(diffs[rng.randrange(n)] for _ in range(n)))
-    lo, hi = sorted(draws)[int(0.025 * DRAWS)], sorted(draws)[int(0.975 * DRAWS)]
-    return point, lo, hi, statistics.stdev(draws)
+    means = [
+        statistics.fmean(diffs[rng.randrange(n)] for _ in range(n)) for _ in range(draws)
+    ]
+    ordered = sorted(means)
+    lo, hi = ordered[int(0.025 * draws)], ordered[int(0.975 * draws)]
+    return point, lo, hi, statistics.stdev(means)
 
 
 def fit_arm(rows: list[dict]) -> tuple[float, float]:

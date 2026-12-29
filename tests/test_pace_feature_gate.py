@@ -90,3 +90,152 @@ def test_the_draws_argument_actually_binds() -> None:
     assert point == pytest.approx(sum(diffs) / len(diffs))
     assert (lo_a, hi_a) != (lo_b, hi_b)
     assert se_a != se_b
+
+
+# ---------------------------------------------------------------------------
+# End-to-end: the validation that was asserted in a PR body, now pinned in CI
+# ---------------------------------------------------------------------------
+
+import datetime  # noqa: E402
+import random  # noqa: E402
+import sqlite3  # noqa: E402
+
+from bullion.engines import normal_cdf  # noqa: E402
+from bullion.espn import GameBox, TeamBox  # noqa: E402
+from bullion.models import ActualResult, Game, Status  # noqa: E402
+from bullion.store import Store  # noqa: E402
+
+LANE = "ncaa_m"
+SIGMA = 13.0
+
+
+def _build_warehouse(path, signal: bool, seed: int) -> None:
+    """A warehouse with realistic box-score magnitudes.
+
+    Offensive rating sd ~7, possessions ~68, so the tilt sd is ~6.7 margin
+    points against an outcome sigma of 13 -- the regime the real lane is in.
+    ``signal=True`` puts the tilt in the true margin and hides it from the
+    model; ``signal=False`` leaves the outcome independent of the tilt.
+    """
+    rng = random.Random(seed)
+    store = Store(path)
+    teams = [f"t{i}" for i in range(16)]
+    rating = {t: 105.0 + rng.gauss(0, 7.0) for t in teams}
+    gid = 0
+    for day in range(40):
+        pairs = rng.sample(range(16), 16)
+        for k in range(5):
+            h, a = teams[pairs[2 * k]], teams[pairs[2 * k + 1]]
+            gid += 1
+            game_id = str(930000 + gid)
+            sched = (datetime.datetime(2026, 1, 1) + datetime.timedelta(days=day)).strftime(
+                "%Y-%m-%dT19:00:00Z"
+            )
+            hr = rating[h] + rng.gauss(0, 2.0)
+            ar = rating[a] + rng.gauss(0, 2.0)
+            poss = 68.0 + rng.gauss(0, 4.0)
+            tilt = ((hr - ar) / 100.0) * poss
+            margin = rng.gauss(0, 6.0) + (tilt if signal else 0.0) + rng.gauss(0, 8.0)
+            game = Game(
+                game_id=game_id,
+                league=LANE,
+                season=2026,
+                home_team_id=h,
+                away_team_id=a,
+                home_name=h,
+                away_name=a,
+                scheduled_utc=sched,
+                status=Status.FINAL,
+                neutral_site=False,
+            )
+            game.actual = ActualResult(
+                home_score=70.0 + margin / 2,
+                away_score=70.0 - margin / 2,
+                periods=(),
+                overtime_periods=0,
+            )
+            store.upsert_game(
+                game,
+                GameBox(
+                    game_id=game_id,
+                    home=TeamBox(team_id=h, side="home", stats={}),
+                    away=TeamBox(team_id=a, side="away", stats={}),
+                    possessions=poss,
+                    home_offensive_rating=hr,
+                    away_offensive_rating=ar,
+                ),
+            )
+    store.conn.commit()
+    rows, fid = [], 0
+    for row in store.conn.execute(
+        "SELECT game_id, scheduled_utc FROM games WHERE league=?", (LANE,)
+    ):
+        p_home = 1.0 - normal_cdf((0.0 - rng.gauss(0, 6.0)) / SIGMA)
+        for selection, p in (("home", p_home), ("away", 1.0 - p_home)):
+            fid += 1
+            rows.append(
+                (
+                    f"f{fid}",
+                    row["game_id"],
+                    LANE,
+                    "moneyline",
+                    "full_game",
+                    "empirical_score",
+                    selection,
+                    None,
+                    min(max(p, 0.01), 0.99),
+                    0.0,
+                    row["scheduled_utc"][:10],
+                    "2026-01-01T00:00:00Z",
+                    "walk_forward_seed",
+                )
+            )
+    store.conn.executemany(
+        "INSERT INTO forecast_snapshots (forecast_id, game_id, league, market, period, source,"
+        " selection, line, raw_probability, push_probability, observed_day, created_utc,"
+        " provenance) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        rows,
+    )
+    store.conn.commit()
+    store.close()
+
+
+def _run_gate(db_path, draws: int = 2000):
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        return gate.gate_lane(conn, LANE, draws)
+    finally:
+        conn.close()
+
+
+def test_gate_rejects_a_tilt_with_no_signal(tmp_path):
+    """Noise arm: the tilt cannot help, and the gate must not say CANDIDATE."""
+    db = tmp_path / "noise.db"
+    _build_warehouse(db, signal=False, seed=21)
+    result = _run_gate(db)
+    assert result["status"] == "measured", result
+    assert result["verdict"].split(" ")[0] in {"NULL", "WORSE", "REJECTED"}
+    assert result["delta"] > 0  # the tilt degrades Brier
+
+
+def test_gate_accepts_a_tilt_the_model_cannot_see(tmp_path):
+    """Signal arm: the tilt carries real information the model misses."""
+    db = tmp_path / "signal.db"
+    _build_warehouse(db, signal=True, seed=22)
+    result = _run_gate(db)
+    assert result["status"] == "measured", result
+    assert result["verdict"].startswith("CANDIDATE")
+    assert result["delta"] < 0
+    assert result["ci"][1] < 0  # the interval excludes zero in the improving direction
+
+
+def test_gate_reports_the_outcome_base_rate(tmp_path):
+    """A degenerate population must be visible, not silently scored."""
+    db = tmp_path / "base.db"
+    _build_warehouse(db, signal=False, seed=23)
+    result = _run_gate(db)
+    assert 0.0 <= result["outcome_base_rate"] <= 1.0
+    assert result["outcome_counts"]["win"] + result["outcome_counts"]["loss"] == result[
+        "paired_rows"
+    ]
