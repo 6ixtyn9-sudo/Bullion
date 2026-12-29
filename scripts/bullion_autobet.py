@@ -109,6 +109,20 @@ BANKER_MIN_P = 0.60
 # Forward-only: dates before this keep the old ranking so every committed
 # receipt still reproduces and no already-placed ticket is rewritten.
 MODEL_FADE_FROM = "2026-12-14"
+# MODEL is retired from this date. The fade above tempered model confidence by
+# each lane/market's realised edge, and the evidence says the tempering never
+# went far enough. Over 2026-12-09..12-28 the card placed 96 tickets for
+# -30.532u at card stakes (20W-76L), and ncaa_m -- 41% of its legs -- read
+# -7.45% at z=-2.35 over 567 graded games. The paired test behind that is the
+# one this repo already runs: the model's calibrated probability against the
+# book's devigged two-sided implied, per game. Over 1,055 games the model is
+# worse than the market by 0.01257 Brier (se 0.00293, z=-4.30); the sign holds
+# in all three model generations and with ncaa_m removed (z=-2.43). Retiring the
+# card is the only action that evidence supports. The legs it would have taken
+# are freed for EDGE and BANKER, which is why this is forward-only rather than a
+# rewrite: dates before this keep placing MODEL so every committed receipt still
+# reproduces and no already-placed ticket changes.
+MODEL_RETIRED_FROM = "2026-12-29"
 # EDGE held its bar against the SHRUNK cell edge and placed no ticket in fourteen
 # dates: the best cell was at +1.44 pp against the ~3.3 pp the bar needs. From
 # EDGE_OBSERVED_FROM the same bar is applied to the edge as OBSERVED (unshrunk,
@@ -788,6 +802,11 @@ def walk_forward(
                 "games": len({leg["game"] for leg in open_at}),
             }
             for spec in CARDS:
+                if spec.key == "model" and date >= MODEL_RETIRED_FROM:
+                    # Retired: no ticket, and the legs stay in ``remaining`` for
+                    # EDGE and BANKER to take. See MODEL_RETIRED_FROM for the
+                    # evidence; the card still renders its history below.
+                    continue
                 # generate up to tickets_per_freeze tickets per spec per freeze (bullion diversified)
                 remaining = list(open_at)
                 tickets_this_freeze = 0
