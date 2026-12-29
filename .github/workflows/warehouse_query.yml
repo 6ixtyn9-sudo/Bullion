@@ -19,6 +19,18 @@ on:
         description: "Bootstrap draws"
         required: false
         default: "10000"
+      pace_gate_lanes:
+        description: "Lanes for the pace-feature gate (comma list)"
+        required: false
+        default: "ncaa_m,ncaa_w,nba"
+      pace_gate_sigma:
+        description: >-
+          Margin sigma override for the gate (blank = each lane's prior).
+          The gate's docstring requires re-running at the engine's FITTED sigma
+          before acting on a non-CANDIDATE verdict, so a CANDIDATE or NULL from
+          the lane-prior run is not the whole result on its own.
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -98,6 +110,23 @@ jobs:
             --draws "${{ inputs.draws }}" \
             --out localdata/_backfill/prior_strength_sweep.json | tee /tmp/sweep.txt
 
+      - name: Pace-feature gate (does the box-score tilt survive a paired bootstrap?)
+        run: |
+          # The gate exits 0 even when a lane is `unmeasurable` — it reports the
+          # status rather than failing the step. A missing warehouse is already
+          # caught by the presence gate above, so a non-zero exit here means the
+          # run is genuinely broken and should be visible.
+          SIGMA_ARGS=()
+          if [ -n "${{ inputs.pace_gate_sigma }}" ]; then
+            SIGMA_ARGS=(--sigma "${{ inputs.pace_gate_sigma }}")
+          fi
+          python3 scripts/pace_feature_gate.py \
+            --db localdata/bullion.db \
+            --lanes "${{ inputs.pace_gate_lanes }}" \
+            --draws "${{ inputs.draws }}" \
+            "${SIGMA_ARGS[@]}" \
+            --out localdata/_backfill/pace_feature_gate.json | tee /tmp/pace_gate.txt
+
       - name: Publish to the run summary
         if: always()
         run: |
@@ -105,6 +134,10 @@ jobs:
             echo "## prior_strength sweep"
             echo '```'
             cat /tmp/sweep.txt 2>/dev/null || echo "(not produced)"
+            echo '```'
+            echo "## pace-feature gate"
+            echo '```'
+            cat /tmp/pace_gate.txt 2>/dev/null || echo "(not produced)"
             echo '```'
             echo "## price coverage"
             echo '```'
@@ -123,6 +156,7 @@ jobs:
           name: warehouse-query-${{ github.run_id }}
           path: |
             localdata/_backfill/prior_strength_sweep.json
+            localdata/_backfill/pace_feature_gate.json
             localdata/_backfill/price_coverage.json
             localdata/_backfill/source_generations.json
           if-no-files-found: warn
