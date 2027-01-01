@@ -3774,7 +3774,14 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "11ab96790d5e88763624": "win",
+        "50e129ad6370399c475e": "loss",
+        "65f8ce6c1c1a67ae06c3": "loss",
+        "919503ead98e261b3187": "win",
+        "a822f422ad555d4b081a": "loss",
+        "fd629887a7f0a437db9a": "win"
+      },
       "date": "2027-01-01",
       "decision_id": "e983a9abffb0fb7f5be3",
       "frozen_at": "2027-01-01T15:17:36Z",
@@ -3787,10 +3794,10 @@
           "combined_decimal_odds": 3.527,
           "effective_decimal_odds": 3.527,
           "estimated_joint_win_probability": 0.2904411,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
+            "loss",
             null
           ],
           "legs": [
@@ -3939,7 +3946,7 @@
               "forecast_id": "a822f422ad555d4b081a",
               "freeze_age_hours": 1.71,
               "game_id": "401874320",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Notre Dame Fighting Irish",
               "league": "cfb",
               "line": 44.5,
@@ -3962,7 +3969,7 @@
                 "sigma_total": 10.7615,
                 "surface": "empirical_score"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "a822f422ad555d4b081a",
@@ -4178,7 +4185,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -7.580275,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -4187,24 +4194,24 @@
           "stake_units": 7.580275,
           "ticket_id": "e027fce4cb58881b1ea0",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.3,
+  "hit_rate": 0.2727272727272727,
   "league": "CFB",
-  "losses": 7,
+  "losses": 8,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 1,
-  "profit_units": -9.03695,
+  "pending_positions": 0,
+  "profit_units": -16.617225,
   "published_positions": 0,
   "pushes": 0,
-  "roi": -0.13319840968738214,
+  "roi": -0.22031146929267342,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.252028,
+  "selected_leg_book_brier": 0.252897,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.252834,
@@ -4219,18 +4226,18 @@
       "n": 5
     },
     "total": {
-      "book_brier": 0.253651,
-      "delta": -0.086101,
-      "model_brier": 0.16755,
-      "n": 3
+      "book_brier": 0.257154,
+      "delta": -0.060567,
+      "model_brier": 0.196588,
+      "n": 4
     }
   },
-  "selected_leg_brier_delta": -0.035576,
-  "selected_leg_games": 15,
-  "selected_leg_model_brier": 0.216452,
-  "selected_leg_n": 17,
-  "settled_positions": 10,
-  "settled_stake_units": 67.84578,
+  "selected_leg_brier_delta": -0.032708,
+  "selected_leg_games": 16,
+  "selected_leg_model_brier": 0.220189,
+  "selected_leg_n": 18,
+  "settled_positions": 11,
+  "settled_stake_units": 75.426055,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 3
 }
