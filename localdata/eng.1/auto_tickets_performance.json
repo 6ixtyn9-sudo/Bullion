@@ -4814,7 +4814,15 @@
       "status": "frozen_no_bet"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "0ddeccf82c1918d6d35e": "loss",
+        "18ce87edc0c28d0f5abf": "loss",
+        "3fce0a49ad93f6c3bf16": "loss",
+        "5660a1e03bd9cc1b4517": "win",
+        "6635706d80cbd93ba4e7": "loss",
+        "75e6961a31c413b4fddf": "win",
+        "831179a877fe30d3a59b": "win"
+      },
       "date": "2027-01-02",
       "decision_id": "ef71ce55501b43ff4a29",
       "frozen_at": "2027-01-02T12:17:49Z",
@@ -4827,11 +4835,11 @@
           "combined_decimal_odds": 2.4514,
           "effective_decimal_odds": 2.4514,
           "estimated_joint_win_probability": 0.49679122,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
             null,
-            null
+            "loss"
           ],
           "legs": [
             {
@@ -5159,7 +5167,7 @@
               "forecast_id": "3fce0a49ad93f6c3bf16",
               "freeze_age_hours": 0.2,
               "game_id": "401878728",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Brighton & Hove Albion",
               "league": "eng.1",
               "line": 3.5,
@@ -5182,7 +5190,7 @@
                 "sigma_total": null,
                 "surface": "dixon_coles"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "3fce0a49ad93f6c3bf16",
@@ -5208,7 +5216,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -18.893798,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 1,
@@ -5217,7 +5225,7 @@
           "stake_units": 18.893798,
           "ticket_id": "5de6ac592e8d9851a5c6",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         },
         {
           "bookmakers": [
@@ -5624,18 +5632,18 @@
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.5454545454545454,
+  "hit_rate": 0.5,
   "league": "ENG.1",
-  "losses": 5,
+  "losses": 6,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 2,
-  "profit_units": 126.725862,
+  "pending_positions": 1,
+  "profit_units": 107.832064,
   "published_positions": 0,
   "pushes": 0,
-  "roi": 0.7575441514023031,
+  "roi": 0.5791851563857271,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.254323,
+  "selected_leg_book_brier": 0.258173,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.20743,
@@ -5650,18 +5658,18 @@
       "n": 10
     },
     "total": {
-      "book_brier": 0.246987,
-      "delta": 0.003806,
-      "model_brier": 0.250793,
-      "n": 11
+      "book_brier": 0.255298,
+      "delta": 0.012095,
+      "model_brier": 0.267393,
+      "n": 12
     }
   },
-  "selected_leg_brier_delta": -0.009704,
-  "selected_leg_games": 23,
-  "selected_leg_model_brier": 0.244619,
-  "selected_leg_n": 23,
-  "settled_positions": 11,
-  "settled_stake_units": 167.285117,
+  "selected_leg_brier_delta": -0.004997,
+  "selected_leg_games": 24,
+  "selected_leg_model_brier": 0.253176,
+  "selected_leg_n": 24,
+  "settled_positions": 12,
+  "settled_stake_units": 186.17891500000002,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 6
 }
