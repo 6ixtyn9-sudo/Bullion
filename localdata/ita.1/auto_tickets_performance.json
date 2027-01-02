@@ -3141,7 +3141,15 @@
       "status": "frozen"
     },
     {
-      "candidate_pool_outcomes": {},
+      "candidate_pool_outcomes": {
+        "1a761e3d0b4e92dda00b": "win",
+        "29d578e9924a39025433": "loss",
+        "5bc55cb6d75bdd5ac2f8": "loss",
+        "b96d33d57cd37febd8c0": "loss",
+        "cdcf3202ba63f33752ec": "loss",
+        "eea2789ddd763e2171be": "win",
+        "fb214273c6986a71c427": "win"
+      },
       "date": "2027-01-02",
       "decision_id": "f1b843dbbf1104f70e05",
       "frozen_at": "2027-01-02T10:18:03Z",
@@ -3560,10 +3568,10 @@
           "combined_decimal_odds": 2.9082,
           "effective_decimal_odds": 2.9082,
           "estimated_joint_win_probability": 0.38267408,
-          "grade_status": "pending",
+          "grade_status": "loss",
           "leg_count": 2,
           "leg_outcomes": [
-            null,
+            "loss",
             null
           ],
           "legs": [
@@ -3710,7 +3718,7 @@
               "forecast_id": "29d578e9924a39025433",
               "freeze_age_hours": 1.2,
               "game_id": "401875057",
-              "grade_status": "pending",
+              "grade_status": "loss",
               "home": "Cagliari",
               "league": "ita.1",
               "line": 2.5,
@@ -3733,7 +3741,7 @@
                 "sigma_total": null,
                 "surface": "dixon_coles"
               },
-              "outcome": null,
+              "outcome": "loss",
               "paper_only": true,
               "period": "full_game",
               "pick_id": "29d578e9924a39025433",
@@ -3948,7 +3956,7 @@
             }
           ],
           "paper_only": true,
-          "profit_units": null,
+          "profit_units": -14.976834,
           "provisional_leg_count": 2,
           "provisional_sample_gate_bypassed": true,
           "publication_index": 2,
@@ -3957,24 +3965,24 @@
           "stake_units": 14.976834,
           "ticket_id": "a6732a94e1b879359bec",
           "ticket_type": "acca",
-          "unresolved_legs": 2
+          "unresolved_legs": 1
         }
       ],
       "status": "frozen"
     }
   ],
-  "hit_rate": 0.5555555555555556,
+  "hit_rate": 0.5,
   "league": "ITA.1",
-  "losses": 4,
+  "losses": 5,
   "low_sample_flag": true,
   "low_sample_note": "[LOW SAMPLE: n < 30] no profit, edge, or readiness claim is supported",
-  "pending_positions": 2,
-  "profit_units": 79.721695,
+  "pending_positions": 1,
+  "profit_units": 64.744861,
   "published_positions": 0,
   "pushes": 0,
-  "roi": 0.4685071125530909,
+  "roi": 0.3497114427439336,
   "schema_version": "magolide.paper_ticket_performance",
-  "selected_leg_book_brier": 0.227739,
+  "selected_leg_book_brier": 0.236513,
   "selected_leg_brier_by_market": {
     "moneyline": {
       "book_brier": 0.23301,
@@ -3989,18 +3997,18 @@
       "n": 7
     },
     "total": {
-      "book_brier": 0.226746,
-      "delta": -0.056382,
-      "model_brier": 0.170363,
-      "n": 4
+      "book_brier": 0.255024,
+      "delta": -0.024165,
+      "model_brier": 0.230858,
+      "n": 5
     }
   },
-  "selected_leg_brier_delta": -0.031353,
-  "selected_leg_games": 13,
-  "selected_leg_model_brier": 0.196385,
-  "selected_leg_n": 15,
-  "settled_positions": 9,
-  "settled_stake_units": 170.16112,
+  "selected_leg_brier_delta": -0.02285,
+  "selected_leg_games": 14,
+  "selected_leg_model_brier": 0.213664,
+  "selected_leg_n": 16,
+  "settled_positions": 10,
+  "settled_stake_units": 185.137954,
   "stake_policy": "daily_pct_0.25_of_bank_per_day_split_equally_no_real_money",
   "wins": 5
 }
